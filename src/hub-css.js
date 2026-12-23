@@ -14,7 +14,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);margin:0;fle
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 a{color:var(--acc)}
 .dim{color:var(--dim)}.bad{color:#d9443f}.acts span{align-self:center}.small{font-size:12px}
-.subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
+.subs>input{width:100%;margin:0 0 8px}.subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
 .sub{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;margin:0 -7px}
 .sub .nm{flex:1;min-width:0;justify-content:flex-start;gap:7px;height:28px;padding:0 7px;background:none}.sub .nm span{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}.sub .nm small{flex:0 9 auto;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--dim)}.sub .nm[aria-pressed=true] small{color:inherit}
 .sub:hover .nm{background:var(--ctl)}.sub .nm[aria-pressed=true]{background:var(--acc);color:var(--on)}.sub .nm[aria-pressed=true] span{color:inherit}

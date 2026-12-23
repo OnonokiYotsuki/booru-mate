@@ -77,7 +77,7 @@
       if (post.kind === 'video') this.setPoster(quick); else this.setImage(quick, true);
       this.renderSide();
       if (post.partial || !post.byType?.artist) {
-        try { await app.source.resolve(post); } catch (e) { if (this.post === post && !post.file) this.setHud(e.message); }
+        try { await app.source.resolve(post); app.logView(post); } catch (e) { if (this.post === post && !post.file) this.setHud(e.message); } // 取到了画师、尺寸，历史里也补上
         if (this.post !== post || !this.el) return;
         this.renderSide();
       }

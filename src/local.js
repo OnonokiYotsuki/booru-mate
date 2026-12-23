@@ -30,12 +30,39 @@
     BM.kv.remove(old);
   };
 
+  // ---------- 观看历史 ----------
+  // 一张图一条，只存认得出它的几样：缩略图、画师、角色、作品。大图点开时再去原站取，所以很省地方。
+  const MAX = 5000;
+  const pack = (p, t) => {
+    const thumbs = [...p.thumbs].sort((a, b) => (a.w || 0) - (b.w || 0)), th = thumbs.filter((x) => (x.w || 0) <= 400).pop() || thumbs[0] || { url: '', w: 0 };
+    const base = BM.siteOf(p.site)?.base || '', by = (k, n) => (p.byType?.[k] || []).filter((x) => !/^tagme/.test(x)).slice(0, n);
+    return [t, th.url, th.w || 0, p.rating || '', p.ext || '', p.w || 0, p.h || 0, base && p.url?.startsWith(base) ? p.url.slice(base.length) : p.url || '', by('artist', 2), by('character', 4), by('copyright', 3)];
+  };
+  BM.viewPost = (key, [t, thumb, tw, rating, ext, w, h, url, artist, character, copyright]) => {
+    const cut = key.lastIndexOf(':'), site = key.slice(2, cut), id = key.slice(cut + 1);
+    return BM.makePost({
+      site, id: +id || id, rating, ext, w, h, url: /^\//.test(url) ? (BM.siteOf(site)?.base || `https://${site}`) + url : url, byType: { artist, character, copyright }, tags: [...artist, ...character, ...copyright],
+      thumbs: [{ url: thumb, w: tw }], guess: /\/thumbnails\/.*thumbnail_/.test(thumb) ? thumb.replace('/thumbnails/', '/samples/').replace('thumbnail_', 'sample_') : '', partial: true, savedAt: t, seenAt: t,
+    });
+  };
+  // 超出上限时该丢掉的：最早看的那些。
+  BM.staleViews = (all) => Object.keys(all).sort((a, b) => all[b][0] - all[a][0]).slice(MAX);
+
   // 清空也要同步出去，所以记下时间。
-  BM.clearSeen = () => { BM.kv.remove(GM_listValues().filter((k) => k.startsWith('seen:'))); BM.store.set('clearSeen', Date.now()); };
+  BM.clearSeen = () => { BM.kv.remove(GM_listValues().filter((k) => /^(seen|v):/.test(k))); BM.store.set('clearSeen', Date.now()); };
   BM.clearHistory = () => { BM.kv.remove('history'); BM.store.set('clearHistory', Date.now()); };
 
   BM.act = {
     seen: (site, id) => addSeen(...cell(site, id)),
+    // 记进观看历史。看过的再看一次，时间更新成现在。
+    view(p) {
+      const key = `v:${p.site}:${p.id}`, old = GM_getValue(key), x = pack(p, Date.now());
+      if (old?.[1] && (!x[1] || x[2] > 400)) { x[1] = old[1]; x[2] = old[2]; } // 单图页给的是大图，已经有小的就用小的
+      BM.kv.set({ [key]: x });
+      if (old) return;
+      const keys = GM_listValues().filter((k) => k.startsWith('v:'));
+      if (keys.length > MAX + 100) BM.kv.remove(BM.staleViews(BM.kv.get(keys)));
+    },
     star(add, posts) {
       if (add) BM.kv.set(Object.fromEntries(posts.map((p) => [`c:${p.site}:${p.id}`, { ...p, savedAt: Date.now() }])));
       else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));

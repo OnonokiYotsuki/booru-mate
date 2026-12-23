@@ -127,6 +127,29 @@ test('清空看过的记录，别的电脑也清空；之后再看的照常记',
   for (const m of [A, B]) assert.deepEqual([Object.keys(m).filter((k) => k.startsWith('seen:')), m['seen:yande.re:0'], m.history?.length || 0], [['seen:yande.re:0'], '\u3407', 0]);
 });
 
+const seenIds = (m) => Object.keys(m).filter((k) => k.startsWith('v:')).map((k) => +k.split(':')[2]).sort((a, b) => a - b), look = (id, x) => BM.act.view(BM.makePost({ ...post(id), thumbs: [], url: `https://yande.re/post/show/${id}`, ...x }));
+test('观看历史：两边合并，删一张另一边也删，重看更新时间，跟着「看过的记录」的开关', async () => {
+  newCloud();
+  const A = pc({}), B = pc({});
+  on(A); look(1); look(2); await BM.syncNow(true); on(B); look(3); await BM.syncNow(true); await sync(A);
+  assert.deepEqual([seenIds(A), seenIds(B)], [[1, 2, 3], [1, 2, 3]]);
+  assert.equal(cloud.files['views.json'].text.split('\n').length, 6, '一张一行');
+  on(A); BM.kv.remove('v:yande.re:2'); await BM.syncNow(true); await sync(B); assert.deepEqual(seenIds(B), [1, 3]);
+  await BM.sleep(); const t = Date.now() + 5000; on(B); BM.kv.set({ 'v:yande.re:1': [t, ...B['v:yande.re:1'].slice(1)] }); await BM.syncNow(true); await sync(A); assert.equal(A['v:yande.re:1'][0], t, '只是重看了一次也会传');
+  const n = cloud.puts; await sync(A); await sync(B); assert.equal(cloud.puts, n, '没变化不传');
+  A.sync.seen = false; on(A); look(8); await BM.syncNow(true); assert.ok(!cloud.files['views.json'].text.includes(':8"'), '关掉以后不传');
+});
+test('清空看过的记录：观看历史在别的电脑上也清掉；之后导入旧备份不会又没了', async () => {
+  newCloud();
+  const A = pc({}), B = pc({}), old = (id) => ({ [`v:yande.re:${id}`]: [1000 + id, '', 0, '', '', 0, 0, `/post/show/${id}`, [], [], []] });
+  on(A); BM.kv.set(old(1)); BM.act.seen('yande.re', 1); await BM.syncNow(true); await sync(B);
+  on(B); BM.kv.set(old(2)); // B 还没传，A 就清空了
+  on(A); BM.clearSeen(); look(5); await BM.syncNow(true); assert.deepEqual(seenIds(A), [5]);
+  await sync(B); await sync(A); assert.deepEqual([seenIds(A), seenIds(B)], [[5], [5]]);
+  on(A); BM.kv.set({ ...old(1), ...old(2) }); await BM.syncNow(true); const C = pc({});
+  await sync(B); await sync(C); await sync(A); for (const m of [A, B, C]) assert.deepEqual(seenIds(m), [1, 2, 5], '导入的留着');
+});
+
 test('看过的记录和搜索历史各管各的：分别关，分别清空', async () => {
   newCloud();
   const both = () => ({ history: [{ tags: ['a'] }], 'seen:yande.re:0': '\u3401' }), A = pc(both()), B = pc({});
@@ -191,7 +214,7 @@ test('三台电脑随便折腾，最后都一样，一个不多一个不少', as
   let rnd = 7; const R = (n) => (rnd = (rnd * 48271) % 2147483647) % n;
   for (let round = 0; round < 25; round++) {
     newCloud();
-    const P = [pc({}), pc({}), pc({})], made = new Set(), dead = new Set(), subMade = new Set(), subDead = new Set(), seen = new Set(), ruleMade = new Set(BM.DEFAULTS.blacklist.split('\n')), ruleDead = new Set(), presetMade = new Set();
+    const P = [pc({}), pc({}), pc({})], made = new Set(), dead = new Set(), subMade = new Set(), subDead = new Set(), seen = new Set(), viewed = new Set(), unviewed = new Set(), ruleMade = new Set(BM.DEFAULTS.blacklist.split('\n')), ruleDead = new Set(), presetMade = new Set();
     hook = (o, when) => (when === 'before' && R(12) === 0 ? 'net' : null);
     for (let i = 1; i < 70; i++) {
       const m = P[R(3)]; on(m);
@@ -203,14 +226,14 @@ test('三台电脑随便折腾，最后都一样，一个不多一个不少', as
       else if (k === 7) { await BM.saveSettings({ blacklist: `${BM.settings.blacklist}\nr${i}` }); ruleMade.add(`r${i}`); }
       else if (k === 8) { const l = BM.settings.blacklist.split('\n').filter(Boolean), x = l[R(l.length)]; if (x) { await BM.saveSettings({ blacklist: l.filter((y) => y !== x).join('\n') }); ruleDead.add(x); } }
       else if (k === 9) { const name = `p${R(3)}`; if (!(mem.presets || []).some((p) => p.name.startsWith(name))) { await BM.store.set('presets', [...(mem.presets || []), { name, state: { tags: [`t${i}`] } }]); presetMade.add(`t${i}`); } }
-      else if (k === 5) { BM.act.seen('yande.re', i); seen.add(i); }
+      else if (k === 5) { BM.act.seen('yande.re', i); seen.add(i); look(i); viewed.add(i); const v = seenIds(m); if (R(3) === 0) { const x = v[R(v.length)]; BM.kv.remove(`v:yande.re:${x}`); unviewed.add(x); } }
       else await BM.syncNow(true).catch(() => {});
     }
     hook = () => {};
     for (let i = 0; i < 2; i++) for (const m of P) await sync(m);
     const want = [...made].filter((x) => !dead.has(x)).sort(), wantSubs = [...subMade].filter((x) => !subDead.has(x)).sort(), wantRules = [...ruleMade].filter((x) => !ruleDead.has(x)).sort();
     for (const m of P) {
-      assert.deepEqual(stars(m), want); assert.deepEqual(names(m).sort(), wantSubs);
+      assert.deepEqual(seenIds(m), [...viewed].filter((x) => !unviewed.has(x))); assert.deepEqual(stars(m), want); assert.deepEqual(names(m).sort(), wantSubs);
       assert.deepEqual((m.settings?.blacklist ?? BM.DEFAULTS.blacklist).split('\n').filter(Boolean).sort(), wantRules); assert.deepEqual((m.presets || []).map((p) => p.state.tags[0]).sort(), [...presetMade].sort()); assert.equal(new Set((m.presets || []).map((p) => p.name)).size, presetMade.size, '名字不重复');
       on(m); assert.equal(BM.seenAmong([...seen].map((id) => ({ site: 'yande.re', id, key: id }))).length, seen.size);
       assert.deepEqual(names(m), names(P[0]), '顺序也一样');

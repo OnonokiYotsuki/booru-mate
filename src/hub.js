@@ -1,4 +1,4 @@
-// 聚合页：多站一起搜、本地收藏、关注、口味、设置。
+// 聚合页：多站一起搜、本地收藏、关注、观看历史、口味、设置。
 // 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
 (() => {
   const BM = globalThis.BM, { h } = BM;
@@ -8,7 +8,8 @@
   // Danbooru 的图片服务器要过人机验证，只有在它自己的页面上，浏览器才会带上验证记录。所以名单里有它的图，就借它的页面。
   // 其他情况借当前这个站的；e621、AIBooru 的页面不让显示别的站的图，改借 Safebooru.org。
   const PAGES = { moebooru: '/static/more', danbooru: '/static/keyboard_shortcuts' };
-  const danOf = (view) => (view === 'subs' ? BM.subList().map((s) => s.host) : view === 'stars' ? GM_listValues().filter((k) => k.startsWith('c:')).map((k) => k.split(':')[1]) : []).filter(BM.isDan);
+  const HEAD = { stars: 'c:', views: 'v:' };
+  const danOf = (view) => (view === 'subs' ? BM.subList().map((s) => s.host) : HEAD[view] ? GM_listValues().filter((k) => k.startsWith(HEAD[view])).map((k) => k.split(':')[1]) : []).filter(BM.isDan);
   BM.hubUrl = (view, state) => {
     const here = BM.siteOf(location.host), dan = danOf(view);
     let site = here && !here.custom && (BM.isDan(here.host) || /^(moebooru|gelbooru|gelbooru02|safebooru)$/.test(here.engine)) ? here : BM.siteOf('safebooru.org');
@@ -35,7 +36,7 @@
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
 
-  const VIEWS = { search: '多站一起搜', subs: '关注', stars: '本地收藏', taste: '我的口味', settings: '设置' };
+  const VIEWS = { search: '多站一起搜', subs: '关注', stars: '本地收藏', views: '观看历史', taste: '我的口味', settings: '设置' };
   const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
   nav.append(...Object.values(tabs));
 
@@ -45,6 +46,7 @@
   let app, mode;
   const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' }), pbox = h('div', {});
   const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), toast: (...a) => app.toast(...a) });
+  const views = BM.makeViews({ reload: () => mode === 'views' && app.search(true), app: () => app });
   wrap.append(left, right);
   const usable = BM.allSites().filter((s) => !BM.settings.disabled[s.host] && (!s.apiKey || BM.settings.creds[s.host]?.key));
   const canUse = (x) => usable.some((s) => s.host === x);
@@ -70,21 +72,26 @@
       app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: () => mode === 'stars' && app.search(true) });
       document.documentElement.append(app.ovHost);
       pbox.append(app.panel.host);
-      left.append(srcs, feed.side, pbox);
-      right.append(feed.bar, app.grid.host);
+      app.onForget = views.forget;
+      left.append(srcs, feed.side, views.side, pbox);
+      right.append(feed.bar, views.bar, app.grid.host);
       app.watchPanel();
     }
     srcs.hidden = m !== 'search';
     // 关注页左边放名单，筛选面板收进图墙上方的「筛选」按钮里。
     feed.side.hidden = feed.bar.hidden = m !== 'subs';
-    pbox.hidden = m === 'subs';
+    views.side.hidden = views.bar.hidden = m !== 'views';
+    pbox.hidden = m === 'subs' || m === 'views';
+    app.plain = m === 'views';
+    if (app.plain || mode === 'views') app.grid.fBtn.hidden = m !== 'subs';
     if (mode === m && !state) return;
     mode = m;
-    app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : new BM.LocalSource(allStars, BM.http);
+    app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : m === 'views' ? views.source : new BM.LocalSource(allStars, BM.http);
     app.state = state || BM.emptyState();
     app.tagApi.state = app.state;
     app.panel.sync();
     app.plan = null;
+    if (m === 'views') views.start();
     app.search(true, 1, { silent: true });
     if (m === 'subs') feed.start();
   }
@@ -154,7 +161,7 @@
       try {
         const d = JSON.parse(await file.files[0].text());
         if (d.app !== 'booru-mate') throw new Error('不是 Booru 伴侣导出的文件');
-        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+)$/.test(k)));
+        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+|v:.+)$/.test(k)));
         BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
         if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
         BM.kv.set(keep);
@@ -171,7 +178,7 @@
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
       } }, '导出收藏和设置'), h('button', { type: 'button', onclick: () => file.click() }, '导入'), file,
-      h('button', { type: 'button', onclick: () => { BM.clearSeen(); msg.textContent = '已清除看过的记录'; } }, '清除看过的记录'),
+      h('button', { type: 'button', onclick: () => { BM.clearSeen(); msg.textContent = '已清除看过的记录和观看历史'; }, title: '图不再标成看过，观看历史也一起清空' }, '清除看过的记录'),
       h('button', { type: 'button', onclick: () => { BM.clearHistory(); msg.textContent = '已清除搜索历史'; } }, '清除搜索历史'), msg));
   }
 
@@ -184,7 +191,7 @@
     document.title = `${VIEWS[view]} - Booru 伴侣`;
     let st = null;
     if (q) try { st = BM.expand(JSON.parse(decodeURIComponent(q))); } catch {}
-    if (view === 'search' || view === 'stars' || view === 'subs') return wall(view, st);
+    if (view === 'search' || view === 'stars' || view === 'subs' || view === 'views') return wall(view, st);
     mode = null;
     const box = h('div', { class: 'pagebody' });
     main.replaceChildren(box);
@@ -192,6 +199,7 @@
     else await settings(box);
   }
   BM.onSubs(() => mode === 'subs' && feed.draw());
+  document.addEventListener('visibilitychange', () => !document.hidden && mode === 'views' && views.check());
   addEventListener('hashchange', () => (BM.isHub() ? route() : location.reload()));
   route();
   };

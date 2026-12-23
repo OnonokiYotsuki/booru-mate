@@ -190,7 +190,7 @@
       if (!this.plan) return;
       const S = BM.settings, native = this.canNative && S.layout === 'native';
       const black = BM.parseBlacklist(S.blacklist), blur = S.blackMode === 'blur';
-      const seen = S.seen === 'hide' ? this.seenBefore : null;
+      const seen = S.seen === 'hide' && !this.plain ? this.seenBefore : null;
       const test = BM.makeFilter(this.state, { localTags: this.plan.local });
       const stats = { black: 0, cond: 0, seen: 0, dup: 0 };
       let out = [];
@@ -202,7 +202,7 @@
         if (why) { stats[why]++; if (!this.reveal) continue; p.blur ||= why === 'black'; }
         out.push(p);
       }
-      if (S.dedupe && !native) { const r = BM.stackPosts(out, this.expanded, BM.linkSame(this.posts, this.links)); out = r.out; stats.dup = r.folded; } // 原站布局里没地方放「叠」，不动它
+      if (S.dedupe && !native && !this.plain) { const r = BM.stackPosts(out, this.expanded, BM.linkSame(this.posts, this.links)); out = r.out; stats.dup = r.folded; } // 原站布局里没地方放「叠」，不动它
       else for (const p of out) p.stack = null;
       this.visible = out; this.stats = stats;
       if (native) this.onNative?.(this.posts, new Set(out.map((p) => p.id)), this);
@@ -221,7 +221,7 @@
     }
     // 取画面来认重复的图。最多等 ms 毫秒就先显示，比完再叠。已经滚进屏幕里的图不再动（all 除外），免得正看着突然挪位。
     async compare(fresh, ms, all) {
-      if (!BM.settings.dedupe || this.native) return;
+      if (!BM.settings.dedupe || this.native || this.plain) return;
       const seq = this.seq;
       let late = false;
       const done = BM.getLooks(this.posts, fresh).then((got) => {
@@ -266,9 +266,12 @@
       for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
     }
     isSeen(p) { return this.seen.has(p.key); }
-    faded(p) { return BM.settings.seen !== 'off' && this.isSeen(p); }
+    faded(p) { return BM.settings.seen !== 'off' && !this.plain && this.isSeen(p); }
+    // plain 是观看历史页：全都看过，所以不淡化、不隐藏、不去重；在里面翻看也不算新看的，不然时间就乱了。
+    logView(p) { if (BM.settings.seen !== 'off' && !this.plain) BM.act.view(p); }
     markSeen(p) {
-      if (BM.settings.seen === 'off' || this.isSeen(p)) return;
+      this.logView(p);
+      if (BM.settings.seen === 'off' || this.plain || this.isSeen(p)) return;
       this.seen.add(p.key);
       BM.act.seen(p.site, p.id);
       if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this); else this.grid.refresh(p); // 当场变淡
@@ -422,7 +425,7 @@
       if (focus) this.panel.search.input.focus();
     }
     watchPanel() {
-      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting; }).observe(this.panel.host);
+      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting || !!this.plain; }).observe(this.panel.host);
       // 滚动时记下看到第几页，写回网址，刷新后回到附近。
       addEventListener('scroll', BM.debounce(() => {
         if (!this.visible.length || this.viewer.isOpen) return;

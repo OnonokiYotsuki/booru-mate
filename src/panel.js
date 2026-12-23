@@ -133,7 +133,7 @@
         const subs = go('subs', '关注', '看关注的画师、作品');
         el.append(h('div', { class: 'hubs' }, subs,
           h('button', { type: 'button', title: '带着同样的条件去别的站', onclick: (e) => app.menu(e.currentTarget, others.map((s) => ({ label: s.short, run: () => app.jump(s) }))) }, '去别站搜'),
-          go('search', '多站搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
+          go('search', '多站搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), go('views', '观看历史', '看过的图，按时间排'), go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
       }
 
       this.tagBody = h('div', {});

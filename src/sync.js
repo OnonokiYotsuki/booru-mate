@@ -1,5 +1,5 @@
 // 自动同步：把数据存到自己的 GitHub 私有仓库，几台电脑之间合并。
-// 云端三个文件，哪份变了只传哪份。本机记着「上次同步完是什么样」（syncBase），拿它和本机、云端比，
+// 云端每一类数据一个文件，哪份变了只传哪份。本机记着「上次同步完是什么样」（syncBase），拿它和本机、云端比，
 // 就分得清一条记录是这边删的、那边删的，还是谁新加的。
 (() => {
   const BM = globalThis.BM, { h } = BM, MIN = 6e4, DIR = 'booru-mate', V = 2;
@@ -55,7 +55,33 @@
   const LISTS = { subs: (x) => x.id, presets: (x) => x.name, hubSites: (x) => x, customSites: (x) => x.host };
   const LOCAL = ['creds', 'sticky', 'stickyState']; // 密钥不上传；「保持筛选」是这台电脑眼下的状态
   const drop = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !LOCAL.includes(k)));
-  const starKey = (p) => `c:${p.site}:${p.id}`;
+  // 一条一个键的数据：收藏、观看历史。head 是键的开头，when 取时间，load 和 line 是云端一行的读和写，stale 挑出该丢掉的。
+  const keyed = ({ file, head, when, load, line, stale }) => ({
+    file, keys: new RegExp(`^${head}`),
+    norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map(load)),
+    read: () => BM.kv.get(keysOf(head)),
+    empty: (d) => !Object.keys(d).length,
+    // 只记编号就够比了；会更新时间的（观看历史）再记一个最晚的时间
+    keep: (d) => [...Object.keys(d), ...(stale ? [`@${Object.values(d).reduce((t, x) => Math.max(t, when(x)), 0)}`] : [])],
+    same(was, d) { const now = this.keep(d), W = new Set(was); return now.length === W.size && now.every((k) => W.has(k)); },
+    merge(was, mine, theirs) {
+      const W = new Set(was || []), m = {};
+      let up = false;
+      for (const k in theirs) {
+        const a = mine[k], b = theirs[k];
+        if (!a && W.has(k)) { up = true; continue; } // 本机删掉了
+        m[k] = a && when(a) > when(b) ? ((up = true), a) : b;
+      }
+      for (const k in mine) if (!(k in theirs) && !W.has(k)) { m[k] = mine[k]; up = true; }
+      for (const k of stale?.(m) || []) { delete m[k]; if (k in theirs) up = true; }
+      return { m, up };
+    },
+    write(m, mine) {
+      for (const k in m) if (!mine[k] || when(mine[k]) !== when(m[k])) put(k, m[k]);
+      for (const k in mine) if (!(k in m)) GM_deleteValue(k);
+    },
+    text: (d) => `[\n${Object.entries(d).sort(([, a], [, b]) => when(a) - when(b)).map(([k, x]) => JSON.stringify(line(k, x))).join(',\n')}\n]`, // 一张一行，云端存历史版本时省地方
+  });
 
   const PARTS = {
     main: {
@@ -91,30 +117,7 @@
       },
       text: (d) => JSON.stringify(d, null, 1),
     },
-    stars: {
-      file: 'stars.json', keys: /^c:/,
-      norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map((p) => [starKey(p), p])),
-      read: () => BM.kv.get(keysOf('c:')),
-      empty: (d) => !Object.keys(d).length,
-      keep: (d) => Object.keys(d), // 只记编号就够比了
-      same: (was, d) => { const now = Object.keys(d), W = new Set(was); return now.length === W.size && now.every((k) => W.has(k)); },
-      merge(was, mine, theirs) {
-        const W = new Set(was || []), m = {};
-        let up = false;
-        for (const k in theirs) {
-          const a = mine[k], b = theirs[k];
-          if (!a && W.has(k)) { up = true; continue; } // 本机取消了收藏
-          m[k] = a && (a.savedAt || 0) > (b.savedAt || 0) ? ((up = true), a) : b;
-        }
-        for (const k in mine) if (!(k in theirs) && !W.has(k)) { m[k] = mine[k]; up = true; }
-        return { m, up };
-      },
-      write(m, mine) {
-        for (const k in m) if (!mine[k] || mine[k].savedAt !== m[k].savedAt) put(k, m[k]);
-        for (const k in mine) if (!(k in m)) GM_deleteValue(k);
-      },
-      text: (d) => `[\n${Object.values(d).sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0)).map((p) => JSON.stringify(p)).join(',\n')}\n]`, // 一张一行，云端存历史版本时省地方
-    },
+    stars: keyed({ file: 'stars.json', head: 'c:', when: (p) => p.savedAt || 0, load: (p) => [`c:${p.site}:${p.id}`, p], line: (k, p) => p }),
     // 看过的记录和搜索历史各是各的，可以分别关掉。clearAt 是最后一次清空的时间，谁后清空听谁的。
     history: {
       file: 'history.json', v: 2, slow: true, keys: /^(history|clearHistory)$/,
@@ -154,12 +157,17 @@
         return { m: { clearAt: theirs.clearAt, seen }, up: Object.keys(seen).some((k) => seen[k] !== theirs.seen[k]) };
       },
       write(m, mine) {
-        if (m.clearAt !== mine.clearAt) put('clearSeen', m.clearAt);
+        if (m.clearAt !== mine.clearAt) { // 别的电脑清空了：观看历史里那之前看的也一起清掉。只在这时清一次，以后导入的旧备份不受影响
+          put('clearSeen', m.clearAt);
+          for (const [k, x] of Object.entries(BM.kv.get(keysOf('v:')))) if (x[0] <= m.clearAt) GM_deleteValue(k);
+        }
         for (const k in mine.seen) if (!(k in m.seen)) GM_deleteValue(`seen:${k}`);
         for (const k in m.seen) if (m.seen[k] !== mine.seen[k]) put(`seen:${k}`, m.seen[k]);
       },
       text: (d) => JSON.stringify(d, null, 1),
     },
+    // 观看历史跟着「看过的记录」那个开关走
+    views: { ...keyed({ file: 'views.json', head: 'v:', when: (x) => x[0], load: ([k, ...x]) => [`v:${k}`, x], line: (k, x) => [k.slice(2), ...x], stale: (m) => BM.staleViews(m) }), v: 2, slow: true, by: 'seen' },
   };
   const wrapUp = (p, d) => `{"app":"booru-mate","v":${p.v || 1},"data":${p.text(d)}}\n`;
   const unwrap = (p, text) => {
@@ -218,7 +226,7 @@
   const patch = (o) => put('syncState', { ...state(), ...o });
   const target = (c) => `github ${c.repo.toLowerCase()}`;
   const baseOf = (name, cfg) => { const b = get(`syncBase:${name}`, null); return b?.to === target(cfg) ? b : null; };
-  const parts = (cfg) => Object.entries(PARTS).filter(([name]) => cfg[name] !== false);
+  const parts = (cfg) => Object.entries(PARTS).filter(([name, p]) => cfg[p.by || name] !== false);
   // 看过的记录和搜索历史变得最勤，收藏多了文件也大，这几种最多 10 分钟传一次。
   const wait = (name, st) => Date.now() - (st.pushed[name]?.at || 0) < (PARTS[name].slow || st.pushed[name]?.size > 5e5 ? 10 * MIN : 0);
 
@@ -359,7 +367,7 @@
     return [h('h2', {}, '自动同步'), h('p', {}, '关注、本地收藏、预设和设置自动存到你自己的 GitHub 私有仓库。别的电脑上装好脚本，在这里填同样的信息就能接上，两边的改动会合并。API 密钥和这里填的令牌不会上传。'),
       F('仓库', repo, ['还没有就先', link('https://github.com/new?name=booru-mate-data&visibility=private', '新建一个'), '，选 Private（私有）']),
       F('令牌', token, [link('https://github.com/settings/personal-access-tokens/new?name=booru-mate&description=booru-mate+sync&expires_in=366&contents=write', '生成一个'), '：Repository access 选「Only select repositories」，勾上这个仓库，别的不用改。令牌一年后到期，到时会提醒']),
-      F('这些也同步', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过的记录'), h('label', { class: 'sw' }, past, '搜索历史')), '开关只管这台电脑。关掉后不再上传，已经传上去的要自己到 GitHub 删：看过的记录是 seen.json，搜索历史是 history.json'),
+      F('这些也同步', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过的记录和观看历史'), h('label', { class: 'sw' }, past, '搜索历史')), '开关只管这台电脑。关掉后不再上传，已经传上去的要自己到 GitHub 删：看过的记录是 seen.json 和 views.json，搜索历史是 history.json'),
       h('div', { class: 'acts' }, go, off, msg)];
   };
 })();

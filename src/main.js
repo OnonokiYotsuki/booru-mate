@@ -59,7 +59,7 @@
 
   // ---------- 油猴菜单 ----------
   const menu = (label, fn, id) => { if (typeof GM_registerMenuCommand === 'function') return GM_registerMenuCommand(label, fn, { id, autoClose: true }); };
-  for (const [v, t] of [['search', '多站一起搜'], ['subs', '关注'], ['stars', '本地收藏'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
+  for (const [v, t] of [['search', '多站一起搜'], ['subs', '关注'], ['stars', '本地收藏'], ['views', '观看历史'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
   const off = site && BM.settings.disabled[site.host];
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
 

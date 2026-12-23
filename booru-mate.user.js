@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.3.3
+// @version      0.3.4
 // @author       booru-mate
 // @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、关注和批量下载
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -1714,12 +1714,39 @@ summary:hover{color:var(--fg)}
     BM.kv.remove(old);
   };
 
+  // ---------- 观看历史 ----------
+  // 一张图一条，只存认得出它的几样：缩略图、画师、角色、作品。大图点开时再去原站取，所以很省地方。
+  const MAX = 5000;
+  const pack = (p, t) => {
+    const thumbs = [...p.thumbs].sort((a, b) => (a.w || 0) - (b.w || 0)), th = thumbs.filter((x) => (x.w || 0) <= 400).pop() || thumbs[0] || { url: '', w: 0 };
+    const base = BM.siteOf(p.site)?.base || '', by = (k, n) => (p.byType?.[k] || []).filter((x) => !/^tagme/.test(x)).slice(0, n);
+    return [t, th.url, th.w || 0, p.rating || '', p.ext || '', p.w || 0, p.h || 0, base && p.url?.startsWith(base) ? p.url.slice(base.length) : p.url || '', by('artist', 2), by('character', 4), by('copyright', 3)];
+  };
+  BM.viewPost = (key, [t, thumb, tw, rating, ext, w, h, url, artist, character, copyright]) => {
+    const cut = key.lastIndexOf(':'), site = key.slice(2, cut), id = key.slice(cut + 1);
+    return BM.makePost({
+      site, id: +id || id, rating, ext, w, h, url: /^\//.test(url) ? (BM.siteOf(site)?.base || `https://${site}`) + url : url, byType: { artist, character, copyright }, tags: [...artist, ...character, ...copyright],
+      thumbs: [{ url: thumb, w: tw }], guess: /\/thumbnails\/.*thumbnail_/.test(thumb) ? thumb.replace('/thumbnails/', '/samples/').replace('thumbnail_', 'sample_') : '', partial: true, savedAt: t, seenAt: t,
+    });
+  };
+  // 超出上限时该丢掉的：最早看的那些。
+  BM.staleViews = (all) => Object.keys(all).sort((a, b) => all[b][0] - all[a][0]).slice(MAX);
+
   // 清空也要同步出去，所以记下时间。
-  BM.clearSeen = () => { BM.kv.remove(GM_listValues().filter((k) => k.startsWith('seen:'))); BM.store.set('clearSeen', Date.now()); };
+  BM.clearSeen = () => { BM.kv.remove(GM_listValues().filter((k) => /^(seen|v):/.test(k))); BM.store.set('clearSeen', Date.now()); };
   BM.clearHistory = () => { BM.kv.remove('history'); BM.store.set('clearHistory', Date.now()); };
 
   BM.act = {
     seen: (site, id) => addSeen(...cell(site, id)),
+    // 记进观看历史。看过的再看一次，时间更新成现在。
+    view(p) {
+      const key = `v:${p.site}:${p.id}`, old = GM_getValue(key), x = pack(p, Date.now());
+      if (old?.[1] && (!x[1] || x[2] > 400)) { x[1] = old[1]; x[2] = old[2]; } // 单图页给的是大图，已经有小的就用小的
+      BM.kv.set({ [key]: x });
+      if (old) return;
+      const keys = GM_listValues().filter((k) => k.startsWith('v:'));
+      if (keys.length > MAX + 100) BM.kv.remove(BM.staleViews(BM.kv.get(keys)));
+    },
     star(add, posts) {
       if (add) BM.kv.set(Object.fromEntries(posts.map((p) => [`c:${p.site}:${p.id}`, { ...p, savedAt: Date.now() }])));
       else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));
@@ -1940,7 +1967,7 @@ summary:hover{color:var(--fg)}
 
 // ===== sync.js =====
 // 自动同步：把数据存到自己的 GitHub 私有仓库，几台电脑之间合并。
-// 云端三个文件，哪份变了只传哪份。本机记着「上次同步完是什么样」（syncBase），拿它和本机、云端比，
+// 云端每一类数据一个文件，哪份变了只传哪份。本机记着「上次同步完是什么样」（syncBase），拿它和本机、云端比，
 // 就分得清一条记录是这边删的、那边删的，还是谁新加的。
 (() => {
   const BM = NS.BM, { h } = BM, MIN = 6e4, DIR = 'booru-mate', V = 2;
@@ -1996,7 +2023,33 @@ summary:hover{color:var(--fg)}
   const LISTS = { subs: (x) => x.id, presets: (x) => x.name, hubSites: (x) => x, customSites: (x) => x.host };
   const LOCAL = ['creds', 'sticky', 'stickyState']; // 密钥不上传；「保持筛选」是这台电脑眼下的状态
   const drop = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !LOCAL.includes(k)));
-  const starKey = (p) => `c:${p.site}:${p.id}`;
+  // 一条一个键的数据：收藏、观看历史。head 是键的开头，when 取时间，load 和 line 是云端一行的读和写，stale 挑出该丢掉的。
+  const keyed = ({ file, head, when, load, line, stale }) => ({
+    file, keys: new RegExp(`^${head}`),
+    norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map(load)),
+    read: () => BM.kv.get(keysOf(head)),
+    empty: (d) => !Object.keys(d).length,
+    // 只记编号就够比了；会更新时间的（观看历史）再记一个最晚的时间
+    keep: (d) => [...Object.keys(d), ...(stale ? [`@${Object.values(d).reduce((t, x) => Math.max(t, when(x)), 0)}`] : [])],
+    same(was, d) { const now = this.keep(d), W = new Set(was); return now.length === W.size && now.every((k) => W.has(k)); },
+    merge(was, mine, theirs) {
+      const W = new Set(was || []), m = {};
+      let up = false;
+      for (const k in theirs) {
+        const a = mine[k], b = theirs[k];
+        if (!a && W.has(k)) { up = true; continue; } // 本机删掉了
+        m[k] = a && when(a) > when(b) ? ((up = true), a) : b;
+      }
+      for (const k in mine) if (!(k in theirs) && !W.has(k)) { m[k] = mine[k]; up = true; }
+      for (const k of stale?.(m) || []) { delete m[k]; if (k in theirs) up = true; }
+      return { m, up };
+    },
+    write(m, mine) {
+      for (const k in m) if (!mine[k] || when(mine[k]) !== when(m[k])) put(k, m[k]);
+      for (const k in mine) if (!(k in m)) GM_deleteValue(k);
+    },
+    text: (d) => `[\n${Object.entries(d).sort(([, a], [, b]) => when(a) - when(b)).map(([k, x]) => JSON.stringify(line(k, x))).join(',\n')}\n]`, // 一张一行，云端存历史版本时省地方
+  });
 
   const PARTS = {
     main: {
@@ -2032,30 +2085,7 @@ summary:hover{color:var(--fg)}
       },
       text: (d) => JSON.stringify(d, null, 1),
     },
-    stars: {
-      file: 'stars.json', keys: /^c:/,
-      norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map((p) => [starKey(p), p])),
-      read: () => BM.kv.get(keysOf('c:')),
-      empty: (d) => !Object.keys(d).length,
-      keep: (d) => Object.keys(d), // 只记编号就够比了
-      same: (was, d) => { const now = Object.keys(d), W = new Set(was); return now.length === W.size && now.every((k) => W.has(k)); },
-      merge(was, mine, theirs) {
-        const W = new Set(was || []), m = {};
-        let up = false;
-        for (const k in theirs) {
-          const a = mine[k], b = theirs[k];
-          if (!a && W.has(k)) { up = true; continue; } // 本机取消了收藏
-          m[k] = a && (a.savedAt || 0) > (b.savedAt || 0) ? ((up = true), a) : b;
-        }
-        for (const k in mine) if (!(k in theirs) && !W.has(k)) { m[k] = mine[k]; up = true; }
-        return { m, up };
-      },
-      write(m, mine) {
-        for (const k in m) if (!mine[k] || mine[k].savedAt !== m[k].savedAt) put(k, m[k]);
-        for (const k in mine) if (!(k in m)) GM_deleteValue(k);
-      },
-      text: (d) => `[\n${Object.values(d).sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0)).map((p) => JSON.stringify(p)).join(',\n')}\n]`, // 一张一行，云端存历史版本时省地方
-    },
+    stars: keyed({ file: 'stars.json', head: 'c:', when: (p) => p.savedAt || 0, load: (p) => [`c:${p.site}:${p.id}`, p], line: (k, p) => p }),
     // 看过的记录和搜索历史各是各的，可以分别关掉。clearAt 是最后一次清空的时间，谁后清空听谁的。
     history: {
       file: 'history.json', v: 2, slow: true, keys: /^(history|clearHistory)$/,
@@ -2095,12 +2125,17 @@ summary:hover{color:var(--fg)}
         return { m: { clearAt: theirs.clearAt, seen }, up: Object.keys(seen).some((k) => seen[k] !== theirs.seen[k]) };
       },
       write(m, mine) {
-        if (m.clearAt !== mine.clearAt) put('clearSeen', m.clearAt);
+        if (m.clearAt !== mine.clearAt) { // 别的电脑清空了：观看历史里那之前看的也一起清掉。只在这时清一次，以后导入的旧备份不受影响
+          put('clearSeen', m.clearAt);
+          for (const [k, x] of Object.entries(BM.kv.get(keysOf('v:')))) if (x[0] <= m.clearAt) GM_deleteValue(k);
+        }
         for (const k in mine.seen) if (!(k in m.seen)) GM_deleteValue(`seen:${k}`);
         for (const k in m.seen) if (m.seen[k] !== mine.seen[k]) put(`seen:${k}`, m.seen[k]);
       },
       text: (d) => JSON.stringify(d, null, 1),
     },
+    // 观看历史跟着「看过的记录」那个开关走
+    views: { ...keyed({ file: 'views.json', head: 'v:', when: (x) => x[0], load: ([k, ...x]) => [`v:${k}`, x], line: (k, x) => [k.slice(2), ...x], stale: (m) => BM.staleViews(m) }), v: 2, slow: true, by: 'seen' },
   };
   const wrapUp = (p, d) => `{"app":"booru-mate","v":${p.v || 1},"data":${p.text(d)}}\n`;
   const unwrap = (p, text) => {
@@ -2159,7 +2194,7 @@ summary:hover{color:var(--fg)}
   const patch = (o) => put('syncState', { ...state(), ...o });
   const target = (c) => `github ${c.repo.toLowerCase()}`;
   const baseOf = (name, cfg) => { const b = get(`syncBase:${name}`, null); return b?.to === target(cfg) ? b : null; };
-  const parts = (cfg) => Object.entries(PARTS).filter(([name]) => cfg[name] !== false);
+  const parts = (cfg) => Object.entries(PARTS).filter(([name, p]) => cfg[p.by || name] !== false);
   // 看过的记录和搜索历史变得最勤，收藏多了文件也大，这几种最多 10 分钟传一次。
   const wait = (name, st) => Date.now() - (st.pushed[name]?.at || 0) < (PARTS[name].slow || st.pushed[name]?.size > 5e5 ? 10 * MIN : 0);
 
@@ -2300,7 +2335,7 @@ summary:hover{color:var(--fg)}
     return [h('h2', {}, '自动同步'), h('p', {}, '关注、本地收藏、预设和设置自动存到你自己的 GitHub 私有仓库。别的电脑上装好脚本，在这里填同样的信息就能接上，两边的改动会合并。API 密钥和这里填的令牌不会上传。'),
       F('仓库', repo, ['还没有就先', link('https://github.com/new?name=booru-mate-data&visibility=private', '新建一个'), '，选 Private（私有）']),
       F('令牌', token, [link('https://github.com/settings/personal-access-tokens/new?name=booru-mate&description=booru-mate+sync&expires_in=366&contents=write', '生成一个'), '：Repository access 选「Only select repositories」，勾上这个仓库，别的不用改。令牌一年后到期，到时会提醒']),
-      F('这些也同步', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过的记录'), h('label', { class: 'sw' }, past, '搜索历史')), '开关只管这台电脑。关掉后不再上传，已经传上去的要自己到 GitHub 删：看过的记录是 seen.json，搜索历史是 history.json'),
+      F('这些也同步', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过的记录和观看历史'), h('label', { class: 'sw' }, past, '搜索历史')), '开关只管这台电脑。关掉后不再上传，已经传上去的要自己到 GitHub 删：看过的记录是 seen.json 和 views.json，搜索历史是 history.json'),
       h('div', { class: 'acts' }, go, off, msg)];
   };
 })();
@@ -2543,7 +2578,7 @@ summary:hover{color:var(--fg)}
         const subs = go('subs', '关注', '看关注的画师、作品');
         el.append(h('div', { class: 'hubs' }, subs,
           h('button', { type: 'button', title: '带着同样的条件去别的站', onclick: (e) => app.menu(e.currentTarget, others.map((s) => ({ label: s.short, run: () => app.jump(s) }))) }, '去别站搜'),
-          go('search', '多站搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
+          go('search', '多站搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), go('views', '观看历史', '看过的图，按时间排'), go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
       }
 
       this.tagBody = h('div', {});
@@ -2893,8 +2928,8 @@ summary:hover{color:var(--fg)}
       // 高度一开始就定准，否则第一帧按占位的 240 像素排，会抖一下
       const c = h('div', { class: 'card', style: box, dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
         h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
-        h('div', { class: 'ov' }, h('span', {}, [p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
-          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), this.act('down', '下载原图', 'down')));
+        h('div', { class: 'ov' }, h('span', {}, [app.plain && p.seenAt && `${new Date(p.seenAt).toTimeString().slice(0, 5)} 看的`, p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
+          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), this.act('down', '下载原图', 'down'), app.plain && this.act('close', '从观看历史里删除', 'forget')));
       c._post = p; c._long = long;
       return c;
     }
@@ -2939,6 +2974,7 @@ summary:hover{color:var(--fg)}
         if (act === 'down') app.download([p]);
         else if (act === 'star') app.star([p]);
         else if (act === 'fav') app.siteFav(p);
+        else if (act === 'forget') app.onForget(p);
         else if (act === 'src') app.openSource(p);
         else if (act === 'stack') app.expandStack(p);
         else if (act === 'pick') app.pick(p);
@@ -2982,7 +3018,7 @@ summary:hover{color:var(--fg)}
       const { app } = this, s = app.stats, n = app.visible.length;
       const names = { black: '黑名单', cond: '不符合条件', seen: '看过' };
       const hid = Object.entries(s).filter(([k, v]) => v && names[k]), total = hid.reduce((a, [, v]) => a + v, 0);
-      this.dupBtn.hidden = app.native;
+      this.dupBtn.hidden = app.native || !!app.plain;
       this.dupBtn.setAttribute('aria-pressed', String(BM.settings.dedupe));
       this.dupBtn.title = BM.settings.dedupe ? `重复的图和小改动的图叠成一张${s.dup ? `，叠起了 ${s.dup} 张` : ''}。\n点图上的「叠」可以展开，点这里全部显示` : '把重复的图和小改动的图叠成一张';
       if (app.loading && !app.posts.length) return this.stat.replaceChildren('正在搜索…');
@@ -3077,7 +3113,7 @@ summary:hover{color:var(--fg)}
       if (post.kind === 'video') this.setPoster(quick); else this.setImage(quick, true);
       this.renderSide();
       if (post.partial || !post.byType?.artist) {
-        try { await app.source.resolve(post); } catch (e) { if (this.post === post && !post.file) this.setHud(e.message); }
+        try { await app.source.resolve(post); app.logView(post); } catch (e) { if (this.post === post && !post.file) this.setHud(e.message); } // 取到了画师、尺寸，历史里也补上
         if (this.post !== post || !this.el) return;
         this.renderSide();
       }
@@ -3512,7 +3548,7 @@ summary:hover{color:var(--fg)}
       if (!this.plan) return;
       const S = BM.settings, native = this.canNative && S.layout === 'native';
       const black = BM.parseBlacklist(S.blacklist), blur = S.blackMode === 'blur';
-      const seen = S.seen === 'hide' ? this.seenBefore : null;
+      const seen = S.seen === 'hide' && !this.plain ? this.seenBefore : null;
       const test = BM.makeFilter(this.state, { localTags: this.plan.local });
       const stats = { black: 0, cond: 0, seen: 0, dup: 0 };
       let out = [];
@@ -3524,7 +3560,7 @@ summary:hover{color:var(--fg)}
         if (why) { stats[why]++; if (!this.reveal) continue; p.blur ||= why === 'black'; }
         out.push(p);
       }
-      if (S.dedupe && !native) { const r = BM.stackPosts(out, this.expanded, BM.linkSame(this.posts, this.links)); out = r.out; stats.dup = r.folded; } // 原站布局里没地方放「叠」，不动它
+      if (S.dedupe && !native && !this.plain) { const r = BM.stackPosts(out, this.expanded, BM.linkSame(this.posts, this.links)); out = r.out; stats.dup = r.folded; } // 原站布局里没地方放「叠」，不动它
       else for (const p of out) p.stack = null;
       this.visible = out; this.stats = stats;
       if (native) this.onNative?.(this.posts, new Set(out.map((p) => p.id)), this);
@@ -3543,7 +3579,7 @@ summary:hover{color:var(--fg)}
     }
     // 取画面来认重复的图。最多等 ms 毫秒就先显示，比完再叠。已经滚进屏幕里的图不再动（all 除外），免得正看着突然挪位。
     async compare(fresh, ms, all) {
-      if (!BM.settings.dedupe || this.native) return;
+      if (!BM.settings.dedupe || this.native || this.plain) return;
       const seq = this.seq;
       let late = false;
       const done = BM.getLooks(this.posts, fresh).then((got) => {
@@ -3588,9 +3624,12 @@ summary:hover{color:var(--fg)}
       for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
     }
     isSeen(p) { return this.seen.has(p.key); }
-    faded(p) { return BM.settings.seen !== 'off' && this.isSeen(p); }
+    faded(p) { return BM.settings.seen !== 'off' && !this.plain && this.isSeen(p); }
+    // plain 是观看历史页：全都看过，所以不淡化、不隐藏、不去重；在里面翻看也不算新看的，不然时间就乱了。
+    logView(p) { if (BM.settings.seen !== 'off' && !this.plain) BM.act.view(p); }
     markSeen(p) {
-      if (BM.settings.seen === 'off' || this.isSeen(p)) return;
+      this.logView(p);
+      if (BM.settings.seen === 'off' || this.plain || this.isSeen(p)) return;
       this.seen.add(p.key);
       BM.act.seen(p.site, p.id);
       if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this); else this.grid.refresh(p); // 当场变淡
@@ -3744,7 +3783,7 @@ summary:hover{color:var(--fg)}
       if (focus) this.panel.search.input.focus();
     }
     watchPanel() {
-      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting; }).observe(this.panel.host);
+      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting || !!this.plain; }).observe(this.panel.host);
       // 滚动时记下看到第几页，写回网址，刷新后回到附近。
       addEventListener('scroll', BM.debounce(() => {
         if (!this.visible.length || this.viewer.isOpen) return;
@@ -3775,7 +3814,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);margin:0;fle
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 a{color:var(--acc)}
 .dim{color:var(--dim)}.bad{color:#d9443f}.acts span{align-self:center}.small{font-size:12px}
-.subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
+.subs>input{width:100%;margin:0 0 8px}.subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
 .sub{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;margin:0 -7px}
 .sub .nm{flex:1;min-width:0;justify-content:flex-start;gap:7px;height:28px;padding:0 7px;background:none}.sub .nm span{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}.sub .nm small{flex:0 9 auto;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--dim)}.sub .nm[aria-pressed=true] small{color:inherit}
 .sub:hover .nm{background:var(--ctl)}.sub .nm[aria-pressed=true]{background:var(--acc);color:var(--on)}.sub .nm[aria-pressed=true] span{color:inherit}
@@ -3870,8 +3909,96 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   };
 })();
 
+// ===== views.js =====
+// 观看历史页：左边按日期挑、按名字搜，右边是看过的图，最近看的在前。图墙由聚合页的 App 负责。
+(() => {
+  const BM = NS.BM, { h } = BM, HEAD = 'v:', DAYS = 14;
+  const load = () => Object.entries(BM.kv.get(GM_listValues().filter((k) => k.startsWith(HEAD)))).map(([k, x]) => BM.viewPost(k, x)).sort((a, b) => b.savedAt - a.savedAt);
+
+  // 历史里只存了缩略图和名字，点开时才去原站取完整的。
+  BM.ViewSource = class extends BM.LocalSource {
+    async resolve(post) {
+      if (!post.partial) return;
+      const site = BM.siteOf(post.site);
+      if (!site) throw new Error(`不认识 ${post.site} 这个站，去原站看吧`);
+      const { thumbs, ...full } = await BM.engineOf(site).getPost(site, post.id, this.get);
+      Object.assign(post, full, { partial: false });
+    }
+  };
+
+  // 日期写成 2026-12-24；挑某一天或某个月时，拿开头去比就行。
+  const label = (d) => {
+    const [y, m, day] = d.split('-').map(Number), here = new Date().getFullYear() === y ? '' : `${y} 年 `;
+    if (d === BM.fmtDate(Date.now())) return '今天';
+    if (d === BM.fmtDate(Date.now() - 864e5)) return '昨天';
+    return `${here}${m} 月${day ? ` ${day} 日` : ''}`;
+  };
+  // 最近 14 个有记录的日子一天一行，再早的一个月一行。
+  BM.viewGroups = (posts) => {
+    const days = new Map(), months = new Map();
+    for (const p of posts) { const d = BM.fmtDate(p.savedAt); days.set(d, (days.get(d) || 0) + 1); months.set(d.slice(0, 7), (months.get(d.slice(0, 7)) || 0) + 1); }
+    const near = [...days].slice(0, DAYS), far = new Set([...days.keys()].slice(DAYS).map((d) => d.slice(0, 7)));
+    return [...near, ...[...months].filter(([m]) => far.has(m))];
+  };
+  // 英文名、中文名、编号都能搜；空格隔开的几个词要都有。
+  BM.viewMatch = (p, text) => {
+    const hay = [p.id, ...p.tags.flatMap((t) => [t, t.replace(/_/g, ' '), BM.tr(t)])].join('\n').toLowerCase();
+    return text.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+  };
+
+  BM.makeViews = ({ reload, app }) => {
+    let all = [], sel = '', word = '';
+    const list = h('div', {}), bar = h('div', { class: 'feedbar' });
+    const find = h('input', { type: 'text', placeholder: '搜画师、角色、作品', 'aria-label': '搜观看历史', oninput: BM.debounce(() => { word = find.value.trim(); sel = ''; draw(); reload(); }, 250) });
+    const side = h('div', { class: 'subs' }, find, list);
+    const hits = () => all.filter((p) => !word || BM.viewMatch(p, word)), shown = () => hits().filter((p) => BM.fmtDate(p.savedAt).startsWith(sel));
+
+    const pick = (d) => { sel = d; draw(); scrollTo({ top: 0 }); reload(); };
+    const row = (d, text, n) => h('div', { class: 'sub' }, h('button', { type: 'button', class: 'nm', 'aria-pressed': String(sel === d), onclick: () => pick(d) }, h('span', {}, text), h('small', {}, n)));
+    const wipe = () => {
+      const gone = shown();
+      BM.kv.remove(gone.map((p) => HEAD + p.key));
+      all = all.filter((p) => !gone.includes(p));
+      sel = ''; draw(); reload();
+      app().toast(`已删除 ${gone.length} 条观看历史`);
+    };
+    function draw() {
+      const l = hits(), n = shown().length;
+      find.hidden = !all.length;
+      if (!all.length) {
+        list.replaceChildren(h('p', { class: 'dim' }, BM.settings.seen === 'off' ? '「看过」设成了「不标记」，所以没有记录。到图站的面板里改成「淡化」或「隐藏」就会开始记。' : '还没有观看历史。以后在图站点开看的图，都会出现在这里。'));
+        return bar.replaceChildren();
+      }
+      list.replaceChildren(row('', '全部', l.length), ...BM.viewGroups(l).map(([d, c]) => row(d, label(d), c)));
+      // 删除要点两下，免得手滑。
+      const what = word ? '删除搜到的' : sel ? `删除${label(sel)}的` : '清空历史';
+      const del = h('button', { type: 'button', disabled: !n, onclick: () => { if (del.dataset.sure) return wipe(); del.dataset.sure = 1; del.textContent = `确定删除 ${n} 条？`; setTimeout(() => { delete del.dataset.sure; del.textContent = what; }, 4000); } }, what);
+      bar.replaceChildren(h('span', { class: 'dim small' }, '最近看的在前，最多留 5000 张'), del);
+    }
+    return {
+      side, bar, source: new BM.ViewSource(async () => shown(), BM.http),
+      start() { all = load(); sel = ''; word = find.value = ''; draw(); },
+      // 从别的标签页看完图回来：有新的就补上；已经往下翻了就只更新左边的数字。
+      check() {
+        const now = load();
+        if (now.length === all.length && now[0]?.savedAt === all[0]?.savedAt) return;
+        all = now; draw();
+        if (scrollY < 300) reload();
+      },
+      forget(p) {
+        BM.kv.remove(HEAD + p.key);
+        all = all.filter((x) => x.key !== p.key);
+        const a = app();
+        a.posts = a.posts.filter((x) => x.key !== p.key);
+        a.refilter();
+        draw();
+      },
+    };
+  };
+})();
+
 // ===== hub.js =====
-// 聚合页：多站一起搜、本地收藏、关注、口味、设置。
+// 聚合页：多站一起搜、本地收藏、关注、观看历史、口味、设置。
 // 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
 (() => {
   const BM = NS.BM, { h } = BM;
@@ -3881,7 +4008,8 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   // Danbooru 的图片服务器要过人机验证，只有在它自己的页面上，浏览器才会带上验证记录。所以名单里有它的图，就借它的页面。
   // 其他情况借当前这个站的；e621、AIBooru 的页面不让显示别的站的图，改借 Safebooru.org。
   const PAGES = { moebooru: '/static/more', danbooru: '/static/keyboard_shortcuts' };
-  const danOf = (view) => (view === 'subs' ? BM.subList().map((s) => s.host) : view === 'stars' ? GM_listValues().filter((k) => k.startsWith('c:')).map((k) => k.split(':')[1]) : []).filter(BM.isDan);
+  const HEAD = { stars: 'c:', views: 'v:' };
+  const danOf = (view) => (view === 'subs' ? BM.subList().map((s) => s.host) : HEAD[view] ? GM_listValues().filter((k) => k.startsWith(HEAD[view])).map((k) => k.split(':')[1]) : []).filter(BM.isDan);
   BM.hubUrl = (view, state) => {
     const here = BM.siteOf(location.host), dan = danOf(view);
     let site = here && !here.custom && (BM.isDan(here.host) || /^(moebooru|gelbooru|gelbooru02|safebooru)$/.test(here.engine)) ? here : BM.siteOf('safebooru.org');
@@ -3908,7 +4036,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
 
-  const VIEWS = { search: '多站一起搜', subs: '关注', stars: '本地收藏', taste: '我的口味', settings: '设置' };
+  const VIEWS = { search: '多站一起搜', subs: '关注', stars: '本地收藏', views: '观看历史', taste: '我的口味', settings: '设置' };
   const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
   nav.append(...Object.values(tabs));
 
@@ -3918,6 +4046,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   let app, mode;
   const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' }), pbox = h('div', {});
   const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), toast: (...a) => app.toast(...a) });
+  const views = BM.makeViews({ reload: () => mode === 'views' && app.search(true), app: () => app });
   wrap.append(left, right);
   const usable = BM.allSites().filter((s) => !BM.settings.disabled[s.host] && (!s.apiKey || BM.settings.creds[s.host]?.key));
   const canUse = (x) => usable.some((s) => s.host === x);
@@ -3943,21 +4072,26 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: () => mode === 'stars' && app.search(true) });
       document.documentElement.append(app.ovHost);
       pbox.append(app.panel.host);
-      left.append(srcs, feed.side, pbox);
-      right.append(feed.bar, app.grid.host);
+      app.onForget = views.forget;
+      left.append(srcs, feed.side, views.side, pbox);
+      right.append(feed.bar, views.bar, app.grid.host);
       app.watchPanel();
     }
     srcs.hidden = m !== 'search';
     // 关注页左边放名单，筛选面板收进图墙上方的「筛选」按钮里。
     feed.side.hidden = feed.bar.hidden = m !== 'subs';
-    pbox.hidden = m === 'subs';
+    views.side.hidden = views.bar.hidden = m !== 'views';
+    pbox.hidden = m === 'subs' || m === 'views';
+    app.plain = m === 'views';
+    if (app.plain || mode === 'views') app.grid.fBtn.hidden = m !== 'subs';
     if (mode === m && !state) return;
     mode = m;
-    app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : new BM.LocalSource(allStars, BM.http);
+    app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : m === 'views' ? views.source : new BM.LocalSource(allStars, BM.http);
     app.state = state || BM.emptyState();
     app.tagApi.state = app.state;
     app.panel.sync();
     app.plan = null;
+    if (m === 'views') views.start();
     app.search(true, 1, { silent: true });
     if (m === 'subs') feed.start();
   }
@@ -4027,7 +4161,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       try {
         const d = JSON.parse(await file.files[0].text());
         if (d.app !== 'booru-mate') throw new Error('不是 Booru 伴侣导出的文件');
-        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+)$/.test(k)));
+        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+|v:.+)$/.test(k)));
         BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
         if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
         BM.kv.set(keep);
@@ -4044,7 +4178,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
       } }, '导出收藏和设置'), h('button', { type: 'button', onclick: () => file.click() }, '导入'), file,
-      h('button', { type: 'button', onclick: () => { BM.clearSeen(); msg.textContent = '已清除看过的记录'; } }, '清除看过的记录'),
+      h('button', { type: 'button', onclick: () => { BM.clearSeen(); msg.textContent = '已清除看过的记录和观看历史'; }, title: '图不再标成看过，观看历史也一起清空' }, '清除看过的记录'),
       h('button', { type: 'button', onclick: () => { BM.clearHistory(); msg.textContent = '已清除搜索历史'; } }, '清除搜索历史'), msg));
   }
 
@@ -4057,7 +4191,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     document.title = `${VIEWS[view]} - Booru 伴侣`;
     let st = null;
     if (q) try { st = BM.expand(JSON.parse(decodeURIComponent(q))); } catch {}
-    if (view === 'search' || view === 'stars' || view === 'subs') return wall(view, st);
+    if (view === 'search' || view === 'stars' || view === 'subs' || view === 'views') return wall(view, st);
     mode = null;
     const box = h('div', { class: 'pagebody' });
     main.replaceChildren(box);
@@ -4065,6 +4199,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     else await settings(box);
   }
   BM.onSubs(() => mode === 'subs' && feed.draw());
+  document.addEventListener('visibilitychange', () => !document.hidden && mode === 'views' && views.check());
   addEventListener('hashchange', () => (BM.isHub() ? route() : location.reload()));
   route();
   };
@@ -4132,7 +4267,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 
   // ---------- 油猴菜单 ----------
   const menu = (label, fn, id) => { if (typeof GM_registerMenuCommand === 'function') return GM_registerMenuCommand(label, fn, { id, autoClose: true }); };
-  for (const [v, t] of [['search', '多站一起搜'], ['subs', '关注'], ['stars', '本地收藏'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
+  for (const [v, t] of [['search', '多站一起搜'], ['subs', '关注'], ['stars', '本地收藏'], ['views', '观看历史'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
   const off = site && BM.settings.disabled[site.host];
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
 

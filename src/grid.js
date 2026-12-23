@@ -116,8 +116,8 @@
       // 高度一开始就定准，否则第一帧按占位的 240 像素排，会抖一下
       const c = h('div', { class: 'card', style: box, dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
         h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
-        h('div', { class: 'ov' }, h('span', {}, [p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
-          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), this.act('down', '下载原图', 'down')));
+        h('div', { class: 'ov' }, h('span', {}, [app.plain && p.seenAt && `${new Date(p.seenAt).toTimeString().slice(0, 5)} 看的`, p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
+          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), this.act('down', '下载原图', 'down'), app.plain && this.act('close', '从观看历史里删除', 'forget')));
       c._post = p; c._long = long;
       return c;
     }
@@ -162,6 +162,7 @@
         if (act === 'down') app.download([p]);
         else if (act === 'star') app.star([p]);
         else if (act === 'fav') app.siteFav(p);
+        else if (act === 'forget') app.onForget(p);
         else if (act === 'src') app.openSource(p);
         else if (act === 'stack') app.expandStack(p);
         else if (act === 'pick') app.pick(p);
@@ -205,7 +206,7 @@
       const { app } = this, s = app.stats, n = app.visible.length;
       const names = { black: '黑名单', cond: '不符合条件', seen: '看过' };
       const hid = Object.entries(s).filter(([k, v]) => v && names[k]), total = hid.reduce((a, [, v]) => a + v, 0);
-      this.dupBtn.hidden = app.native;
+      this.dupBtn.hidden = app.native || !!app.plain;
       this.dupBtn.setAttribute('aria-pressed', String(BM.settings.dedupe));
       this.dupBtn.title = BM.settings.dedupe ? `重复的图和小改动的图叠成一张${s.dup ? `，叠起了 ${s.dup} 张` : ''}。\n点图上的「叠」可以展开，点这里全部显示` : '把重复的图和小改动的图叠成一张';
       if (app.loading && !app.posts.length) return this.stat.replaceChildren('正在搜索…');
