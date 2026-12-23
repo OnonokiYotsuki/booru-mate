@@ -79,5 +79,5 @@ test('点开时去原站取完整的，缩略图和看的时间不变', async ()
   let asked = 0; const src = new BM.ViewSource(async () => [p], async () => { asked++; return { posts: [raw], tags: {}, pools: [], pool_posts: [] }; });
   await src.resolve(p); await src.resolve(p);
   assert.deepEqual([p.file, p.partial, p.seenAt, p.thumbs[0].url, p.tags.includes('smile'), asked], ['https://files.yande.re/x.jpg', false, t, 'https://files.yande.re/preview.jpg', true, 1]);
-  await assert.rejects(src.resolve({ site: 'gone.example', id: 1, partial: true }), /不认识/);
+  await assert.rejects(src.resolve({ site: 'gone.example', id: 1, partial: true }), /不支持/);
 });

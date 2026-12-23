@@ -141,11 +141,11 @@
   // 本站请求用 fetch（带登录状态）；别的站只能走油猴的跨域接口。两边返回同样的 {status, ok, body}。
   const gmFetch = (url, { signal, headers, ms, blob, onprogress, method = 'GET', data, own }) => new Promise((ok, no) => {
     const host = new URL(url).host, stop = () => { req?.abort?.(); no(new DOMException('已取消', 'AbortError')); };
-    const fail = (e) => no(Object.assign(new Error(/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) ? `油猴没有放行 ${host}。弹出询问时选「总是允许」，再重试` : `连不上 ${host}，检查一下网络`), { net: !/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) }));
+    const fail = (e) => no(Object.assign(new Error(/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) ? `油猴未允许访问 ${host}。请在询问时选择「总是允许」，然后重试` : `无法连接 ${host}，请检查网络`), { net: !/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) }));
     const req = GM_xmlhttpRequest({
       method, url, headers, data, timeout: ms, responseType: blob ? 'blob' : 'text', onprogress, ...(own ? { anonymous: true, nocache: true } : {}),
       onload: (r) => ok({ status: r.status, ok: r.status >= 200 && r.status < 300, body: blob ? r.response : r.responseText ?? r.response ?? '' }),
-      onerror: fail, ontimeout: () => no(new Error(`${host} 等了 ${ms / 1000} 秒没有回应`)), onabort: () => no(new DOMException('已取消', 'AbortError')),
+      onerror: fail, ontimeout: () => no(new Error(`${host} 响应超时（${ms / 1000} 秒）`)), onabort: () => no(new DOMException('已取消', 'AbortError')),
     });
     signal?.addEventListener('abort', stop, { once: true });
   });
@@ -156,7 +156,7 @@
       return { status: r.status, ok: r.ok, body: await r.text() };
     } catch (e) {
       if (signal?.aborted) throw e;
-      throw Object.assign(new Error(limit.aborted ? `${host} 等了 ${ms / 1000} 秒没有回应` : `连不上 ${host}，检查一下网络`), { net: !limit.aborted });
+      throw Object.assign(new Error(limit.aborted ? `${host} 响应超时（${ms / 1000} 秒）` : `无法连接 ${host}，请检查网络`), { net: !limit.aborted });
     }
   };
   // 连接偶尔会断一下：断线（不是超时，也不是站点拒绝）自动再试一次。
@@ -180,7 +180,7 @@
     const ref = BM.refOf(url), headers = ref ? { Referer: ref } : undefined;
     const r = await again(() => gmFetch(url, { ms: 180000, headers, ...opt, blob: true }), opt.signal);
     if (!r.ok) throw new Error(`${new URL(url).host} 返回 ${r.status}`);
-    if (/^text\/html/.test(r.body?.type || '')) throw new Error(`${new URL(url).host} 没给图片，给了一个网页`); // 别当成图片存下来
+    if (/^text\/html/.test(r.body?.type || '')) throw new Error(`${new URL(url).host} 返回的是网页，不是图片`); // 别当成图片存下来
     return r.body;
   };
   // 图能不能直接放在当前页面上。Gelbooru 的图只能放在它自己的页面上；Danbooru 的页面只许放它自己的图。
@@ -238,12 +238,12 @@
     constructor(status, host, body, data) {
       const msg = data?.message || '';
       super(
-        /TagLimitError/.test(body) ? '超出这个站的标签数上限'
-          : /QueryCanceled|timed out running/.test(body) ? '站点数据库超时：范围太大，加个时间限制或换个更少见的标签'
+        /TagLimitError/.test(body) ? '超出该站的标签数上限'
+          : /QueryCanceled|timed out running/.test(body) ? '站点查询超时，请缩小时间范围或更换标签'
           : status === 401 ? `${host} 的接口需要 API 密钥`
-          : status === 403 || /just a moment|cf-chl|challenge-platform/i.test(body || '') ? `${host} 要求先过人机验证，打开该站一次再回来`
-          : status === 429 ? `${host} 嫌请求太快，等一会儿再继续`
-          : status === 200 ? `${host} 返回了看不懂的内容，可能改版了`
+          : status === 403 || /just a moment|cf-chl|challenge-platform/i.test(body || '') ? `${host} 需要人机验证，请在该站完成验证后重试`
+          : status === 429 ? `${host} 限制了请求频率，请稍后重试`
+          : status === 200 ? `无法解析 ${host} 返回的内容`
           : `${host} 返回 ${status}${msg ? '：' + msg : ''}`
       );
       this.status = status;

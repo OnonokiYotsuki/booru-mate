@@ -15,7 +15,7 @@ test('关注：存下最近的图；更新后报告有没有变化', async () =>
   await serve([post(12), post(11)], true, () => BM.act.follow({ host: 'yande.re', name: '某画师', type: 'artist', state: { tags: ['x'], order: 'score', ageN: 3, ageU: 'd' } }));
   assert.deepEqual(only().state, { tags: ['x'] }, '排序和时间范围不带进关注');
   assert.deepEqual(kept(), [12, 11]);
-  assert.throws(() => BM.act.follow({ host: 'yande.re', name: '某画师', state: { tags: ['x'] } }), /已经关注/);
+  assert.throws(() => BM.act.follow({ host: 'yande.re', name: '某画师', state: { tags: ['x'] } }), /已关注/);
   assert.equal(await refresh([post(12), post(11)]), false);
   assert.equal(await refresh([post(13), post(12), post(11)]), true);
   assert.deepEqual(kept(), [13, 12, 11]);

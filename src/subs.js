@@ -25,16 +25,16 @@
 
   // 把一组条件说成人话
   BM.describe = (s) => {
-    const bits = s.tags.map((t) => { const n = t.replace(/^[-~]/, ''); return (t[0] === '-' ? '不要' : '') + (BM.tr(n) || n.replace(/_/g, ' ')); });
+    const bits = s.tags.map((t) => { const n = t.replace(/^[-~]/, ''); return (t[0] === '-' ? '排除 ' : '') + (BM.tr(n) || n.replace(/_/g, ' ')); });
     if (s.ratings.length) bits.push('分级 ' + s.ratings.join('').toUpperCase());
     if (s.order) bits.push({ score: '按评分', fav: '按收藏', rank: '热度', random: '随机', comment: '按评论', updated: '按更新', mpixels: '按像素', filesize: '按大小' }[s.order]);
     if (s.score) bits.push('评分 ' + s.score); if (s.fav) bits.push('收藏 ' + s.fav);
     if (s.ageN) bits.push(`近 ${s.ageN}${{ d: '天', w: '周', m: '月', y: '年' }[s.ageU]}`);
     if (s.orient) bits.push({ land: '横图', port: '竖图', square: '方图' }[s.orient]);
     if (s.hires) bits.push('大图');
-    if (s.media.length) bits.push('只看' + s.media.map((k) => ({ still: '静图', gif: '动图', video: '视频' }[k])).join('、'));
+    if (s.media.length) bits.push('仅' + s.media.map((k) => ({ still: '静图', gif: '动图', video: '视频' }[k])).join('、'));
     if (s.minW) bits.push(`宽 ≥ ${s.minW}`); if (s.minH) bits.push(`高 ≥ ${s.minH}`);
-    if (s.excl.length) bits.push('不看' + s.excl.map((k) => BM.EXCL[k]?.name).join('、'));
+    if (s.excl.length) bits.push('排除 ' + s.excl.map((k) => BM.EXCL[k]?.name).join('、'));
     return bits.join('，') || '全部图片';
   };
 
@@ -93,7 +93,7 @@
       } catch (e) {
         const kept = n === 1 && e.name !== 'AbortError' ? this.kept(sub) : [];
         if (!kept.length) throw e;
-        return { posts: kept, more: false, errors: [`${e.message}。先显示存下的 ${kept.length} 张`] };
+        return { posts: kept, more: false, errors: [`${e.message}。当前显示已缓存的 ${kept.length} 张`] };
       }
     }
 
@@ -150,7 +150,7 @@
   Object.assign(BM.act, {
     follow({ host, name, state, type }) {
       const clean = BM.subState(state), id = `${host}|${JSON.stringify(clean)}`;
-      if (BM.subList().some((s) => s.id === id)) throw new Error('已经关注过了');
+      if (BM.subList().some((s) => s.id === id)) throw new Error('已关注，无需重复添加');
       const s = { id, host, name, type, state: clean };
       write((l) => [...l, s]);
       return BM.act.refreshSub(s); // 先存下最近的几张，打开关注页时马上能看到

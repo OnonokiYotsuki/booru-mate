@@ -196,7 +196,7 @@ test('出问题时不丢东西', async () => {
   // 传上去了但没收到回音，接着取消收藏：不能又冒出来
   BM.act.star(true, [post(6)]);
   hook = (o, when) => (when === 'after' && o.method === 'PUT' ? 'gone' : null);
-  await assert.rejects(BM.syncNow(true), /连不上/);
+  await assert.rejects(BM.syncNow(true), /无法连接/);
   hook = () => {}; BM.act.star(false, [post(6)]); await BM.syncNow(true);
   assert.ok(!stars(A).includes('c:yande.re:6')); assert.ok(!cloudOf('stars.json').some((p) => p.id === 6));
   // 刚传完，云端还给旧版本：别当成被删了
@@ -204,9 +204,9 @@ test('出问题时不丢东西', async () => {
   const fresh = cloud.files['stars.json']; cloud.files['stars.json'] = old; await BM.syncNow(true); assert.ok(stars(A).includes('c:yande.re:7'));
   cloud.files['stars.json'] = fresh; await sync(B); assert.deepEqual(stars(B), stars(A));
   // 云端文件坏了：停下来，两边都不动
-  cloud.files['stars.json'] = { sha: 'bad', text: '{"app":"boo' }; await assert.rejects(sync(A), /打不开/);
+  cloud.files['stars.json'] = { sha: 'bad', text: '{"app":"boo' }; await assert.rejects(sync(A), /无法解析/);
   assert.equal(stars(A).length, 4); assert.equal(cloud.files['stars.json'].sha, 'bad'); assert.equal(A.syncState.stop, true);
-  A.sync.token = 'old'; await assert.rejects(sync(A), /令牌不对/);
+  A.sync.token = 'old'; await assert.rejects(sync(A), /令牌无效/);
   A.sync.token = 'good'; cloud.files = {}; cloud.isPrivate = false; await assert.rejects(sync(A), /公开/); assert.equal(cloud.files['stars.json'], undefined, '公开的仓库不传');
 });
 

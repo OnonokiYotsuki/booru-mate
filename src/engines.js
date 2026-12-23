@@ -246,8 +246,8 @@
     async favorite(site, id) {
       const token = document.querySelector('meta[name="csrf-token"]')?.content;
       const r = await fetch(`${site.base}/favorites.json?post_id=${id}`, { method: 'POST', headers: { 'X-CSRF-Token': token || '' }, credentials: 'include' });
-      if (r.status === 422) return '已经在站内收藏里了';
-      if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? '先登录这个站才能站内收藏' : `站内收藏失败（${r.status}）`);
+      if (r.status === 422) return '已在站内收藏中';
+      if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? '站内收藏需要登录' : `站内收藏失败（${r.status}）`);
       return '已加入站内收藏';
     },
     dom: {
@@ -380,7 +380,7 @@
     },
     async getPost(site, id, get) {
       const r = await this.fetchPage(site, { tags: `id:${id}`, page: 1, limit: 1 }, get);
-      if (!r.posts[0]) throw new Error(`没找到 #${id}`);
+      if (!r.posts[0]) throw new Error(`未找到 #${id}`);
       return r.posts[0];
     },
     async suggest(site, q, get) {
@@ -393,7 +393,7 @@
     async favorite(site, id) {
       const token = document.querySelector('meta[name="csrf-token"]')?.content;
       const r = await fetch(`${site.base}/post/vote.json`, { method: 'POST', headers: { 'X-CSRF-Token': token || '', 'Content-Type': 'application/x-www-form-urlencoded' }, body: `id=${id}&score=3`, credentials: 'include' });
-      if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? '先登录这个站才能站内收藏' : `站内收藏失败（${r.status}）`);
+      if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? '站内收藏需要登录' : `站内收藏失败（${r.status}）`);
       return '已加入站内收藏';
     },
     dom: {
@@ -535,8 +535,8 @@
     },
     async favorite(site, id) {
       const t = (await (await fetch(`${site.base}/public/addfav.php?id=${id}`, { credentials: 'include' })).text()).trim();
-      if (t === '2') throw new Error('先登录这个站才能站内收藏');
-      return t === '1' ? '已经在站内收藏里了' : '已加入站内收藏';
+      if (t === '2') throw new Error('站内收藏需要登录');
+      return t === '1' ? '已在站内收藏中' : '已加入站内收藏';
     },
     dom: {
       detect: (doc) => !!doc.querySelector('.thumbnail-container, section.aside') && !!doc.querySelector('#tags-search'),

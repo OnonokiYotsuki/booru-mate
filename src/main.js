@@ -59,7 +59,7 @@
 
   // ---------- 油猴菜单 ----------
   const menu = (label, fn, id) => { if (typeof GM_registerMenuCommand === 'function') return GM_registerMenuCommand(label, fn, { id, autoClose: true }); };
-  for (const [v, t] of [['search', '多站一起搜'], ['subs', '关注'], ['stars', '本地收藏'], ['views', '观看历史'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
+  for (const [v, t] of [['search', '多站搜索'], ['subs', '关注'], ['stars', '本地收藏'], ['views', '观看历史'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
   const off = site && BM.settings.disabled[site.host];
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
 
@@ -184,7 +184,7 @@
     };
     app.wasNative = native;
     if (native) { source.nativeLimit = list.native.per; app.grid.wall.hidden = app.grid.tail.hidden = true; }
-    if (isNew) app.toast(`认出 ${site.host} 用的是 ${e.name} 程序，已启用`);
+    if (isNew) app.toast(`已识别 ${site.host}（${e.name}），脚本已启用`);
     await app.search(false, native ? list.native.page : list.page, { silent: !zhTags.length });
     app.onFirst?.();
     early.clear();
@@ -229,8 +229,8 @@
     const paint = () => star.setAttribute('aria-pressed', String(app.starred.has(post.key)));
     paint();
     app.overlay.append(h('div', { class: 'dock' },
-      h('button', { type: 'button', title: '缩放、译注、在别站找同图', onclick: () => app.viewer.open(post, [post]) }, icon('grid', 15), '看图器'),
-      btn('down', '下载原图（按模板命名）', () => app.download([post])), star,
+      h('button', { type: 'button', title: '缩放、译注、查找同图', onclick: () => app.viewer.open(post, [post]) }, icon('grid', 15), '看图器'),
+      btn('down', '下载原图', () => app.download([post])), star,
       btn('search', '以图搜图', (ev) => app.menu(ev.currentTarget, BM.reverseLinks(post))),
       btn('copy', '复制标签', (ev) => app.menu(ev.currentTarget, [{ label: '原样标签', run: () => app.copy(post.tags.join(' ')) }, { label: 'AI 提示词', run: () => app.copy(BM.toPrompt(post)) }]))));
   }

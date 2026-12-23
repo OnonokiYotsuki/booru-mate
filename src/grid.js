@@ -18,13 +18,13 @@
       this.cols = 4; this.list = []; this.heights = []; this.colEls = []; this.cards = new Map(); this.lastPick = null;
       this.stat = h('div', { class: 'stat', role: 'status' });
       const b = (ic, label, fn, title) => h('button', { type: 'button', onclick: fn, title }, icon(ic, 15), label);
-      this.fBtn = b('filter', '筛选', () => app.toggleDrawer(), '打开筛选面板');
+      this.fBtn = b('filter', '筛选', () => app.toggleDrawer());
       this.fBtn.hidden = true;
-      this.pickBtn = b('check', '多选', () => app.setPicking(!app.picking), '点选多张后批量下载或收藏。也可以直接 Shift 点图');
+      this.pickBtn = b('check', '多选', () => app.setPicking(!app.picking), '批量下载或收藏。Shift 点击图片可直接选择');
       this.dupBtn = b('stack', '去重', () => app.toggleDedupe());
       this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat, this.dupBtn,
         b('play', '放映', () => app.slideshow(), '全屏自动播放'),
-        app.canFollow && b('follow', '关注', () => app.follow(), '关注这个搜索，作品会放进关注页'),
+        app.canFollow && b('follow', '关注', () => app.follow(), '关注当前搜索条件'),
         this.pickBtn);
       this.wall = h('div', { class: 'wall' });
       this.tail = h('div', { class: 'tail' });
@@ -111,13 +111,13 @@
           if (!p.ratio && media.naturalWidth) { p.ratio = media.naturalWidth / media.naturalHeight; app.learnedRatio(); }
         });
         BM.setImg(media, big || src, big ? () => BM.setImg(media, src, missing) : missing);
-      } else media = h('div', { class: 'missing' }, p.file ? '没有缩略图' : '这张要登录或更高会员等级才能看');
+      } else media = h('div', { class: 'missing' }, p.file ? '无缩略图' : '需要登录或更高会员等级');
       const a = h('a', { href: p.url, target: app.site ? null : '_blank', rel: 'noreferrer' }, media);
       // 高度一开始就定准，否则第一帧按占位的 240 像素排，会抖一下
       const c = h('div', { class: 'card', style: box, dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
         h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
-        h('div', { class: 'ov' }, h('span', {}, [app.plain && p.seenAt && `${new Date(p.seenAt).toTimeString().slice(0, 5)} 看的`, p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
-          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), app.moveTo && this.act('folder', '移到分组（也可以直接拖到左边）', 'move'), this.act('down', '下载原图', 'down'), app.plain && this.act('close', '从观看历史里删除', 'forget')));
+        h('div', { class: 'ov' }, h('span', {}, [app.plain && p.seenAt && `${new Date(p.seenAt).toTimeString().slice(0, 5)} 观看`, p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
+          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '站内收藏（需登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), app.moveTo && this.act('folder', '移到分组', 'move'), this.act('down', '下载原图', 'down'), app.plain && this.act('close', '从观看历史中删除', 'forget')));
       c._post = p; c._long = long;
       return c;
     }
@@ -137,7 +137,7 @@
       if (p.kind === 'video') tags.push(h('span', { class: 'badge' }, '▶ ' + (BM.fmtDur(p.duration) || '视频')));
       else if (p.kind === 'gif') tags.push(h('span', { class: 'badge' }, '动图'));
       if (c._long) tags.push(h('span', { class: 'badge' }, '长图'));
-      if (p.stack?.length) tags.push(h('button', { class: 'badge stack', type: 'button', dataset: { act: 'stack' }, title: app.expanded.has(p.key) ? '重新叠起来' : '展开这组重复的图' }, `${app.expanded.has(p.key) ? '收起' : '叠'} ${p.stack.length + 1}`));
+      if (p.stack?.length) tags.push(h('button', { class: 'badge stack', type: 'button', dataset: { act: 'stack' }, title: app.expanded.has(p.key) ? '收起' : '展开重复图片' }, `${app.expanded.has(p.key) ? '收起' : '叠'} ${p.stack.length + 1}`));
       const sig = tags.map((t) => t.textContent).join();
       if (c._sig !== sig) { c._sig = sig; c.querySelector('.top').replaceChildren(...tags); }
     }
@@ -209,12 +209,12 @@
       const hid = Object.entries(s).filter(([k, v]) => v && names[k]), total = hid.reduce((a, [, v]) => a + v, 0);
       this.dupBtn.hidden = app.native || !!app.plain;
       this.dupBtn.setAttribute('aria-pressed', String(BM.settings.dedupe));
-      this.dupBtn.title = BM.settings.dedupe ? `重复的图和小改动的图叠成一张${s.dup ? `，叠起了 ${s.dup} 张` : ''}。\n点图上的「叠」可以展开，点这里全部显示` : '把重复的图和小改动的图叠成一张';
+      this.dupBtn.title = BM.settings.dedupe ? `已合并重复或差异较小的图片${s.dup ? `（${s.dup} 张）` : ''}` : '合并重复或差异较小的图片';
       if (app.loading && !app.posts.length) return this.stat.replaceChildren('正在搜索…');
       const parts = [h('span', {}, h('b', {}, n), ' 张')];
       if (app.page) parts.push(h('button', { type: 'button', title: '跳到指定页', onclick: (e) => app.askPage(e.currentTarget) }, `第 ${app.viewPage || app.page} 页`));
-      if (total || app.reveal) parts.push(h('button', { type: 'button', title: `${hid.map(([k, v]) => `${names[k]} ${v}`).join('，')}\n点击${app.reveal ? '重新隐藏' : '临时显示'}`, onclick: () => app.toggleReveal() }, app.reveal ? '正在显示被滤掉的图' : `滤掉 ${total}`));
-      if (app.waiting?.length) parts.push(h('span', {}, `还在等 ${app.waiting.join('、')}`));
+      if (total || app.reveal) parts.push(h('button', { type: 'button', title: `${hid.map(([k, v]) => `${names[k]} ${v}`).join('，')}\n点击${app.reveal ? '重新隐藏' : '临时显示'}`, onclick: () => app.toggleReveal() }, app.reveal ? '正在显示已过滤的图片' : `已过滤 ${total}`));
+      if (app.waiting?.length) parts.push(h('span', {}, `正在等待 ${app.waiting.join('、')}`));
       this.stat.replaceChildren(...parts);
       this.pickBtn.setAttribute('aria-pressed', String(app.picking));
     }

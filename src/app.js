@@ -31,7 +31,7 @@
       BM.store.on('presets', () => this.panel.renderPresets());
       BM.dl.onChange((ev) => this.dlPill(ev));
       // 给看图器里的标签行用，排除"只搜它"以外的行为差异
-      this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加进搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
+      this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加入搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
     }
     get native() { return this.canNative && BM.settings.layout === 'native'; }
     get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
@@ -239,18 +239,18 @@
       const g = this.grid, btn = (label, fn) => h('button', { type: 'button', onclick: fn }, label);
       if (this.error) {
         const e = this.error, acts = [btn('重试', () => { this.error = null; this.loadMore(); })];
-        if (e.timeout && !this.state.ageN) acts.unshift(btn('只搜最近一年', () => this.setState({ ageN: 1, ageU: 'y' })), btn('只搜最近一月', () => this.setState({ ageN: 1, ageU: 'm' })));
+        if (e.timeout && !this.state.ageN) acts.unshift(btn('仅搜最近一年', () => this.setState({ ageN: 1, ageU: 'y' })), btn('仅搜最近一个月', () => this.setState({ ageN: 1, ageU: 'm' })));
         return g.setTail(h('div', { class: 'err' }, e.message || '网络请求失败'), h('div', { class: 'set' }, acts));
       }
       if (this.loading && this.posts[0]?.quick) return g.setTail();
-      if (this.loading) return g.setTail(h('div', { class: 'spin', 'aria-label': '加载中' }), this.page > 0 && h('div', {}, `正在看第 ${this.page + 1} 页`));
-      if (this.paused) return g.setTail(h('div', {}, `连翻了 ${AUTO_PAGES} 页，符合条件的很少（共看了 ${this.posts.length} 张）`), btn('接着找', () => this.loadMore()));
+      if (this.loading) return g.setTail(h('div', { class: 'spin', 'aria-label': '加载中' }), this.page > 0 && h('div', {}, `正在加载第 ${this.page + 1} 页`));
+      if (this.paused) return g.setTail(h('div', {}, `已检查 ${this.posts.length} 张，符合条件的较少`), btn('继续加载', () => this.loadMore()));
       const hidden = Object.values(this.stats).reduce((a, b) => a + b, 0);
       if (!this.visible.length) {
-        return g.setTail(h('div', { class: 'empty' }, hidden ? `找到 ${hidden} 张，但都被本地条件滤掉了` : this.tip?.() || '没有符合条件的图'), hidden ? btn('先显示出来', () => this.toggleReveal()) : null,
-          this.state.tags.length > 1 && btn(`去掉最后一个标签「${this.state.tags.at(-1)}」`, () => this.setState({ tags: this.state.tags.slice(0, -1) })), BM.compact(this.filtersOnly()) && Object.keys(this.filtersOnly()).length ? btn('只留标签，清空筛选', () => this.setState({ ...BM.emptyState(), tags: this.state.tags })) : null);
+        return g.setTail(h('div', { class: 'empty' }, hidden ? `${hidden} 张结果均已被过滤` : this.tip?.() || '没有符合条件的图片'), hidden ? btn('显示已过滤的图片', () => this.toggleReveal()) : null,
+          this.state.tags.length > 1 && btn(`移除标签「${this.state.tags.at(-1)}」`, () => this.setState({ tags: this.state.tags.slice(0, -1) })), BM.compact(this.filtersOnly()) && Object.keys(this.filtersOnly()).length ? btn('清空筛选', () => this.setState({ ...BM.emptyState(), tags: this.state.tags })) : null);
       }
-      g.setTail(this.more ? (BM.settings.infinite ? null : btn('加载下一页', () => this.loadMore())) : h('div', {}, '到底了'));
+      g.setTail(this.more ? (BM.settings.infinite ? null : btn('加载下一页', () => this.loadMore())) : h('div', {}, '已全部加载'));
     }
 
     remember() {
@@ -295,7 +295,7 @@
       try { if (p.partial) await this.source.resolve(p); } catch (e) { return this.toast(e.message, true); }
       this.grid.refresh(p);
       const url = BM.sourceUrl(p.source);
-      url ? BM.openTab(url) : this.toast(p.source ? `来源不是网址：${p.source}` : '这张图没有填来源');
+      url ? BM.openTab(url) : this.toast(p.source ? `来源不是网址：${p.source}` : '未填写来源');
     }
 
     // ---------- 下载 ----------
@@ -305,16 +305,16 @@
       for (const p of posts) {
         n++;
         if (p.partial || !p.file || (!p.byType?.artist && /\{artist\}/.test(BM.settings.nameTpl))) {
-          if (posts.length > 1) this.toast(`正在取原图地址 ${n} / ${posts.length}`, false, 'dl');
+          if (posts.length > 1) this.toast(`正在获取原图地址 ${n} / ${posts.length}`, false, 'dl');
           try { await this.source.resolve(p); } catch {}
         }
         const url = p.file || p.sample;
         if (!url) { bad++; continue; }
         items.push({ url, filename: BM.fileName(p, BM.settings.nameTpl), tags: BM.settings.sidecar ? p.tags.join(', ') : null });
       }
-      if (items.length > 1 && !zip && !BM.dlFolders() && !(await BM.store.get('dlHint', 0))) { BM.store.set('dlHint', 1); this.toast('浏览器问能不能下载多个文件时，选「允许」。不想被问就用「打包 zip」', true); }
+      if (items.length > 1 && !zip && !BM.dlFolders() && !(await BM.store.get('dlHint', 0))) { BM.store.set('dlHint', 1); this.toast('浏览器询问是否允许下载多个文件时，请选择「允许」', true); }
       if (items.length) BM.dl.add(items, zip);
-      if (!items.length || bad) this.toast(items.length ? `${bad} 张拿不到原图，其余照常下载` : '拿不到原图地址，可能要登录', true, 'dl');
+      if (!items.length || bad) this.toast(items.length ? `${bad} 张无法获取原图，已跳过` : '无法获取原图地址，可能需要登录', true, 'dl');
       else BM.drop(this.toasts.querySelector('[data-slot=dl]'));
     }
     // 左下角的进度条：下完自己消失，有失败的留着等重试。
@@ -325,7 +325,7 @@
       BM.drop(this.pill); this.pill = null;
       if (!s.waiting && !s.fail) return;
       this.pill = h('div', { class: 'pill', role: 'status' },
-        s.waiting ? [h('div', { class: 'spin' }), ev?.zipping ? '正在打包…' : `正在下载 ${s.done} / ${s.total}`, s.waiting > 3 && b('停止', () => BM.dl.cancel())] : [`${s.fail} 张下载失败：${s.why}`, b('重试', () => BM.dl.retry()), b('算了', () => BM.dl.drop())]);
+        s.waiting ? [h('div', { class: 'spin' }), ev?.zipping ? '正在打包…' : `正在下载 ${s.done} / ${s.total}`, s.waiting > 3 && b('停止', () => BM.dl.cancel())] : [`${s.fail} 张下载失败：${s.why}`, b('重试', () => BM.dl.retry()), b('关闭', () => BM.dl.drop())]);
       this.overlay.append(this.pill);
     }
 
@@ -346,7 +346,7 @@
       const b = (ic, label, fn) => h('button', { type: 'button', disabled: !n && fn !== all, onclick: fn }, ic && icon(ic, 15), label);
       const all = () => (n === this.visible.length ? (this.picked.clear(), this.grid.refreshAll(), this.pickBar()) : this.pickMany(this.visible));
       const zip = b('down', '打包 zip', () => this.download(get(), true)), one = b(BM.dlFolders() ? 'down' : null, '逐张下载', () => this.download(get()));
-      this.bar = h('div', { class: 'pickbar' }, h('b', {}, n ? `选了 ${n} 张` : '点图选择，Shift 连选'), b(null, n && n === this.visible.length ? '全不选' : '全选', all),
+      this.bar = h('div', { class: 'pickbar' }, h('b', {}, n ? `已选 ${n} 张` : '点击图片选择，按住 Shift 连选'), b(null, n && n === this.visible.length ? '全不选' : '全选', all),
         ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', '收藏', () => this.star(get())), this.moveTo && b('folder', '移到分组', (e) => this.moveTo(get(), e.currentTarget)), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
         h('button', { type: 'button', 'aria-label': '退出多选', onclick: () => this.setPicking(false) }, icon('close', 15)));
       this.overlay.append(this.bar);
@@ -354,7 +354,7 @@
 
     // ---------- 杂项 ----------
     open(p) { this.viewer.open(p); }
-    slideshow() { if (!this.visible.length) return this.toast('还没有图', true); this.viewer.open((!this.noSeen && this.visible.find((p) => !this.isSeen(p))) || this.visible[0]); this.viewer.startSlide(); }
+    slideshow() { if (!this.visible.length) return this.toast('没有可放映的图片', true); this.viewer.open((!this.noSeen && this.visible.find((p) => !this.isSeen(p))) || this.visible[0]); this.viewer.startSlide(); }
     viewerClosed(p) {
       const c = this.grid.cards.get(p.key);
       this.grid.refreshAll();
@@ -364,13 +364,13 @@
     // 关注图墙上方的整个搜索
     follow() {
       const state = BM.subState(this.state);
-      if (!Object.keys(state).length) return this.toast('先搜一个画师、作品或标签，再关注', true);
+      if (!Object.keys(state).length) return this.toast('请先搜索画师、作品或标签', true);
       const t = state.tags?.length === 1 ? state.tags[0] : '', type = t && BM.canFollow(BM.typeOf(t)) ? BM.typeOf(t) : 'search';
       this.subscribe({ host: this.site.host, name: this.describe(BM.expand(state)), type, state });
     }
     subscribe(o) {
       try { BM.act.follow(o); } catch (e) { return this.toast(e.message, true); }
-      this.toast(`已关注「${o.name}」，作品都在「关注」里`);
+      this.toast(`已关注「${o.name}」`);
     }
     // 聚合页没有单一站点，就用图所在的站。
     subHost(t, post) { return post?.site || this.site?.host || this.visible.find((p) => p.tagSet.has(t))?.site; }
@@ -381,7 +381,7 @@
       if (old) { BM.act.unfollow(old.id); return this.toast(`已取消关注「${name}」`); }
       const f = BM.subState(this.filtersOnly()), go = (extra) => this.subscribe({ host, name: Object.keys(extra).length ? this.describe(BM.expand({ ...extra, tags: [t] })) : name, type, state: { ...extra, tags: [t] } });
       if (!Object.keys(f).length) return go({});
-      this.menu(anchor, [{ label: `关注「${name}」的全部作品`, run: () => go({}) }, { label: `只要符合筛选的：${this.describe(BM.expand(f))}`, run: () => go(f) }]);
+      this.menu(anchor, [{ label: `关注「${name}」的全部作品`, run: () => go({}) }, { label: `仅关注符合筛选条件的：${this.describe(BM.expand(f))}`, run: () => go(f) }]);
     }
     askPage(anchor) {
       const i = h('input', { type: 'text', inputmode: 'numeric', placeholder: '页码，回车跳转' });
@@ -390,7 +390,7 @@
       i.focus();
     }
     copy(t) {
-      navigator.clipboard.writeText(t).catch(() => { if (typeof GM_setClipboard !== 'function') throw 0; GM_setClipboard(t); }).then(() => this.toast('已复制'), () => this.toast('浏览器不允许写剪贴板', true));
+      navigator.clipboard.writeText(t).catch(() => { if (typeof GM_setClipboard !== 'function') throw 0; GM_setClipboard(t); }).then(() => this.toast('已复制'), () => this.toast('无法写入剪贴板', true));
     }
     toast(t, bad, slot) {
       const old = slot && this.toasts.querySelector(`[data-slot=${slot}]`);

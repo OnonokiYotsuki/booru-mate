@@ -14,7 +14,7 @@
     async resolve(post) {
       if (!post.partial) return;
       const site = BM.siteOf(post.site);
-      if (!site) throw new Error(`不认识 ${post.site} 这个站，去原站看吧`);
+      if (!site) throw new Error(`不支持 ${post.site}，请在原站查看`);
       const { thumbs, ...full } = await BM.engineOf(site).getPost(site, post.id, this.get);
       Object.assign(post, full, { partial: false });
     }
@@ -74,27 +74,27 @@
     function draw() {
       const l = hits(), n = shown().length;
       if (!all.length) {
-        list.replaceChildren(h('p', { class: 'dim' }, BM.settings.seen === 'off' ? '「看过」设成了「不标记」，所以没有记录。到图站的面板里改成「淡化」或「隐藏」就会开始记。' : '还没有观看历史。以后在图站点开看的图，都会出现在这里。'));
+        list.replaceChildren(h('p', { class: 'dim' }, BM.settings.seen === 'off' ? '「看过」已设为「不标记」，因此未记录。可在图站面板中改为「淡化」或「隐藏」。' : '暂无观看历史'));
         return bar.replaceChildren();
       }
       list.replaceChildren(row('', '全部', l.length), ...BM.viewGroups(l).map(([d, c]) => row(d, label(d), c)));
       // 删除要点两下，免得手滑。第一下定好删哪些，第二下就删这些。
-      const some = Object.keys(BM.compact({ ...cond, order: '' })).length, what = some ? '删除筛出的' : sel ? `删除${label(sel)}的` : '清空历史';
+      const some = Object.keys(BM.compact({ ...cond, order: '' })).length, what = some ? '删除筛选结果' : sel ? `删除${label(sel)}的记录` : '清空历史';
       let gone;
       const del = h('button', { type: 'button', disabled: !n, onclick: () => {
         if (gone) return wipe(gone);
         const sure = shown().filter((p) => BM.viewSure(p, cond));
-        if (!sure.length) return app().toast('这些图没记下尺寸或分级，不能按条件删，请一张张删', true);
+        if (!sure.length) return app().toast('这些图片缺少尺寸或分级信息，无法按条件删除', true);
         gone = sure;
         del.textContent = `确定删除 ${gone.length} 条？`;
         setTimeout(() => { gone = null; del.textContent = what; }, 4000);
       } }, what);
-      bar.replaceChildren(h('span', { class: 'dim small' }, `${cond.order ? '' : '最近看的在前，'}最多留 5000 张`), del);
+      bar.replaceChildren(h('span', { class: 'dim small' }, '最多保留 5000 张'), del);
     }
     return {
       side, bar, source: new BM.ViewSource(async (state) => { cond = state; aim(); return shown(); }, BM.http, (q) => BM.viewFind(BM.viewNames(all), q)),
       start() { all = load(); sel = ''; cond = app().state; aim(); },
-      tip: () => (cond.tags.length && !all.some(BM.viewTest(all, { ...BM.emptyState(), tags: cond.tags })) ? '看过的图里没有这个名字。这里只记了画师、角色和作品，搜不到普通标签' : ''),
+      tip: () => (cond.tags.length && !all.some(BM.viewTest(all, { ...BM.emptyState(), tags: cond.tags })) ? '未找到匹配的记录。仅支持搜索画师、角色和作品' : ''),
       // 从别的标签页看完图回来：有新的就补上；已经往下翻了就只更新左边的数字。
       check() {
         const now = load();

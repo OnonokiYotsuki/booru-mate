@@ -175,8 +175,8 @@
   const unwrap = (p, text) => {
     let d;
     try { d = JSON.parse(text); } catch {}
-    if (d?.app !== 'booru-mate' || !d.data) throw oops(`云端的 ${DIR}/${p.file} 打不开，没有动它。把它删掉再同步，会用本机的数据重新存一份`, { stop: true });
-    if (d.v > V) throw oops('云端的数据是新版脚本存的，先把这台电脑上的脚本更新一下', { stop: true });
+    if (d?.app !== 'booru-mate' || !d.data) throw oops(`云端文件 ${DIR}/${p.file} 无法解析，未作修改。删除该文件后重新同步，将以本机数据重建`, { stop: true });
+    if (d.v > V) throw oops('云端数据由更高版本的脚本保存，请先更新本机脚本', { stop: true });
     return p.norm(d.data);
   };
 
@@ -186,16 +186,16 @@
   const github = ({ repo, token }) => {
     const call = async (path, { headers, ...opt } = {}) => {
       const r = await BM.send(`https://api.github.com/repos/${repo}${path}`, { ...opt, headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', Authorization: `Bearer ${token}`, ...headers } });
-      if (r.status === 401) throw oops('GitHub 说令牌不对，或者已经过期。重新生成一个填进来', { stop: true });
-      if (r.status === 429 || (r.status === 403 && /rate limit/i.test(r.body))) throw oops('GitHub 嫌请求太多，过会儿再试');
-      if (r.status === 403) throw oops('令牌没有读写这个仓库的权限：Contents 要选「Read and write」', { stop: true });
-      if (r.status >= 500) throw oops(`GitHub 暂时出错（${r.status}），过会儿再试`);
+      if (r.status === 401) throw oops('GitHub 令牌无效或已过期，请重新生成', { stop: true });
+      if (r.status === 429 || (r.status === 403 && /rate limit/i.test(r.body))) throw oops('GitHub 限制了请求频率，请稍后重试');
+      if (r.status === 403) throw oops('令牌缺少该仓库的读写权限：Contents 须设为「Read and write」', { stop: true });
+      if (r.status >= 500) throw oops(`GitHub 服务异常（${r.status}），请稍后重试`);
       return r;
     };
     const check = async () => {
       const r = await call('');
-      if (!r.ok) throw oops(`找不到仓库 ${repo}，或者令牌没有选中它`, { stop: true });
-      if (!JSON.parse(r.body).private) throw oops('这个仓库是公开的，谁都能看到你的数据。换一个私有仓库', { stop: true });
+      if (!r.ok) throw oops(`找不到仓库 ${repo}，或令牌未获准访问该仓库`, { stop: true });
+      if (!JSON.parse(r.body).private) throw oops('该仓库是公开仓库，数据将对所有人可见。请使用私有仓库', { stop: true });
     };
     return {
       check,
@@ -207,14 +207,14 @@
       },
       async read(file, rev) {
         const r = await call(`/git/blobs/${rev}`, { headers: { Accept: 'application/vnd.github.raw+json' } });
-        if (!r.ok) throw oops(`从 GitHub 取 ${file} 失败（${r.status}）`);
+        if (!r.ok) throw oops(`从 GitHub 读取 ${file} 失败（${r.status}）`);
         return r.body;
       },
       async write(file, text, rev) {
         const r = await call(`/contents/${DIR}/${file}`, { method: 'PUT', data: JSON.stringify({ message: `同步 ${file}`, content: b64(text), ...(rev ? { sha: rev } : {}) }) });
-        if (r.status === 409 || r.status === 422) throw oops('云端刚被别的电脑改过，稍后再试', { clash: true });
-        if (r.status === 404) throw oops('令牌没有写这个仓库的权限：Contents 要选「Read and write」', { stop: true });
-        if (!r.ok) throw oops(`存到 GitHub 失败（${r.status}）`);
+        if (r.status === 409 || r.status === 422) throw oops('云端数据刚被其他设备更新，请稍后重试', { clash: true });
+        if (r.status === 404) throw oops('令牌缺少该仓库的写入权限：Contents 须设为「Read and write」', { stop: true });
+        if (!r.ok) throw oops(`写入 GitHub 失败（${r.status}）`);
         return JSON.parse(r.body).content.sha;
       },
     };
@@ -317,7 +317,7 @@
       if (document.hidden) return;
       const st = state();
       // 要用户处理的，或者一整天都没成功的，说一声；同一件事只说一次。
-      if (cfgOf() && st.err && !st.told && (st.stop || Date.now() - st.ok > 1440 * MIN) && BM.say) { patch({ told: true }); BM.say(`自动同步停了：${st.err}（面板 → 设置 → 自动同步）`, true); }
+      if (cfgOf() && st.err && !st.told && (st.stop || Date.now() - st.ok > 1440 * MIN) && BM.say) { patch({ told: true }); BM.say(`自动同步已停止：${st.err}（设置 → 自动同步）`, true); }
       go();
     };
     setTimeout(tick, 3000);
@@ -338,8 +338,8 @@
     // 从输入框读出一份配置；少填了就抛错。
     const read = () => {
       const name = repo.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/(\.git)?\/*$/, '');
-      if (!/^[\w.-]+\/[\w.-]+$/.test(name)) throw new Error('仓库要写成「用户名/仓库名」');
-      if (!token.value.trim()) throw new Error('还没填令牌');
+      if (!/^[\w.-]+\/[\w.-]+$/.test(name)) throw new Error('仓库格式应为「用户名/仓库名」');
+      if (!token.value.trim()) throw new Error('请填写令牌');
       return { repo: name, token: token.value.trim(), seen: seen.checked, history: past.checked };
     };
     const run = async () => {
@@ -352,7 +352,7 @@
           put('sync', cfg);
           put('syncState', old && target(old) === target(cfg) ? { ...state(), err: '', stop: false, fails: 0, told: false } : {});
         }
-        if (await BM.syncNow(true)) status(); else say('别的标签页正在同步，等一下再点');
+        if (await BM.syncNow(true)) status(); else say('其他标签页正在同步，请稍后重试');
       } catch (e) { say(e.message, true); }
       go.disabled = false;
       draw();
@@ -362,14 +362,14 @@
       for (const k of keysOf('sync')) GM_deleteValue(k);
       token.value = '';
       draw();
-      say('已断开。本机和 GitHub 上的数据都还在');
+      say('已断开，本机和 GitHub 上的数据均已保留');
     };
     draw();
     status();
-    return [h('h2', {}, '自动同步'), h('p', {}, '关注、本地收藏、预设和设置自动存到你自己的 GitHub 私有仓库。别的电脑上装好脚本，在这里填同样的信息就能接上，两边的改动会合并。API 密钥和这里填的令牌不会上传。'),
-      F('仓库', repo, ['还没有就先', link('https://github.com/new?name=booru-mate-data&visibility=private', '新建一个'), '，选 Private（私有）']),
-      F('令牌', token, [link('https://github.com/settings/personal-access-tokens/new?name=booru-mate&description=booru-mate+sync&expires_in=366&contents=write', '生成一个'), '：Repository access 选「Only select repositories」，勾上这个仓库，别的不用改。令牌一年后到期，到时会提醒']),
-      F('这些也同步', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过的记录和观看历史'), h('label', { class: 'sw' }, past, '搜索历史')), '开关只管这台电脑。关掉后不再上传，已经传上去的要自己到 GitHub 删：看过的记录是 seen.json 和 views.json，搜索历史是 history.json'),
+    return [h('h2', {}, '自动同步'), h('p', {}, '通过你的 GitHub 私有仓库同步关注、本地收藏、预设和设置。在其他设备填写相同的仓库和令牌即可合并数据。API 密钥和令牌不会上传。'),
+      F('仓库', repo, ['须为私有仓库。', link('https://github.com/new?name=booru-mate-data&visibility=private', '新建仓库')]),
+      F('令牌', token, [link('https://github.com/settings/personal-access-tokens/new?name=booru-mate&description=booru-mate+sync&expires_in=366&contents=write', '生成令牌'), '：Repository access 选择「Only select repositories」并勾选该仓库，其余保持默认。有效期一年']),
+      F('可选内容', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过记录和观看历史'), h('label', { class: 'sw' }, past, '搜索历史')), '仅对本机生效。关闭后停止上传，已上传的数据须在仓库中手动删除：看过记录和观看历史为 seen.json、views.json，搜索历史为 history.json'),
       h('div', { class: 'acts' }, go, off, msg)];
   };
 })();

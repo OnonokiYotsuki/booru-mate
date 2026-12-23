@@ -91,7 +91,7 @@
       parts.push(head(false), n, f.blob);
       dir.push(head(true), n);
       at += 30 + n.length + size;
-      if (at > 0xfffffffe) throw new Error('打包超过 4 GB，分几次选');
+      if (at > 0xfffffffe) throw new Error('压缩包超过 4 GB，请分批下载');
     }
     const dirSize = dir.reduce((a, x) => a + x.byteLength, 0), end = new DataView(new ArrayBuffer(22));
     [[0, 4, 0x06054b50], [8, 2, files.length], [10, 2, files.length], [12, 4, dirSize], [16, 4, at]].forEach(([o, b, x]) => (b === 4 ? end.setUint32(o, x, true) : end.setUint16(o, x, true)));

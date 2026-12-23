@@ -11,11 +11,11 @@
     const pick = (id) => { sel = id; tree.draw(); scrollTo({ top: 0 }); reload(); };
     const row = (z, text, n, on, id, title) => tree.line(0, { z }, tree.name([h('span', {}, text), h('small', {}, n)], on, () => pick(id), title));
     const tree = BM.makeTree({
-      kind: 'stars', unit: '张图', app, pick,
+      kind: 'stars', unit: '张图片', app, pick,
       on: (id) => sel === id,
       count: (u) => all.filter((p) => u.has(p.up)).length,
       head: (t) => [row('all', '全部收藏', all.length, !t.has(sel) && !(sel === '-' && t.size), ''),
-        t.size > 0 && row('loose', '未分组', all.filter((p) => !upOf(p, t)).length, sel === '-', '-', '还没放进分组的图。把图拖到这里就是移出分组')],
+        t.size > 0 && row('loose', '未分组', all.filter((p) => !upOf(p, t)).length, sel === '-', '-', '将图片拖到此处可移出分组')],
       where: ({ z }) => (z === 'loose' ? { up: '', mark: 'into' } : null),
       drop: (what, { up }) => move(what.keys, up),
       moved: () => {},
@@ -39,7 +39,7 @@
       side: tree.side, draw: tree.draw,
       source: new BM.LocalSource(async () => { all = BM.allStars(); tree.draw(); return all.filter(inSel()); }, BM.http),
       start() { sel = ''; tree.draw(); },
-      tip: () => (sel && !all.some(inSel()) ? (sel === '-' ? '都放进分组里了' : '这个分组还是空的。把图拖到左边的分组上，或者点图上的文件夹按钮') : ''),
+      tip: () => (sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
       // 从别的标签页回来，那边可能收藏了新的图，或者同步取回了别的电脑挪的。
       check() {
         const sig = (l) => l.map((p) => `${p.key}${p.up || ''}`).sort().join();
@@ -55,7 +55,7 @@
           const c = e.target.closest('.card'), a = app();
           if (!on() || !c || e.pointerType === 'touch' || e.target.closest('[data-act],.src')) return null;
           const p = c._post, keys = keysOf(a.picked.has(p.key) ? a.visible.filter((x) => a.picked.has(x.key)) : [p]);
-          return { keys, label: `${keys.length} 张图`, img: c.querySelector('img')?.src };
+          return { keys, label: `${keys.length} 张图片`, img: c.querySelector('img')?.src };
         });
       },
     };

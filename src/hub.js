@@ -36,7 +36,7 @@
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
 
-  const VIEWS = { search: '多站一起搜', subs: '关注', stars: '本地收藏', views: '观看历史', taste: '我的口味', settings: '设置' };
+  const VIEWS = { search: '多站搜索', subs: '关注', stars: '本地收藏', views: '观看历史', taste: '收藏统计', settings: '设置' };
   const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
   nav.append(...Object.values(tabs));
 
@@ -53,7 +53,7 @@
   const multi = () => new BM.MultiSource(usable.filter((s) => picked.includes(s.host)), BM.http);
   const drawSrcs = () => srcs.replaceChildren(...usable.map((s) => h('button', { type: 'button', 'aria-pressed': String(picked.includes(s.host)), title: s.host, onclick: async () => {
     const next = picked.includes(s.host) ? picked.filter((x) => x !== s.host) : [...picked, s.host];
-    if (!next.length) return app.toast('至少留一个站', true);
+    if (!next.length) return app.toast('至少选择一个站点', true);
     picked = next;
     BM.store.set('hubSites', (saved = [...picked, ...saved.filter((x) => !canUse(x))])); // 这台电脑用不了的站也留着，别的电脑可能在用
     drawSrcs();
@@ -105,7 +105,7 @@
   // ---------- 口味 ----------
   async function taste(box) {
     const posts = BM.allStars();
-    if (posts.length < 5) return box.append(h('h2', {}, '我的口味'), h('p', {}, `这里按你的本地收藏统计常看的画师、角色和标签，再据此推荐搜索。现在有 ${posts.length} 张收藏，到 5 张就能用。`));
+    if (posts.length < 5) return box.append(h('h2', {}, '收藏统计'), h('p', {}, `至少需要 5 张本地收藏，当前 ${posts.length} 张。`));
     const cnt = { artist: new Map(), character: new Map(), copyright: new Map(), general: new Map() };
     for (const p of posts) for (const t of p.tags) { const ty = BM.typeOf(t, p); if (cnt[ty]) cnt[ty].set(t, (cnt[ty].get(t) || 0) + 1); }
     const top = (m, n) => [...m].filter(([t]) => !/^(original|highres)$/.test(t)).sort((a, b) => b[1] - a[1]).slice(0, n);
@@ -126,8 +126,8 @@
     const A = top(cnt.artist, 12), C = top(cnt.character, 12), W = top(cnt.copyright, 8);
     const pick = (l) => { let r = Math.random() * l.reduce((a, x) => a + x[1], 0); for (const x of l) if ((r -= x[1]) <= 0) return x[0]; return l[0]?.[0]; };
     const lucky = () => { const r = Math.random(); if (r < 0.4 && A.length) return go([pick(A)]); if (r < 0.7 && C.length) return go([pick(C)]); const a = pick(general), b = pick(general.filter((x) => x[0] !== a)); go([a, b].filter(Boolean)); };
-    box.append(h('h2', {}, '我的口味'), h('p', {}, `根据 ${posts.length} 张本地收藏统计，只在你的浏览器里算。点名字就去搜。`), h('div', { class: 'acts' }, h('button', { class: 'main', type: 'button', onclick: lucky }, '按口味抽一组')),
-      ...chart('常收藏的画师', A), ...chart('常收藏的角色', C), ...chart('常收藏的作品', W), ...chart(lifted ? '比别人更偏爱的标签' : '常出现的标签', general));
+    box.append(h('h2', {}, '收藏统计'), h('p', {}, `基于 ${posts.length} 张本地收藏。点击名称可搜索。`), h('div', { class: 'acts' }, h('button', { class: 'main', type: 'button', onclick: lucky }, '按收藏偏好随机搜索')),
+      ...chart('收藏最多的画师', A), ...chart('收藏最多的角色', C), ...chart('收藏最多的作品', W), ...chart(lifted ? '占比高于全站的标签' : '收藏最多的标签', general));
   }
 
   // ---------- 设置 ----------
@@ -145,23 +145,23 @@
 
     box.append(h('h2', {}, '下载'),
       F('文件名', tpl, ['保存为 ', show]),
-      F('', h('div', { class: 'small dim' }, '可用：{site} {id} {md5} {artist} {character} {copyright} {rating} {score} {date} {w} {h} {tags} {ext}，斜杠分文件夹')),
-      F('', h('div', { class: 'small dim' }, folders ? '油猴的下载模式是「浏览器 API」，会按斜杠存进子文件夹。' : '油猴现在的下载模式存不了子文件夹，斜杠会换成横杠。想分文件夹：批量下载时用「打包 zip」，或到油猴的设置里（配置模式选「高级」）把下载模式改成「浏览器 API」。')),
-      F('', ck('sidecar', '同时存一个同名 .txt，写入全部标签')),
-      h('p', { class: 'small dim' }, '逐张下载时，浏览器第一次会问能不能下载多个文件，选允许；如果每张都弹保存窗口，到浏览器的下载设置里关掉「下载前询问每个文件的保存位置」。'),
+      F('', h('div', { class: 'small dim' }, '可用变量：{site} {id} {md5} {artist} {character} {copyright} {rating} {score} {date} {w} {h} {tags} {ext}。用 / 分隔文件夹')),
+      F('', h('div', { class: 'small dim' }, folders ? '当前油猴下载模式支持子文件夹。' : '当前油猴下载模式不支持子文件夹，/ 将替换为 -。如需子文件夹，请使用「打包 zip」，或在油猴设置（配置模式：高级）中将下载模式改为「浏览器 API」。')),
+      F('', ck('sidecar', '同时保存同名 .txt 标签文件')),
+      h('p', { class: 'small dim' }, '逐张下载需允许浏览器下载多个文件。如每张都弹出保存窗口，请在浏览器下载设置中关闭「下载前询问每个文件的保存位置」。'),
       h('h2', {}, '看图'), F('放映间隔（秒）', num('slideSec', 1, 120)),
-      F('联网查标签中文名', ck('onlineZh', '内置词典没有时，把标签名发给 Danbooru 百科查别名')));
+      F('联网查询标签中文名', ck('onlineZh', '内置词典未收录的标签名将发送到 Danbooru 查询')));
 
-    box.append(h('h2', {}, 'API 密钥'), h('p', {}, 'Gelbooru 填了以后能按时间和尺寸筛；Rule34 填了以后能拿到完整信息，也能加入多站一起搜。不填也能用网页方式浏览。密钥只存在这个浏览器里。'));
+    box.append(h('h2', {}, 'API 密钥'), h('p', {}, '选填，仅保存在本机。填写后，Gelbooru 可按时间和尺寸筛选，Rule34 可获取完整信息并加入多站搜索。'));
     for (const s of BM.allSites().filter((x) => x.keyOpt)) {
       const c = S.creds[s.host] || {}, user = h('input', { type: 'text', value: c.user || '', placeholder: 'user_id' }), key = h('input', { type: 'password', value: c.key || '', placeholder: 'api_key', autocomplete: 'off' });
       const put = () => save({ creds: { ...BM.settings.creds, [s.host]: { user: user.value.trim(), key: key.value.trim() } } });
       user.onchange = key.onchange = put;
-      box.append(F(s.short, h('div', { style: { display: 'grid', gridTemplateColumns: '120px 1fr', gap: '6px' } }, user, key), ['在 ', h('a', { href: `${s.base}/index.php?page=account&s=options`, target: '_blank', rel: 'noopener' }, '账号选项页'), ' 底部可以找到']));
+      box.append(F(s.short, h('div', { style: { display: 'grid', gridTemplateColumns: '120px 1fr', gap: '6px' } }, user, key), ['见', h('a', { href: `${s.base}/index.php?page=account&s=options`, target: '_blank', rel: 'noopener' }, '账号选项页'), '底部']));
     }
 
-    box.append(h('h2', {}, '在哪些站启用'), h('div', { class: 'checks' }, BM.allSites().map((s) => h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !S.disabled[s.host], onchange: (e) => { const d = { ...BM.settings.disabled }; e.target.checked ? delete d[s.host] : (d[s.host] = true); save({ disabled: d }); } }), s.short))),
-      h('p', { class: 'small dim' }, '其他用同类程序搭的站：到油猴里打开本脚本的「设置」，在「用户匹配」里加上 https://网址/*，再打开那个站的图片列表，会自动识别。'));
+    box.append(h('h2', {}, '启用的站点'), h('div', { class: 'checks' }, BM.allSites().map((s) => h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !S.disabled[s.host], onchange: (e) => { const d = { ...BM.settings.disabled }; e.target.checked ? delete d[s.host] : (d[s.host] = true); save({ disabled: d }); } }), s.short))),
+      h('p', { class: 'small dim' }, '添加其他同类站点：在油猴中打开本脚本的「设置」，在「用户匹配」中加入 https://网址/*，然后打开该站的图片列表。'));
 
     const file = h('input', { type: 'file', accept: '.json', hidden: true, onchange: async () => {
       try {
@@ -171,7 +171,7 @@
         BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
         if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
         BM.kv.set(keep);
-        msg.textContent = `已导入 ${Object.keys(keep).filter((k) => k.startsWith('c:')).length} 张收藏和其他设置，刷新后生效`;
+        msg.textContent = `已导入 ${Object.keys(keep).filter((k) => k.startsWith('c:')).length} 张收藏及其他数据，刷新后生效`;
       } catch (e) { msg.textContent = `导入失败：${e.message}`; }
     } });
     box.append(...BM.syncBox(F));
@@ -184,7 +184,7 @@
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
       } }, '导出收藏和设置'), h('button', { type: 'button', onclick: () => file.click() }, '导入'), file,
-      h('button', { type: 'button', onclick: () => { BM.clearSeen(); msg.textContent = '已清除看过的记录和观看历史'; }, title: '图不再标成看过，观看历史也一起清空' }, '清除看过的记录'),
+      h('button', { type: 'button', onclick: () => { BM.clearSeen(); msg.textContent = '已清除看过记录和观看历史'; } }, '清除看过记录和观看历史'),
       h('button', { type: 'button', onclick: () => { BM.clearHistory(); msg.textContent = '已清除搜索历史'; } }, '清除搜索历史'), msg));
   }
 

@@ -6,7 +6,7 @@
     const u = p.thumbs[p.thumbs.length - 1]?.url || p.sample || p.file;
     return u ? REVERSE.map(([n, b]) => ({ label: n, href: b + encodeURIComponent(u) })) : [];
   };
-  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度，适合长图'], ['D', '下载原图'], ['S', '本地收藏'], ['F', '站内收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '收起右栏'], ['N', '显示图上译注'], ['Esc', '关闭']];
+  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '本地收藏'], ['F', '站内收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['Esc', '关闭']];
 
   BM.Viewer = class {
     constructor(app) { this.app = app; this.volume = 0.5; }
@@ -23,7 +23,7 @@
       this.side = h('aside', { class: 'side', hidden: !BM.settings.infoPane || innerWidth <= 760 });
       const tb = (ic, t, fn) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: fn }, icon(ic, 17));
       this.playBtn = tb('play', '自动放映（空格）', () => this.toggleSlide());
-      this.tools = h('div', { class: 'tools' }, this.playBtn, tb('info', '显示或收起信息（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
+      this.tools = h('div', { class: 'tools' }, this.playBtn, tb('info', '信息栏（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
       this.prev = h('button', { class: 'nav prev', type: 'button', 'aria-label': '上一张', onclick: () => this.go(-1) }, icon('left', 34));
       this.next = h('button', { class: 'nav next', type: 'button', 'aria-label': '下一张', onclick: () => this.go(1) }, icon('right', 34));
       this.el = h('div', { class: 'vw', role: 'dialog', 'aria-label': '看图器' }, this.stage, this.side);
@@ -60,8 +60,8 @@
         this.app.toast('正在加载下一页…');
         await this.app.loadMore();
         if (this.el && this.list.length > before) this.show(this.list[i + 1]);
-        else if (this.el) { this.stopSlide(); this.app.toast('后面没有了'); }
-      } else { this.stopSlide(); this.app.toast(d > 0 ? '已经是最后一张' : '已经是第一张'); }
+        else if (this.el) { this.stopSlide(); this.app.toast('没有更多图片'); }
+      } else { this.stopSlide(); this.app.toast(d > 0 ? '已是最后一张' : '已是第一张'); }
     }
 
     async show(post) {
@@ -84,7 +84,7 @@
       if (this.post !== post) return;
       if (post.kind === 'video') this.setVideo(post.file || post.sample);
       else if (post.ext === 'zip' && post.sample) this.setVideo(post.sample, true);
-      else if (!post.file && !post.sample) this.setHud('原图不可用：要登录或更高会员等级');
+      else if (!post.file && !post.sample) this.setHud('原图不可用：需要登录或更高会员等级');
       else this.load(post);
       const i = this.list.indexOf(post);
       for (const p of this.list.slice(i + 1, i + 3)) if (p.kind === 'still' && (p.sample || p.file) && BM.canShow(p.sample || p.file)) new Image().src = p.sample || p.file;
@@ -95,11 +95,11 @@
       const step = (k) => {
         if (!chain[k]) return;
         const im = new Image();
-        im.onload = () => { if (this.post === post && this.el) { this.setImage(im.src, false, im); this.setHud(k + 1 < chain.length ? '正在载入原图…' : ''); step(k + 1); } };
-        const fail = () => { if (this.post !== post) return; if (chain[k + 1]) step(k + 1); else this.setHud('原图载入失败，按 O 去原站看'); };
+        im.onload = () => { if (this.post === post && this.el) { this.setImage(im.src, false, im); this.setHud(k + 1 < chain.length ? '正在加载原图…' : ''); step(k + 1); } };
+        const fail = () => { if (this.post !== post) return; if (chain[k + 1]) step(k + 1); else this.setHud('原图加载失败，按 O 在原站打开'); };
         BM.setImg(im, chain[k], fail);
       };
-      this.setHud('载入中…');
+      this.setHud('加载中…');
       step(0);
       this.armSlide();
     }
@@ -121,17 +121,17 @@
     setPoster(src) { BM.drop(this.media); this.media = null; if (src) this.setImage(src, true); }
     setVideo(src, mute) {
       if (!src) return this.setHud('视频不可用');
-      if (BM.isDan(location.host) && !BM.canShow(src)) return this.setHud('Danbooru 的页面放不了别的站的视频，按 O 去原站看');
+      if (BM.isDan(location.host) && !BM.canShow(src)) return this.setHud('Danbooru 页面不允许播放其他站点的视频，按 O 在原站打开');
       if (this.clip) this.clip = URL.revokeObjectURL(this.clip);
       const v = h('video', { src, controls: true, loop: !this.sliding, autoplay: true, playsInline: true, class: 'pic' });
       v.volume = this.volume; v.muted = !!mute;
       v.addEventListener('volumechange', () => (this.volume = v.volume));
       v.addEventListener('loadedmetadata', () => { if (!this.touched) this.fit(); });
-      const fail = () => this.media === v && this.setHud('视频载入失败，按 O 去原站看');
+      const fail = () => this.media === v && this.setHud('视频加载失败，按 O 在原站打开');
       v.onerror = () => {
         v.onerror = fail;
         if (!BM.isHub()) return fail();
-        this.setHud('载入中…'); // 只能整个取回来再放
+        this.setHud('加载中…'); // 只能整个取回来再放
         BM.blob(src).then((b) => { if (this.media !== v) return; v.src = this.clip = URL.createObjectURL(b); this.setHud(''); v.play().catch(() => {}); }, fail);
       };
       v.addEventListener('ended', () => this.sliding && this.go(1));
@@ -244,7 +244,7 @@
       try {
         const list = (await this.app.source.notes(post)) || [];
         if (this.post !== post) return;
-        if (!list.length) return this.app.toast('这张图没有译注');
+        if (!list.length) return this.app.toast('没有译注');
         this.notesOn = true;
         for (const n of list) {
           const el = h('div', { class: 'nt' }, h('span', {}, n.text.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')));
@@ -273,16 +273,16 @@
       for (const t of p.tags) (groups[BM.typeOf(t, p)] ||= []).push(t);
       BM.wantTr(p.tags.filter((t) => BM.typeOf(t, p) !== 'artist'));
       const found = h('div', { class: 'found' });
-      const starBtn = btn('star', app.starred.has(p.key) ? '已收藏' : '本地收藏', async () => { await app.star([p]); this.renderSide(); }, { 'aria-pressed': String(app.starred.has(p.key)), title: '存在浏览器里，不用登录（S）' });
+      const starBtn = btn('star', app.starred.has(p.key) ? '已收藏' : '本地收藏', async () => { await app.star([p]); this.renderSide(); }, { 'aria-pressed': String(app.starred.has(p.key)), title: '保存在本机（S）' });
       const keep = this.side.scrollTop;
       this.side.replaceChildren(
         h('h3', {}, h('span', { style: { width: '9px', height: '9px', borderRadius: '50%', background: BM.RC[p.rating] || '#888' } }), `${site?.short || p.site} #${p.id}`),
         h('div', { class: 'acts' },
           btn('down', '下载原图', () => app.download([p]), { title: 'D' }), starBtn,
-          app.canFav(p) && btn('heart', '站内收藏', () => app.siteFav(p), { title: '要登录（F）' }),
+          app.canFav(p) && btn('heart', '站内收藏', () => app.siteFav(p), { title: '需登录（F）' }),
           btn('open', '原站页面', () => open(p.url, '_blank', 'noopener'), { title: 'O' }),
           btn('search', '以图搜图', (e) => app.menu(e.currentTarget, BM.reverseLinks(p))),
-          btn('globe', '别站有吗', () => this.findElsewhere(p, found), { title: '用 MD5 在其他站找同一张图' }),
+          btn('globe', '查找同图', () => this.findElsewhere(p, found), { title: '按 MD5 在其他站点查找' }),
           btn('copy', '复制标签', (e) => app.menu(e.currentTarget, [
             { label: '原样标签（空格分隔）', run: () => app.copy(p.tags.join(' ')) }, { label: 'AI 提示词（逗号分隔）', run: () => app.copy(BM.toPrompt(p)) },
             { label: '图片地址', run: () => app.copy(p.file || p.sample) }, { label: '页面地址', run: () => app.copy(p.url) }]))),
@@ -291,7 +291,7 @@
           kv('画师', artist.length ? artist.map((a, i) => [i ? '、' : '', h('a', { href: '#', class: 't-artist', onclick: (e) => { e.preventDefault(); this.jumpTag(a); } }, a.replace(/_/g, ' '))]).flat() : ''),
           kv('分级', rating), kv('评分', p.score != null ? `${p.score}${p.fav != null ? `，${p.fav} 人收藏` : ''}` : ''), kv('尺寸', p.w ? `${p.w} × ${p.h}` : ''), kv('文件', [p.ext?.toUpperCase(), BM.fmtSize(p.size), BM.fmtDur(p.duration)].filter(Boolean).join('，')),
           kv('上传', [BM.fmtDate(p.created), p.uploader].filter(Boolean).join('，')), kv('来源', srcLink || p.source),
-          kv('同组', p.parent || p.hasChildren ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.jumpTag(`parent:${p.parent || p.id}`); } }, '看这一组') : ''),
+          kv('同组', p.parent || p.hasChildren ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.jumpTag(`parent:${p.parent || p.id}`); } }, '查看') : ''),
           kv('同图', p.twins ? p.twins.map((t) => h('a', { href: t.url, target: '_blank', rel: 'noopener', style: { marginRight: '8px' } }, BM.siteOf(t.site)?.short)) : '')),
         h('div', { class: 'tags' }, BM.TYPES.filter((t) => groups[t]).flatMap((ty) => [h('h4', {}, BM.TYPE_NAMES[ty]), ...groups[ty].map((t) => BM.tagRow({ ...app.tagApi, setState: () => this.jumpTag(t) }, t, ty, 0, p))])),
         h('details', {}, h('summary', {}, '快捷键'), h('dl', { class: 'kv' }, HELP.map(([k, v]) => kv(k, v)))));
@@ -300,14 +300,14 @@
     jumpTag(t) { this.close(); this.app.jumpTag(t); }
     async findElsewhere(p, box) {
       if (!p.md5) { try { await this.app.source.resolve(p); } catch {} }
-      if (!p.md5) return box.replaceChildren('这张图没有 MD5，没法比对。试试以图搜图。');
-      box.replaceChildren('正在查其他站…');
+      if (!p.md5) return box.replaceChildren('缺少 MD5，无法查找。可改用以图搜图。');
+      box.replaceChildren('正在查找…');
       const sites = BM.allSites().filter((s) => s.host !== p.site && !s.apiKey && !BM.settings.disabled[s.host]);
       const hits = [];
       let bad = 0, left = sites.length;
       const show = () => {
         if (this.post !== p) return;
-        box.replaceChildren(...(hits.length ? ['也在：', ...hits.map(([s, x]) => h('a', { href: x.url, target: '_blank', rel: 'noopener', style: { marginRight: '10px' } }, `${s.short}（${x.tags} 个标签）`))] : left ? [] : [`查过的 ${sites.length - bad} 个站里没有同一个文件`]), left ? ` 还在查 ${left} 个站…` : '', !left && bad ? ` ${bad} 个站没查成` : '');
+        box.replaceChildren(...(hits.length ? ['同图：', ...hits.map(([s, x]) => h('a', { href: x.url, target: '_blank', rel: 'noopener', style: { marginRight: '10px' } }, `${s.short}（${x.tags} 个标签）`))] : left ? [] : [`在 ${sites.length - bad} 个站点中未找到相同文件`]), left ? ` 剩余 ${left} 个站点…` : '', !left && bad ? `（${bad} 个站点查询失败）` : '');
       };
       show();
       await Promise.all(sites.map(async (s) => {

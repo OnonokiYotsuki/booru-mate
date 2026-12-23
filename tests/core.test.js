@@ -266,5 +266,5 @@ test('取图：Gelbooru 带上来源页面，别的站不带；拿回来的是�
   await BM.blob('https://gelbooru.com.example.com/a.jpg');
   assert.deepEqual(sent, [{ Referer: 'https://gelbooru.com/' }, undefined, undefined]);
   reply.type = 'text/html; charset=UTF-8';
-  await assert.rejects(BM.blob('https://img4.gelbooru.com/images/a.jpg'), /没给图片/);
+  await assert.rejects(BM.blob('https://img4.gelbooru.com/images/a.jpg'), /不是图片/);
 });

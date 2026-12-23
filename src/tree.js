@@ -87,8 +87,8 @@
         return [line(d, { g: g.id },
           h('button', { type: 'button', class: 'tw', 'aria-expanded': String(open), 'aria-label': `${open ? '收起' : '展开'} ${g.name}`, disabled: !any, onclick: () => { fold(g.id, open); draw(); } }, icon('right', 13)),
           ...(naming?.id === g.id ? [naming.el] : [
-            name([h('span', {}, g.name), h('small', {}, o.count(t.under(g.id)))], o.on(g.id), () => o.pick(g.id), `点击看整个分组，按住可以拖动`),
-            ic('plus', '在里面新建分组', () => add(g.id), `在 ${g.name} 里新建分组`), ic('more', '改名、移动、删除', (el) => more(g, el), `${g.name} 的更多操作`)])),
+            name([h('span', {}, g.name), h('small', {}, o.count(t.under(g.id)))], o.on(g.id), () => o.pick(g.id), '点击查看分组，拖动排序'),
+            ic('plus', '新建子分组', () => add(g.id), `在 ${g.name} 中新建子分组`), ic('more', '更多操作', (el) => more(g, el), `${g.name} 的更多操作`)])),
           ...(open ? [...inner.flatMap((x) => group(x, d + 1)), fresh(g.id, d + 1), ...list.map((x) => o.row(x, d + 1)), !any && !naming && o.note && line(d + 1, { g: g.id }, h('small', { class: 'dim none' }, o.note))] : [])];
       };
       side.replaceChildren(...[...o.head(t), ...t.kids('').flatMap((g) => group(g, 0)), fresh('', 0),
@@ -98,7 +98,7 @@
 
     // 就地起名字：回车或点别处保存，Esc 取消。
     const ask = (n) => {
-      const el = h('input', { type: 'text', class: 'gn', value: n.name, maxlength: '40', placeholder: '分组名字，回车保存', 'aria-label': '分组名字' });
+      const el = h('input', { type: 'text', class: 'gn', value: n.name, maxlength: '40', placeholder: '分组名称，回车保存', 'aria-label': '分组名称' });
       const done = (ok) => {
         if (naming !== n) return;
         naming = null;
@@ -120,12 +120,12 @@
     const add = (up, then) => ask({ up, run: (v) => { const id = BM.act.groupAdd(kind, v, up); then?.(id); } });
     const more = (g, el) => {
       const t = T(), up = t.up(g.id), n = o.count(t.under(g.id)), sure = t.kids(g.id).length || n;
-      const wipe = () => { BM.act.groupDrop(kind, g.id); o.gone(g.id, up); app().toast(`已删除分组「${g.name}」${sure ? `，里面的东西移到了${up ? `「${t.name(up)}」` : '外面'}` : ''}`); };
+      const wipe = () => { BM.act.groupDrop(kind, g.id); o.gone(g.id, up); app().toast(`已删除分组「${g.name}」${sure ? `，内容已移到${up ? `「${t.name(up)}」` : '分组外'}` : ''}`); };
       app().menu(el, [
-        { label: '改名', run: () => ask({ id: g.id, name: g.name, run: (v) => BM.act.groupName(kind, g.id, v) }) },
-        { label: '在里面新建分组', run: () => add(g.id) },
-        { label: '移到…', run: () => goto(el, { up, not: t.under(g.id), out: '最外面', run: (to) => { BM.act.groupMove(kind, g.id, to); o.moved(); } }) },
-        { label: '删除分组', run: () => (sure ? app().menu(el, [{ label: `确定删除「${g.name}」`, run: wipe }], h('p', { class: 'ask' }, `只删分组。里面的 ${n} ${unit}会移到${up ? `「${t.name(up)}」` : '外面'}，不会丢。`)) : wipe()) },
+        { label: '重命名', run: () => ask({ id: g.id, name: g.name, run: (v) => BM.act.groupName(kind, g.id, v) }) },
+        { label: '新建子分组', run: () => add(g.id) },
+        { label: '移到…', run: () => goto(el, { up, not: t.under(g.id), out: '顶层', run: (to) => { BM.act.groupMove(kind, g.id, to); o.moved(); } }) },
+        { label: '删除分组', run: () => (sure ? app().menu(el, [{ label: `确定删除「${g.name}」`, run: wipe }], h('p', { class: 'ask' }, `分组内的 ${n} ${unit}将移到${up ? `「${t.name(up)}」` : '分组外'}。`)) : wipe()) },
       ]);
     };
     // 不用拖也能移：弹出分组名单来选。

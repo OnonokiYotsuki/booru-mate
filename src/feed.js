@@ -2,7 +2,7 @@
 (() => {
   const BM = globalThis.BM, { h } = BM;
   const GROUPS = [['artist', '画师'], ['copyright', '作品'], ['character', '角色'], ['search', '搜索']];
-  const ago = (t) => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? '刚更新过' : m < 60 ? `${m} 分钟前更新` : m < 2880 ? `${Math.round(m / 60)} 小时前更新` : `${Math.round(m / 1440)} 天前更新`; };
+  const ago = (t) => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? '刚刚更新' : m < 60 ? `${m} 分钟前更新` : m < 2880 ? `${Math.round(m / 60)} 小时前更新` : `${Math.round(m / 1440)} 天前更新`; };
 
   // reload：重新铺图墙；app：聚合页的 App，弹提示和菜单用。
   BM.makeFeed = ({ reload: again, app }) => {
@@ -26,19 +26,19 @@
     const find = (id) => BM.subList().find((s) => s.id === id);
 
     const row = (s, d) => tree.line(d, { i: s.id },
-      tree.name([h('span', { class: `t-${BM.subType(s)}` }, nameOf(s)), noteOf(s) && h('small', {}, noteOf(s))], sel.s === s.id || (whole() && single()), () => show({ s: s.id }), `${s.state.tags?.join(' ') || s.name}\n${siteOf(s)}\n点击只看它，按住可以拖动`),
-      tree.ic('folder', '移到分组', (el) => tree.goto(el, { up: upOf(s, tree.tree()), run: (up) => { put(s.id, up); moved(); } }), `把 ${s.name} 移到分组`),
-      tree.ic('open', `去 ${siteOf(s)} 看`, () => BM.act.openSub(s.id), `在原站看 ${s.name}`),
+      tree.name([h('span', { class: `t-${BM.subType(s)}` }, nameOf(s)), noteOf(s) && h('small', {}, noteOf(s))], sel.s === s.id || (whole() && single()), () => show({ s: s.id }), `${s.state.tags?.join(' ') || s.name}\n${siteOf(s)}\n点击查看，拖动排序`),
+      tree.ic('folder', '移到分组', (el) => tree.goto(el, { up: upOf(s, tree.tree()), run: (up) => { put(s.id, up); moved(); } }), `将 ${s.name} 移到分组`),
+      tree.ic('open', `在 ${siteOf(s)} 打开`, () => BM.act.openSub(s.id), `在原站打开 ${s.name}`),
       tree.ic('close', '取消关注', () => { BM.act.unfollow(s.id); toast(`已取消关注「${nameOf(s)}」`); reload(); }, `取消关注 ${s.name}`),
-      s.err && h('div', { class: 'why' }, `没取到：${s.err}`));
+      s.err && h('div', { class: 'why' }, `更新失败：${s.err}`));
     const put = (id, up) => { const sibs = items(up).filter((s) => s.id !== id); BM.act.moveSub(id, up, sibs, up ? sibs.length : undefined); };
     const moved = () => { draw(); if (keyOf() !== shown) reload(); }; // 正看的分组里多了或少了谁，图墙跟着换
     const tree = BM.makeTree({
       kind: 'subs', unit: '个关注', app, row, items, moved,
       on: (id) => sel.g === id && !find(sel.s), pick: (g) => show({ g }),
       count: (u) => BM.subList().filter((s) => u.has(s.up)).length,
-      note: '空的，把关注拖进来',
-      head: () => [BM.subList().length + tree.tree().size > 1 && tree.line(0, { z: 'all' }, tree.name('全部关注', whole(), () => show({}), '所有关注的作品合在一起，新的在前'))],
+      note: '空分组',
+      head: () => [BM.subList().length + tree.tree().size > 1 && tree.line(0, { z: 'all' }, tree.name('全部关注', whole(), () => show({})))],
       foot: () => GROUPS.flatMap(([k, label]) => { const l = items('', k); return l.length ? [h('h3', { dataset: { z: 'loose' } }, label), ...l.map((s) => row(s, 0))] : []; }),
       grab: (id) => ({ i: id, label: nameOf(find(id)) }),
       where({ i }, t, what) {
@@ -56,7 +56,7 @@
     function draw() {
       const subs = BM.subList();
       if (!subs.length && !tree.tree().size) {
-        tree.side.replaceChildren(h('p', { class: 'dim' }, '还没有关注。打开任意图站，在左侧「图中标签」里点画师或作品名旁边的人像图标就行。看图器的信息栏里也有。'));
+        tree.side.replaceChildren(h('p', { class: 'dim' }, '暂无关注。在图站左侧的「图中标签」中，点击画师、作品或角色旁的人像图标即可关注。'));
         return bar.replaceChildren();
       }
       tree.draw();
@@ -70,14 +70,14 @@
       let changed = false;
       busy = `正在更新 0 / ${subs.length}`; draw();
       try { changed = await BM.act.refreshSubs(subs, (i, n) => { busy = `正在更新 ${i} / ${n}`; draw(); }); } finally { busy = ''; draw(); }
-      if (manual) return changed || single() ? reload() : toast('已经是最新的了');
+      if (manual) return changed || single() ? reload() : toast('已是最新');
       // 只看一个时本来就是现取的；已经往下翻了就不打断，免得图突然全换掉。
       if (changed && !single() && scrollY < 300) reload();
     }
 
     return {
       side: tree.side, bar, draw, source: new BM.FeedSource(live, BM.http),
-      tip: () => (!live().length && tree.tree().has(sel.g) ? '这个分组还是空的。把左边的名字拖进来就行' : ''),
+      tip: () => (!live().length && tree.tree().has(sel.g) ? '分组为空，可将左侧的关注拖入' : ''),
       // 打开关注页：先铺已经存下的，再去更新超过 5 分钟没更新、上次没取到、或者还没存过图的。
       start() {
         sel = {}; shown = keyOf(); draw();
