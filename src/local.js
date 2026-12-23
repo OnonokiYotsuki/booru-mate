@@ -52,6 +52,10 @@
   BM.clearSeen = () => { BM.kv.remove(GM_listValues().filter((k) => /^(seen|v):/.test(k))); BM.store.set('clearSeen', Date.now()); };
   BM.clearHistory = () => { BM.kv.remove('history'); BM.store.set('clearHistory', Date.now()); };
 
+  const starred = () => BM.kv.get(GM_listValues().filter((k) => k.startsWith('c:')));
+  BM.allStars = () => Object.values(starred()).map((p) => BM.makePost({ ...p }));
+  BM.starKeys = (test) => Object.entries(starred()).filter(([, p]) => test(p)).map(([k]) => k.slice(2));
+
   BM.act = {
     seen: (site, id) => addSeen(...cell(site, id)),
     // 记进观看历史。看过的再看一次，时间更新成现在。
@@ -64,8 +68,14 @@
       if (keys.length > MAX + 100) BM.kv.remove(BM.staleViews(BM.kv.get(keys)));
     },
     star(add, posts) {
-      if (add) BM.kv.set(Object.fromEntries(posts.map((p) => [`c:${p.site}:${p.id}`, { ...p, savedAt: Date.now() }])));
+      if (add) BM.kv.set(Object.fromEntries(posts.map((p) => { const k = `c:${p.site}:${p.id}`; return [k, { ...p, up: GM_getValue(k)?.up || p.up, savedAt: Date.now() }]; }))); // 已经收藏过的，留在原来的分组里
       else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));
+    },
+    // 收藏的图放进分组 up，空的就是移出分组。记下时间，几台电脑同步时后挪的算数。
+    moveStars(keys, up) {
+      const got = BM.kv.get(keys.map((k) => `c:${k}`)), now = Date.now();
+      for (const k in got) { got[k] = { ...got[k], up, movedAt: now }; if (!up) delete got[k].up; }
+      BM.kv.set(got);
     },
     zhSuggest: (q) => BM.engines.danbooru.suggest(DAN, q, BM.http),
     async md5(host, md5) {

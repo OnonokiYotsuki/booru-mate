@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.3.4
+// @version      0.3.5
 // @author       booru-mate
 // @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、关注和批量下载
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -96,6 +96,9 @@ const NS = {}; // 不往页面上挂任何全局变量
     follow: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3 20v-1.5C3 15.5 6.5 14 10 14s7 1.5 7 4.5V20H3ZM18 5h2v3h3v2h-3v3h-2v-3h-3V8h3V5Z',
     followed: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3 20v-1.5C3 15.5 6.5 14 10 14s7 1.5 7 4.5V20H3Zm15-7.2-3.2-3.2 1.4-1.4 1.8 1.8L22 6l1.4 1.4-5.4 5.4Z',
     filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
+    folder: 'M3 5h7l2 2h9v12H3V5Zm2 2v10h14V9h-7.8l-2-2H5Z',
+    plus: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z',
+    more: 'M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
     check: 'm9.5 17.4-5-5L6 11l3.5 3.5L18 6l1.5 1.4-10 10Z',
     pin: 'M9 3h6v2l-1 1v5l3 3v2h-4v5l-1 1-1-1v-5H7v-2l3-3V6L9 5V3Z',
     link: 'M3.9 12A3.1 3.1 0 0 1 7 8.9h4V7H7a5 5 0 0 0 0 10h4v-1.9H7A3.1 3.1 0 0 1 3.9 12ZM8 13h8v-2H8v2Zm9-6h-4v1.9h4a3.1 3.1 0 0 1 0 6.2h-4V17h4a5 5 0 0 0 0-10Z',
@@ -520,7 +523,7 @@ const NS = {}; // 不往页面上挂任何全局变量
   BM.packPost = (p) => ({
     site: p.site, id: p.id, md5: p.md5, tags: p.tags, byType: p.byType, rating: p.rating, levels3: p.levels3, score: p.score, fav: p.fav, w: p.w, h: p.h,
     ratio: p.ratio, ext: p.ext, size: p.size, created: p.created, source: p.source, uploader: p.uploader, parent: p.parent, hasChildren: p.hasChildren,
-    thumbs: p.thumbs, sample: p.sample, file: p.file, duration: p.duration, url: p.url,
+    thumbs: p.thumbs, sample: p.sample, file: p.file, duration: p.duration, url: p.url, up: p.up, // up 是收藏所在的分组
   });
 
   const pageOffset = (u, native) => { const per = +u.searchParams.get('limit') || native; return { per, offset: ((+u.searchParams.get('page') || 1) - 1) * per }; };
@@ -1583,6 +1586,9 @@ summary:hover{color:var(--fg)}
 .pickbar b{margin-right:8px}
 .dock{position:fixed;z-index:2147482900;right:16px;bottom:16px;display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px;box-shadow:0 6px 26px #0006}
 .menu{position:fixed;z-index:2147483500;min-width:170px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:4px;box-shadow:0 8px 28px #0008;display:flex;flex-direction:column}
+.menu .ask{margin:5px 9px 7px;max-width:240px;color:var(--dim);line-height:1.6}
+.ghost{position:fixed;left:0;top:0;z-index:2147483600;pointer-events:none;display:flex;gap:8px;align-items:center;max-width:240px;padding:4px 10px 4px 5px;background:var(--acc);color:var(--on);border-radius:6px;box-shadow:0 4px 16px #0007;white-space:nowrap}.ghost.no{background:var(--ctl2);color:var(--fg)}.ghost img{width:40px;height:40px;object-fit:cover;border-radius:3px;margin:0 0 0 0}
+.dragging,.dragging *{cursor:grabbing!important;user-select:none}
 .menu button,.menu a{height:28px;justify-content:flex-start;background:none;border-radius:4px;padding:0 9px;color:inherit;display:flex;align-items:center;gap:7px}.menu button:hover,.menu a:hover{background:var(--ctl2);text-decoration:none}
 
 /* ---- 看图器：固定深色，图片才是主角 ---- */
@@ -1736,6 +1742,10 @@ summary:hover{color:var(--fg)}
   BM.clearSeen = () => { BM.kv.remove(GM_listValues().filter((k) => /^(seen|v):/.test(k))); BM.store.set('clearSeen', Date.now()); };
   BM.clearHistory = () => { BM.kv.remove('history'); BM.store.set('clearHistory', Date.now()); };
 
+  const starred = () => BM.kv.get(GM_listValues().filter((k) => k.startsWith('c:')));
+  BM.allStars = () => Object.values(starred()).map((p) => BM.makePost({ ...p }));
+  BM.starKeys = (test) => Object.entries(starred()).filter(([, p]) => test(p)).map(([k]) => k.slice(2));
+
   BM.act = {
     seen: (site, id) => addSeen(...cell(site, id)),
     // 记进观看历史。看过的再看一次，时间更新成现在。
@@ -1748,8 +1758,14 @@ summary:hover{color:var(--fg)}
       if (keys.length > MAX + 100) BM.kv.remove(BM.staleViews(BM.kv.get(keys)));
     },
     star(add, posts) {
-      if (add) BM.kv.set(Object.fromEntries(posts.map((p) => [`c:${p.site}:${p.id}`, { ...p, savedAt: Date.now() }])));
+      if (add) BM.kv.set(Object.fromEntries(posts.map((p) => { const k = `c:${p.site}:${p.id}`; return [k, { ...p, up: GM_getValue(k)?.up || p.up, savedAt: Date.now() }]; }))); // 已经收藏过的，留在原来的分组里
       else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));
+    },
+    // 收藏的图放进分组 up，空的就是移出分组。记下时间，几台电脑同步时后挪的算数。
+    moveStars(keys, up) {
+      const got = BM.kv.get(keys.map((k) => `c:${k}`)), now = Date.now();
+      for (const k in got) { got[k] = { ...got[k], up, movedAt: now }; if (!up) delete got[k].up; }
+      BM.kv.set(got);
     },
     zhSuggest: (q) => BM.engines.danbooru.suggest(DAN, q, BM.http),
     async md5(host, md5) {
@@ -1788,13 +1804,13 @@ summary:hover{color:var(--fg)}
   BM.onSubs = (fn) => { fns.add(fn); fn(BM.subList()); };
   store.on('subs', (v) => { list = v || []; emit(); });
   // 只留用得着的几项；以前记的新图之类顺手清掉。
-  const slim = ({ id, host, name, type, state, at = 0, err = '' }) => ({ id, host, name, type, state, at, err });
+  const slim = ({ id, host, name, type, state, up, pos, at = 0, err = '' }) => ({ id, host, name, type, state, ...(up ? { up } : {}), ...(pos != null ? { pos } : {}), at, err });
   const write = (fn) => { list = store.update('subs', [], (l) => fn(l).map(slim)); emit(); return list; };
 
   // 换成同步来的名单：还在的保留更新时间，不在了的连存下的图一起清掉。
   BM.putSubs = (next) => {
     const gone = BM.subList().filter((s) => !next.some((x) => x.id === s.id));
-    write((l) => next.map((s) => ({ ...l.find((x) => x.id === s.id), ...s })));
+    write((l) => next.map((s) => { const { at, err } = l.find((x) => x.id === s.id) || {}; return { ...s, at, err }; }));
     BM.kv.remove(gone.map((s) => `f:${s.id}`));
   };
 
@@ -1931,6 +1947,12 @@ summary:hover{color:var(--fg)}
       return BM.act.refreshSub(s); // 先存下最近的几张，打开关注页时马上能看到
     },
     unfollow(id) { write((l) => l.filter((s) => s.id !== id)); BM.kv.remove(`f:${id}`); },
+    // 放进分组 up（空的就是移出分组），排在 sibs 的第 n 位；不写 n 就不排，按名字的顺序走。
+    moveSub(id, up, sibs, n) {
+      const set = n == null ? {} : BM.posAt(sibs, id, n);
+      write((l) => l.map((s) => (s.id === id ? { ...s, up, pos: set[id] } : s.id in set ? { ...s, pos: set[s.id] } : s)));
+    },
+    liftSubs(from, up) { write((l) => l.map((s) => (s.up === from ? { ...s, up, pos: undefined } : s))); },
     async openSub(id) {
       const s = BM.subList().find((x) => x.id === id), src = new BM.SiteSource(BM.siteOf(s.host), BM.http), state = BM.expand(s.state);
       BM.openTab(src.url(state, await src.plan(state), 1));
@@ -1965,12 +1987,91 @@ summary:hover{color:var(--fg)}
   });
 })();
 
+// ===== groups.js =====
+// 分组：关注和本地收藏各有一套，可以一层套一层。
+// 一个分组存 {id, name, up, pos}：up 是外面那层的编号，pos 决定同一层里谁在前。关注和收藏的图各自记着自己的 up。
+(() => {
+  const BM = NS.BM, { store } = BM, KEY = { subs: 'subGroups', stars: 'starGroups' };
+  const cache = {}, fns = new Set(), emit = () => { for (const f of fns) f(); };
+  BM.groupList = (kind) => (cache[kind] ||= (typeof GM_getValue === 'function' && GM_getValue(KEY[kind])) || []);
+  BM.onGroups = (fn) => fns.add(fn);
+  for (const kind in KEY) store.on(KEY[kind], (v) => { cache[kind] = v || []; emit(); });
+  const tidy = ({ id, name, up, pos }) => ({ id, name, ...(up ? { up } : {}), ...(pos != null ? { pos } : {}) });
+  const write = (kind, fn) => { cache[kind] = store.update(KEY[kind], [], (l) => fn(l).map(tidy)); emit(); };
+
+  // 没排过的放在排过的后面；分不出先后时返回 0 或 NaN，后面接着按名字比。
+  BM.byPos = (a, b) => (a.pos ?? Infinity) - (b.pos ?? Infinity);
+  // 把 id 插到 sibs（已经排好、不含它自己）的第 n 位，返回要改的 {编号: pos}。一般只改它一个，两台电脑各排各的也不容易撞。
+  BM.posAt = (sibs, id, n) => {
+    const a = sibs[n - 1], b = sibs[n];
+    if (!a || a.pos != null) {
+      const p = b?.pos == null ? (a ? a.pos + 1 : 1) : a ? (a.pos + b.pos) / 2 : b.pos - 1;
+      if (!a || b?.pos == null || Math.min(p - a.pos, b.pos - p) > 1e-6) return { [id]: p };
+    }
+    // 前面有没排过的，或者中间已经挤不下了：从头编一遍号
+    const l = [...sibs.slice(0, n), { id }, ...sibs.slice(n).filter((x) => x.pos != null)];
+    return Object.fromEntries(l.map((x, i) => [x.id, i + 1]));
+  };
+
+  // 看成一棵树。外层已经没了的（别的电脑删了），或者两台电脑各挪各的、绕成了圈的，都当作在最外面。
+  BM.groupTree = (list) => {
+    const by = new Map(list.map((g) => [g.id, g])), kids = new Map();
+    const up = (id) => {
+      const g = by.get(id), seen = [id];
+      if (!by.has(g?.up)) return '';
+      for (let x = g.up; by.has(x); x = by.get(x).up) {
+        if (x === id) return seen.every((y) => id <= y) ? '' : g.up; // 圈里编号最小的那个放到外面，圈就断了
+        if (seen.includes(x)) break;
+        seen.push(x);
+      }
+      return g.up;
+    };
+    for (const g of list) { const k = up(g.id); kids.has(k) ? kids.get(k).push(g) : kids.set(k, [g]); }
+    for (const l of kids.values()) l.sort((a, b) => BM.byPos(a, b) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+    const T = {
+      size: list.length, up,
+      has: (id) => by.has(id),
+      name: (id) => by.get(id)?.name || '',
+      kids: (id) => kids.get(id) || [],
+      under: (id) => new Set([id, ...T.kids(id).flatMap((g) => [...T.under(g.id)])]), // 自己和里面所有层
+      flat: (id = '', d = 0) => T.kids(id).flatMap((g) => [[g, d], ...T.flat(g.id, d + 1)]),
+    };
+    return T;
+  };
+
+  const tree = (kind) => BM.groupTree(BM.groupList(kind)), move = (set, id, up) => (g) => (g.id === id ? { ...g, up, pos: set[id] } : g.id in set ? { ...g, pos: set[g.id] } : g);
+  Object.assign(BM.act, {
+    groupAdd(kind, name, up = '') {
+      const id = Math.random().toString(36).slice(2, 10), sibs = tree(kind).kids(up), set = BM.posAt(sibs, id, sibs.length);
+      write(kind, (l) => [...l, { id, name }].map(move(set, id, up)));
+      return id;
+    },
+    groupName(kind, id, name) { write(kind, (l) => l.map((g) => (g.id === id ? { ...g, name } : g))); },
+    // 挪到 up 里面的第 n 位，不写 n 就放最后。不能放进自己里面。
+    groupMove(kind, id, up, n = Infinity) {
+      const T = tree(kind), sibs = T.kids(up).filter((g) => g.id !== id);
+      if (T.under(id).has(up)) return false;
+      write(kind, (l) => l.map(move(BM.posAt(sibs, id, Math.min(n, sibs.length)), id, up)));
+      return true;
+    },
+    // 删掉分组，里面的东西挪到上一层。
+    groupDrop(kind, id) {
+      const T = tree(kind), up = T.up(id), inner = T.kids(id);
+      if (kind === 'subs') BM.act.liftSubs(id, up); else BM.act.moveStars(BM.starKeys((p) => p.up === id), up);
+      let last = Math.max(0, ...T.kids(up).map((g) => g.pos ?? 0));
+      const pos = new Map(inner.map((g) => [g.id, ++last]));
+      write(kind, (l) => l.filter((g) => g.id !== id).map((g) => (pos.has(g.id) ? { ...g, up, pos: pos.get(g.id) } : g)));
+      return up;
+    },
+  });
+})();
+
 // ===== sync.js =====
 // 自动同步：把数据存到自己的 GitHub 私有仓库，几台电脑之间合并。
 // 云端每一类数据一个文件，哪份变了只传哪份。本机记着「上次同步完是什么样」（syncBase），拿它和本机、云端比，
 // 就分得清一条记录是这边删的、那边删的，还是谁新加的。
 (() => {
-  const BM = NS.BM, { h } = BM, MIN = 6e4, DIR = 'booru-mate', V = 2;
+  const BM = NS.BM, { h } = BM, MIN = 6e4, DIR = 'booru-mate', V = 3;
   const get = (k, def) => { const v = GM_getValue(k); return v === undefined ? def : v; };
   const put = (k, v) => GM_setValue(k, v); // 同步自己写的不算「有改动」，所以不走 BM.store
   const sig = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
@@ -1980,15 +2081,16 @@ summary:hover{color:var(--fg)}
   // ---------- 合并 ----------
   // 两份名单合成一份。was 是上次同步完的样子：那时有、现在一边没了，就是那边删的；那时没有、现在有，就是新加的。
   // 同一条两边都改了：给了 twin 就两条都留，本机这条用 twin 换个名字；没给就听本机的。
-  const join = (was, mine, theirs, key, twin) => {
+  // 一边删了、另一边改了：一般留着改过的；firm 是删了就删了，免得取消了的关注因为另一台排过序又冒出来。
+  const join = (was, mine, theirs, key, twin, firm) => {
     const map = (l) => new Map((l || []).map((x) => [key(x), x])), W = map(was), M = map(mine), T = map(theirs), out = [], both = [];
     for (const [k, t] of T) {
       const m = M.get(k), w = W.get(k);
-      if (m === undefined) { if (w === undefined || sig(w) !== sig(t)) out.push(t); continue; }
+      if (m === undefined) { if (w === undefined || (!firm && sig(w) !== sig(t))) out.push(t); continue; }
       const mineNew = w === undefined || sig(m) !== sig(w), theirsNew = w === undefined || sig(t) !== sig(w);
       if (twin && mineNew && theirsNew && sig(m) !== sig(t)) { out.push(t); both.push(m); } else out.push(w !== undefined && mineNew ? m : t);
     }
-    for (const [k, m] of M) if (!T.has(k) && (!W.has(k) || sig(W.get(k)) !== sig(m))) out.push(m);
+    for (const [k, m] of M) if (!T.has(k) && (!W.has(k) || (!firm && sig(W.get(k)) !== sig(m)))) out.push(m);
     for (const m of both) out.push(twin(m, out));
     return out;
   };
@@ -2020,7 +2122,7 @@ summary:hover{color:var(--fg)}
     return a + [...b].filter((c) => !have.has(c)).join('');
   };
 
-  const LISTS = { subs: (x) => x.id, presets: (x) => x.name, hubSites: (x) => x, customSites: (x) => x.host };
+  const LISTS = { subs: (x) => x.id, presets: (x) => x.name, hubSites: (x) => x, customSites: (x) => x.host, subGroups: (x) => x.id, starGroups: (x) => x.id }, PLAIN = Object.keys(LISTS).filter((k) => k !== 'subs');
   const LOCAL = ['creds', 'sticky', 'stickyState']; // 密钥不上传；「保持筛选」是这台电脑眼下的状态
   const drop = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !LOCAL.includes(k)));
   // 一条一个键的数据：收藏、观看历史。head 是键的开头，when 取时间，load 和 line 是云端一行的读和写，stale 挑出该丢掉的。
@@ -2029,8 +2131,8 @@ summary:hover{color:var(--fg)}
     norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map(load)),
     read: () => BM.kv.get(keysOf(head)),
     empty: (d) => !Object.keys(d).length,
-    // 只记编号就够比了；会更新时间的（观看历史）再记一个最晚的时间
-    keep: (d) => [...Object.keys(d), ...(stale ? [`@${Object.values(d).reduce((t, x) => Math.max(t, when(x)), 0)}`] : [])],
+    // 记下编号和最晚的时间就够比了：又看了一次、挪了分组，都会更新时间
+    keep: (d) => [...Object.keys(d), `@${Object.values(d).reduce((t, x) => Math.max(t, when(x)), 0)}`],
     same(was, d) { const now = this.keep(d), W = new Set(was); return now.length === W.size && now.every((k) => W.has(k)); },
     merge(was, mine, theirs) {
       const W = new Set(was || []), m = {};
@@ -2053,9 +2155,10 @@ summary:hover{color:var(--fg)}
 
   const PARTS = {
     main: {
-      file: 'settings.json', keys: /^(settings|setAt|subs|presets|hubSites|customSites)$/,
+      file: 'settings.json', keys: /^(settings|setAt|subs|presets|hubSites|customSites|subGroups|starGroups)$/,
+      v: (d) => (d.subGroups.length || d.starGroups.length ? 3 : 1), // 0.3.4 和更早的脚本不认识分组，会把它弄丢，所以用上分组以后要它先更新
       norm: (d) => ({ settings: drop(d.settings), setAt: drop(d.setAt), ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, d[k] || []])) }),
-      read() { return this.norm({ ...BM.kv.get(['settings', 'setAt', 'presets', 'hubSites', 'customSites']), subs: BM.subList().map(({ at, err, ...s }) => s) }); },
+      read() { return this.norm({ ...BM.kv.get(['settings', 'setAt', ...PLAIN]), subs: BM.subList().map(({ at, err, ...s }) => s) }); },
       empty: (d) => !Object.keys(d.settings).length && !Object.keys(LISTS).some((k) => d[k].length),
       keep: (d) => d,
       same: (was, d) => sig(was) === sig(d),
@@ -2069,7 +2172,7 @@ summary:hover{color:var(--fg)}
           m.settings[k] = joinSetting(k, of(was), of(mine), of(theirs));
           if (t) m.setAt[k] = t;
         }
-        for (const k in LISTS) m[k] = join(was?.[k], mine[k], theirs[k], LISTS[k], k === 'presets' && rename);
+        for (const k in LISTS) m[k] = join(was?.[k], mine[k], theirs[k], LISTS[k], k === 'presets' && rename, /^sub|Groups$/.test(k));
         return { m, up: sig(m) !== sig(theirs) };
       },
       write(m, mine) {
@@ -2077,7 +2180,7 @@ summary:hover{color:var(--fg)}
         put('setAt', { ...get('setAt', {}), ...m.setAt });
         if (sig(next) !== sig(cur)) { put('settings', next); BM.store.fire('settings', next); Object.assign(BM.settings, next); }
         if (sig(m.subs) !== sig(mine.subs)) BM.putSubs(m.subs);
-        for (const k of ['presets', 'hubSites', 'customSites']) if (sig(m[k]) !== sig(mine[k]) && (m[k].length || k !== 'hubSites')) {
+        for (const k of PLAIN) if (sig(m[k]) !== sig(mine[k]) && (m[k].length || k !== 'hubSites')) {
           put(k, m[k]);
           if (k === 'customSites') BM.customSites = m[k];
           BM.store.fire(k, m[k]);
@@ -2085,7 +2188,7 @@ summary:hover{color:var(--fg)}
       },
       text: (d) => JSON.stringify(d, null, 1),
     },
-    stars: keyed({ file: 'stars.json', head: 'c:', when: (p) => p.savedAt || 0, load: (p) => [`c:${p.site}:${p.id}`, p], line: (k, p) => p }),
+    stars: keyed({ file: 'stars.json', head: 'c:', when: (p) => Math.max(p.savedAt || 0, p.movedAt || 0), load: (p) => [`c:${p.site}:${p.id}`, p], line: (k, p) => p }),
     // 看过的记录和搜索历史各是各的，可以分别关掉。clearAt 是最后一次清空的时间，谁后清空听谁的。
     history: {
       file: 'history.json', v: 2, slow: true, keys: /^(history|clearHistory)$/,
@@ -2137,7 +2240,7 @@ summary:hover{color:var(--fg)}
     // 观看历史跟着「看过的记录」那个开关走
     views: { ...keyed({ file: 'views.json', head: 'v:', when: (x) => x[0], load: ([k, ...x]) => [`v:${k}`, x], line: (k, x) => [k.slice(2), ...x], stale: (m) => BM.staleViews(m) }), v: 2, slow: true, by: 'seen' },
   };
-  const wrapUp = (p, d) => `{"app":"booru-mate","v":${p.v || 1},"data":${p.text(d)}}\n`;
+  const wrapUp = (p, d) => `{"app":"booru-mate","v":${typeof p.v === 'function' ? p.v(d) : p.v || 1},"data":${p.text(d)}}\n`;
   const unwrap = (p, text) => {
     let d;
     try { d = JSON.parse(text); } catch {}
@@ -2929,7 +3032,7 @@ summary:hover{color:var(--fg)}
       const c = h('div', { class: 'card', style: box, dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
         h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
         h('div', { class: 'ov' }, h('span', {}, [app.plain && p.seenAt && `${new Date(p.seenAt).toTimeString().slice(0, 5)} 看的`, p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
-          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), this.act('down', '下载原图', 'down'), app.plain && this.act('close', '从观看历史里删除', 'forget')));
+          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), app.moveTo && this.act('folder', '移到分组（也可以直接拖到左边）', 'move'), this.act('down', '下载原图', 'down'), app.plain && this.act('close', '从观看历史里删除', 'forget')));
       c._post = p; c._long = long;
       return c;
     }
@@ -2975,6 +3078,7 @@ summary:hover{color:var(--fg)}
         else if (act === 'star') app.star([p]);
         else if (act === 'fav') app.siteFav(p);
         else if (act === 'forget') app.onForget(p);
+        else if (act === 'move') app.moveTo([p], e.target.closest('[data-act]'));
         else if (act === 'src') app.openSource(p);
         else if (act === 'stack') app.expandStack(p);
         else if (act === 'pick') app.pick(p);
@@ -3605,7 +3709,7 @@ summary:hover{color:var(--fg)}
       if (this.paused) return g.setTail(h('div', {}, `连翻了 ${AUTO_PAGES} 页，符合条件的很少（共看了 ${this.posts.length} 张）`), btn('接着找', () => this.loadMore()));
       const hidden = Object.values(this.stats).reduce((a, b) => a + b, 0);
       if (!this.visible.length) {
-        return g.setTail(h('div', { class: 'empty' }, hidden ? `找到 ${hidden} 张，但都被本地条件滤掉了` : '没有符合条件的图'), hidden ? btn('先显示出来', () => this.toggleReveal()) : null,
+        return g.setTail(h('div', { class: 'empty' }, hidden ? `找到 ${hidden} 张，但都被本地条件滤掉了` : this.tip?.() || '没有符合条件的图'), hidden ? btn('先显示出来', () => this.toggleReveal()) : null,
           this.state.tags.length > 1 && btn(`去掉最后一个标签「${this.state.tags.at(-1)}」`, () => this.setState({ tags: this.state.tags.slice(0, -1) })), BM.compact(this.filtersOnly()) && Object.keys(this.filtersOnly()).length ? btn('只留标签，清空筛选', () => this.setState({ ...BM.emptyState(), tags: this.state.tags })) : null);
       }
       g.setTail(this.more ? (BM.settings.infinite ? null : btn('加载下一页', () => this.loadMore())) : h('div', {}, '到底了'));
@@ -3704,7 +3808,7 @@ summary:hover{color:var(--fg)}
       const all = () => (n === this.visible.length ? (this.picked.clear(), this.grid.refreshAll(), this.pickBar()) : this.pickMany(this.visible));
       const zip = b('down', '打包 zip', () => this.download(get(), true)), one = b(BM.dlFolders() ? 'down' : null, '逐张下载', () => this.download(get()));
       this.bar = h('div', { class: 'pickbar' }, h('b', {}, n ? `选了 ${n} 张` : '点图选择，Shift 连选'), b(null, n && n === this.visible.length ? '全不选' : '全选', all),
-        ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', '收藏', () => this.star(get())), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
+        ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', '收藏', () => this.star(get())), this.moveTo && b('folder', '移到分组', (e) => this.moveTo(get(), e.currentTarget)), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
         h('button', { type: 'button', 'aria-label': '退出多选', onclick: () => this.setPicking(false) }, icon('close', 15)));
       this.overlay.append(this.bar);
     }
@@ -3814,8 +3918,14 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);margin:0;fle
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 a{color:var(--acc)}
 .dim{color:var(--dim)}.bad{color:#d9443f}.acts span{align-self:center}.small{font-size:12px}
+.subs{position:sticky;top:0;z-index:2;max-height:100vh;overflow:auto;scrollbar-width:thin;margin:0 -7px;padding:0 7px 8px;background:var(--bg)}.subs.stars{max-height:55vh;margin-bottom:10px;border-bottom:1px solid var(--line)}
 .subs>input{width:100%;margin:0 0 8px}.subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
-.sub{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;margin:0 -7px}
+.sub{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;margin:0 -7px;padding-left:calc(var(--d,0)*20px);user-select:none}
+.tw{flex:none;width:18px;height:28px;padding:0;background:none;color:var(--dim)}.tw:hover{background:none;color:var(--fg)}.tw svg{transition:transform .12s}.tw[aria-expanded=true] svg{transform:rotate(90deg)}.tw:disabled{visibility:hidden}
+.sub .nm.add{flex:none;gap:5px;padding:0 7px 0 3px;color:var(--dim)}.sub .nm.add:hover{color:var(--fg)}.sub .none{padding:3px 7px}
+.subs .gn{flex:1;width:0;height:28px;margin:0 7px 0 0;padding:0 6px}
+.sub.into :is(.nm,.none),.subs h3.into{outline:2px solid var(--acc);outline-offset:-2px;border-radius:6px}
+.sub.before::after,.sub.after::after{content:"";position:absolute;z-index:1;left:calc(var(--d,0)*20px + 4px);right:4px;height:2px;border-radius:1px;background:var(--acc);pointer-events:none}.sub.before::after{top:-1px}.sub.after::after{bottom:-1px}
 .sub .nm{flex:1;min-width:0;justify-content:flex-start;gap:7px;height:28px;padding:0 7px;background:none}.sub .nm span{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}.sub .nm small{flex:0 9 auto;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--dim)}.sub .nm[aria-pressed=true] small{color:inherit}
 .sub:hover .nm{background:var(--ctl)}.sub .nm[aria-pressed=true]{background:var(--acc);color:var(--on)}.sub .nm[aria-pressed=true] span{color:inherit}
 .sub .ic{width:26px;height:28px;padding:0;background:none;color:var(--dim);opacity:0}.sub:hover .ic,.sub .ic:focus-visible{opacity:1}.sub .ic:hover{color:var(--fg);background:var(--ctl2)}
@@ -3841,50 +3951,253 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 .bars i{display:block;height:10px;border-radius:0 3px 3px 0;background:var(--acc)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 @media(hover:none){.sub .ic{opacity:1;width:34px}}
-@media(max-width:820px){.subs{max-height:210px;overflow:auto;padding:0 7px}.cols{grid-template-columns:minmax(0,1fr)}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
+@media(max-width:820px){.subs,.subs.stars{position:static;max-height:240px}.cols{grid-template-columns:minmax(0,1fr)}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
 `;
 })();
 
-// ===== feed.js =====
-// 关注页：左边是关注名单，右边是所有关注的作品合成的一面图墙。图墙本身由聚合页的 App 负责，这里只管名单和顶栏。
+// ===== tree.js =====
+// 左边的分组树，和按住拖动。关注页、收藏页共用。
 (() => {
-  const BM = NS.BM, { h, icon } = BM;
+  const BM = NS.BM, { h, icon } = BM, SHUT = 'groupsShut'; // 哪些分组是收起来的，只管这台电脑
+
+  // ---------- 按住拖动 ----------
+  // 鼠标挪开几像素就算拖；手指要先按住一会儿，免得和滚动打架。
+  // pick(e)：从这里能拖走什么，返回 {label, img…}；aim(x, y, what)：指着哪里，顺便画出提示；drop(what, spot)：放下。
+  BM.onDrag = (el, { pick, aim, drop, layer, scroller, busy }) => {
+    let live = null;
+    el.addEventListener('dragstart', (e) => live && e.preventDefault()); // 链接自带的拖动让开
+    el.addEventListener('touchmove', (e) => live?.ghost && e.cancelable && e.preventDefault(), { passive: false });
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button || !e.isPrimary || live || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const what = pick(e);
+      if (!what) return;
+      const me = (live = {}), x0 = e.clientX, y0 = e.clientY;
+      let x = x0, y = y0;
+      what.touch = e.pointerType === 'touch';
+      const put = () => { me.ghost.style.transform = `translate(${Math.min(x + 14, innerWidth - 60)}px,${y + 12}px)`; };
+      const tick = () => {
+        if (live !== me) return;
+        const box = scroller(), r = box.getBoundingClientRect();
+        if (x > r.left && x < r.right) { if (y > r.top - 20 && y < r.top + 26) box.scrollTop -= 7; else if (y > r.bottom - 26 && y < r.bottom + 20) box.scrollTop += 7; } // 拖到边上，名单自己滚
+        me.ghost.classList.toggle('no', !aim(x, y, what));
+        requestAnimationFrame(tick);
+      };
+      const begin = () => {
+        me.ghost = h('div', { class: 'ghost' }, what.img && h('img', { src: what.img, alt: '' }), what.label);
+        layer().append(me.ghost);
+        try { el.setPointerCapture(e.pointerId); } catch {}
+        busy(true); put(); tick();
+      };
+      const wait = what.touch && setTimeout(begin, 350);
+      const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        x = ev.clientX; y = ev.clientY;
+        if (!me.ghost) {
+          const far = Math.hypot(x - x0, y - y0);
+          if (what.touch) { if (far > 10) end(false); return; }
+          if (far < 6) return;
+          begin();
+        }
+        put();
+      };
+      const up = (ev) => ev.pointerId === e.pointerId && end(ev.type === 'pointerup');
+      const key = (ev) => { if (ev.key === 'Escape' && me.ghost) { ev.stopPropagation(); end(false); } };
+      const hold = (ev) => me.ghost && ev.preventDefault();
+      const all = { pointermove: move, pointerup: up, pointercancel: up, keydown: key, contextmenu: hold };
+      const end = (ok) => {
+        clearTimeout(wait);
+        live = null;
+        for (const t in all) removeEventListener(t, all[t], true);
+        if (!me.ghost) return;
+        const spot = ok && aim(x, y, what);
+        aim(-1, -1, what);
+        BM.drop(me.ghost);
+        const mute = (ev) => { ev.stopImmediatePropagation(); ev.preventDefault(); }; // 松手会带出一次点击，不算
+        addEventListener('click', mute, true);
+        setTimeout(() => removeEventListener('click', mute, true), 60);
+        busy(false);
+        if (spot) drop(what, spot);
+      };
+      for (const t in all) addEventListener(t, all[t], true);
+    });
+  };
+
+  // ---------- 分组树 ----------
+  // kind：subs 或 stars。items(up)、row(x, d)：分组里要列出来的东西和怎么画（收藏太多，不列）。count(ids)：这些分组里一共有多少。
+  // head、foot：树上面、下面的几行。on(id)、pick(id)：是不是正在看这个分组、点了它。
+  // grab(id)、where(data, t, what)、drop(what, spot)：拖自己那种东西时用。gone(id, up)：分组删掉了。
+  BM.makeTree = (o) => {
+    const { kind, app, unit } = o, side = h('div', { class: `subs ${kind}` }), T = () => BM.groupTree(BM.groupList(kind));
+    let naming = null, drag = false, late = false, over = null, shut = new Set(GM_getValue(SHUT) || []);
+    const fold = (id, on) => { shut = new Set(GM_getValue(SHUT) || []); on ? shut.add(id) : shut.delete(id); BM.store.set(SHUT, [...shut]); };
+
+    const line = (d, data, ...kids) => h('div', { class: 'sub', dataset: data, style: { '--d': String(d) } }, ...kids);
+    const name = (kids, on, fn, title) => h('button', { type: 'button', class: 'nm', 'aria-pressed': String(on), onclick: fn, title }, kids);
+    const ic = (i, title, fn, label) => h('button', { type: 'button', class: 'ic', title, 'aria-label': label || title, onclick: (e) => fn(e.currentTarget) }, icon(i, 14));
+
+    // 画的时候别打断正在起的名字、正在拖的东西，完事了再补画。
+    const draw = () => { if (naming || drag) late = true; else paint(); };
+    const paint = () => {
+      const t = T(), at = side.scrollTop, fresh = (up, d) => naming && !naming.id && naming.up === up && line(d, {}, h('i', { class: 'tw' }), naming.el);
+      late = false;
+      const group = (g, d) => {
+        const inner = t.kids(g.id), list = o.items?.(g.id) || [], open = !shut.has(g.id), any = inner.length || list.length;
+        return [line(d, { g: g.id },
+          h('button', { type: 'button', class: 'tw', 'aria-expanded': String(open), 'aria-label': `${open ? '收起' : '展开'} ${g.name}`, disabled: !any, onclick: () => { fold(g.id, open); draw(); } }, icon('right', 13)),
+          ...(naming?.id === g.id ? [naming.el] : [
+            name([h('span', {}, g.name), h('small', {}, o.count(t.under(g.id)))], o.on(g.id), () => o.pick(g.id), `点击看整个分组，按住可以拖动`),
+            ic('plus', '在里面新建分组', () => add(g.id), `在 ${g.name} 里新建分组`), ic('more', '改名、移动、删除', (el) => more(g, el), `${g.name} 的更多操作`)])),
+          ...(open ? [...inner.flatMap((x) => group(x, d + 1)), fresh(g.id, d + 1), ...list.map((x) => o.row(x, d + 1)), !any && !naming && o.note && line(d + 1, { g: g.id }, h('small', { class: 'dim none' }, o.note))] : [])];
+      };
+      side.replaceChildren(...[...o.head(t), ...t.kids('').flatMap((g) => group(g, 0)), fresh('', 0),
+        !(naming && !naming.id && !naming.up) && line(0, { z: 'new' }, h('button', { type: 'button', class: 'nm add', onclick: () => add('') }, icon('plus', 13), '新建分组')), ...(o.foot?.(t) || [])].filter(Boolean));
+      side.scrollTop = at;
+    };
+
+    // 就地起名字：回车或点别处保存，Esc 取消。
+    const ask = (n) => {
+      const el = h('input', { type: 'text', class: 'gn', value: n.name, maxlength: '40', placeholder: '分组名字，回车保存', 'aria-label': '分组名字' });
+      const done = (ok) => {
+        if (naming !== n) return;
+        naming = null;
+        const v = el.value.trim();
+        if (ok && v && v !== n.name) n.run(v);
+        paint();
+      };
+      el.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229) return; // 输入法选字的回车不算
+        if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false);
+      });
+      el.addEventListener('blur', () => setTimeout(() => document.hasFocus() && done(true), 150)); // 等一下，让刚点的那一下先生效
+      naming = Object.assign(n, { el });
+      if (!n.id && n.up) fold(n.up, false);
+      paint();
+      el.focus(); el.select();
+      el.scrollIntoView({ block: 'nearest' });
+    };
+    const add = (up, then) => ask({ up, run: (v) => { const id = BM.act.groupAdd(kind, v, up); then?.(id); } });
+    const more = (g, el) => {
+      const t = T(), up = t.up(g.id), n = o.count(t.under(g.id)), sure = t.kids(g.id).length || n;
+      const wipe = () => { BM.act.groupDrop(kind, g.id); o.gone(g.id, up); app().toast(`已删除分组「${g.name}」${sure ? `，里面的东西移到了${up ? `「${t.name(up)}」` : '外面'}` : ''}`); };
+      app().menu(el, [
+        { label: '改名', run: () => ask({ id: g.id, name: g.name, run: (v) => BM.act.groupName(kind, g.id, v) }) },
+        { label: '在里面新建分组', run: () => add(g.id) },
+        { label: '移到…', run: () => goto(el, { up, not: t.under(g.id), out: '最外面', run: (to) => { BM.act.groupMove(kind, g.id, to); o.moved(); } }) },
+        { label: '删除分组', run: () => (sure ? app().menu(el, [{ label: `确定删除「${g.name}」`, run: wipe }], h('p', { class: 'ask' }, `只删分组。里面的 ${n} ${unit}会移到${up ? `「${t.name(up)}」` : '外面'}，不会丢。`)) : wipe()) },
+      ]);
+    };
+    // 不用拖也能移：弹出分组名单来选。
+    const goto = (el, { up, not = new Set(), out = '移出分组', run }) => app().menu(el, [
+      ...(up ? [{ label: out, run: () => run('') }] : []),
+      ...T().flat().filter(([g]) => !not.has(g.id)).map(([g, d]) => ({ label: `${'　'.repeat(d)}${g.name}${g.id === up ? ' ✓' : ''}`, run: () => g.id !== up && run(g.id) })),
+      { label: '＋ 新建分组', run: () => add('', run) },
+    ]);
+
+    // ---------- 拖到哪里 ----------
+    const spotOf = (row, y, what) => {
+      const { g, z } = row.dataset, r = row.getBoundingClientRect(), t = (y - r.top) / r.height, into = (up) => ({ up, mark: 'into' });
+      if (what.g) { // 拖的是分组：放在别的分组的前后，或者放进去
+        const tree = T();
+        if (z === 'new') return { up: '', mark: 'before' };
+        if (!g || tree.under(what.g).has(g)) return null;
+        const up = tree.up(g), n = tree.kids(up).filter((x) => x.id !== what.g).findIndex((x) => x.id === g);
+        if (t < 0.3) return { up, n, mark: 'before' };
+        if (t > 0.7 && (shut.has(g) || !(tree.kids(g).length || o.items?.(g).length))) return { up, n: n + 1, mark: 'after' };
+        return into(g);
+      }
+      return z === 'new' ? { fresh: true, mark: 'into' } : g ? into(g) : o.where(row.dataset, t, what);
+    };
+    const aim = (x, y, what) => {
+      for (const el of side.querySelectorAll('.into,.before,.after')) el.classList.remove('into', 'before', 'after');
+      const hit = x < 0 ? null : side.getRootNode().elementFromPoint(x, y), row = hit && side.contains(hit) ? hit.closest('[data-g],[data-i],[data-z]') : null, spot = row && spotOf(row, y, what);
+      const g = spot?.mark === 'into' && !what.touch && shut.has(spot.up) ? spot.up : null; // 在收起来的分组上停一会儿，自动展开
+      if (over?.g !== g) over = { g, at: Date.now() };
+      else if (g && Date.now() - over.at > 700) { fold(g, false); paint(); return aim(x, y, what); }
+      if (spot) row.classList.add(spot.mark);
+      return spot;
+    };
+    const drop = (what, spot) => {
+      if (spot.fresh) return add('', (id) => { o.drop(what, { up: id }); o.moved(); });
+      if (what.g) BM.act.groupMove(kind, what.g, spot.up, spot.n); else o.drop(what, spot);
+      o.moved();
+    };
+    // 别处的东西（收藏页的图）也能拖进来：el 是从哪里拖，pick 说拖的是什么。
+    const from = (el, pick) => BM.onDrag(el, { pick, aim, drop, layer: () => app().overlay, scroller: () => side, busy: (on) => { drag = on; el.classList.toggle('dragging', on); if (!on && late) draw(); } });
+    from(side, (e) => {
+      const row = e.target.closest('.sub'), { g, i } = row?.dataset || {};
+      if (naming || !e.target.closest('.nm')) return null;
+      return g ? { g, label: T().name(g) } : i ? o.grab(i) : null;
+    });
+    return { side, draw, from, goto, line, name, ic, tree: T };
+  };
+})();
+
+// ===== feed.js =====
+// 关注页：左边是关注名单（可以分组），右边是所有关注的作品合成的一面图墙。图墙本身由聚合页的 App 负责，这里只管名单和顶栏。
+(() => {
+  const BM = NS.BM, { h } = BM;
   const GROUPS = [['artist', '画师'], ['copyright', '作品'], ['character', '角色'], ['search', '搜索']];
   const ago = (t) => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? '刚更新过' : m < 60 ? `${m} 分钟前更新` : m < 2880 ? `${Math.round(m / 60)} 小时前更新` : `${Math.round(m / 1440)} 天前更新`; };
 
-  // reload：重新铺图墙；toast：弹提示。
-  BM.makeFeed = ({ reload, toast }) => {
-    const side = h('div', { class: 'subs' }), bar = h('div', { class: 'feedbar' });
-    let sel = null, busy = '';
-    const nameOf = BM.subName, siteOf = (s) => BM.siteOf(s.host)?.short || s.host;
+  // reload：重新铺图墙；app：聚合页的 App，弹提示和菜单用。
+  BM.makeFeed = ({ reload: again, app }) => {
+    const bar = h('div', { class: 'feedbar' }), nameOf = BM.subName, siteOf = (s) => BM.siteOf(s.host)?.short || s.host, toast = (...a) => app().toast(...a);
+    let sel = {}, busy = '', shown = ''; // sel.s：只看这个关注；sel.g：看这个分组；都没有就是全部
     // 名字后面的小字：有重名时写上是哪个站，再写附带的筛选。
     const noteOf = (s) => [BM.subList().some((x) => x.id !== s.id && nameOf(x) === nameOf(s)) && siteOf(s), BM.subExtra(s)].filter(Boolean).join('，');
-    // 正在看的那一个；总共只关注了一个时，不用点就是它。
-    const picked = () => { const l = BM.subList(); return l.find((s) => s.id === sel) || (l.length === 1 ? l[0] : null); };
-    const show = (id) => { sel = id; draw(); scrollTo({ top: 0 }); reload(); };
+    // 正在看的那些。分组连里面套的一起算。
+    const live = () => {
+      const l = BM.subList(), t = tree.tree(), one = l.filter((s) => s.id === sel.s);
+      if (one.length) return one;
+      const u = t.has(sel.g) && t.under(sel.g);
+      return u ? l.filter((s) => u.has(s.up)) : l;
+    };
+    const single = () => live().length === 1, whole = () => !tree.tree().has(sel.g) && !BM.subList().some((s) => s.id === sel.s), keyOf = () => live().map((s) => s.id).sort().join('\n');
+    const reload = () => { shown = keyOf(); again(); };
+    const show = (to) => { sel = to; draw(); scrollTo({ top: 0 }); reload(); };
+    // 分组 up 里直接放着的关注，拖过的按拖的顺序，没拖过的按名字。没分组的按类型分开排。
+    const upOf = (s, t) => (t.has(s.up) ? s.up : '');
+    const items = (up, type) => { const t = tree.tree(); return BM.subList().filter((s) => upOf(s, t) === up && (up || BM.subType(s) === type)).sort((a, b) => BM.byPos(a, b) || nameOf(a).localeCompare(nameOf(b))); };
+    const find = (id) => BM.subList().find((s) => s.id === id);
 
-    const name = (kids, on, fn, title) => h('button', { type: 'button', class: 'nm', 'aria-pressed': String(on), onclick: fn, title }, kids);
-    const row = (s) => h('div', { class: 'sub' },
-      name([h('span', { class: `t-${BM.subType(s)}` }, nameOf(s)), noteOf(s) && h('small', {}, noteOf(s))], picked()?.id === s.id, () => show(s.id), `${s.state.tags?.join(' ') || s.name}\n${siteOf(s)}\n点击只看它`),
-      h('button', { type: 'button', class: 'ic', title: `去 ${siteOf(s)} 看`, 'aria-label': `在原站看 ${s.name}`, onclick: () => BM.act.openSub(s.id) }, icon('open', 14)),
-      h('button', { type: 'button', class: 'ic', title: '取消关注', 'aria-label': `取消关注 ${s.name}`, onclick: () => { if (sel === s.id) sel = null; BM.act.unfollow(s.id); toast(`已取消关注「${nameOf(s)}」`); reload(); } }, icon('close', 14)),
+    const row = (s, d) => tree.line(d, { i: s.id },
+      tree.name([h('span', { class: `t-${BM.subType(s)}` }, nameOf(s)), noteOf(s) && h('small', {}, noteOf(s))], sel.s === s.id || (whole() && single()), () => show({ s: s.id }), `${s.state.tags?.join(' ') || s.name}\n${siteOf(s)}\n点击只看它，按住可以拖动`),
+      tree.ic('folder', '移到分组', (el) => tree.goto(el, { up: upOf(s, tree.tree()), run: (up) => { put(s.id, up); moved(); } }), `把 ${s.name} 移到分组`),
+      tree.ic('open', `去 ${siteOf(s)} 看`, () => BM.act.openSub(s.id), `在原站看 ${s.name}`),
+      tree.ic('close', '取消关注', () => { BM.act.unfollow(s.id); toast(`已取消关注「${nameOf(s)}」`); reload(); }, `取消关注 ${s.name}`),
       s.err && h('div', { class: 'why' }, `没取到：${s.err}`));
+    const put = (id, up) => { const sibs = items(up).filter((s) => s.id !== id); BM.act.moveSub(id, up, sibs, up ? sibs.length : undefined); };
+    const moved = () => { draw(); if (keyOf() !== shown) reload(); }; // 正看的分组里多了或少了谁，图墙跟着换
+    const tree = BM.makeTree({
+      kind: 'subs', unit: '个关注', app, row, items, moved,
+      on: (id) => sel.g === id && !find(sel.s), pick: (g) => show({ g }),
+      count: (u) => BM.subList().filter((s) => u.has(s.up)).length,
+      note: '空的，把关注拖进来',
+      head: () => [BM.subList().length + tree.tree().size > 1 && tree.line(0, { z: 'all' }, tree.name('全部关注', whole(), () => show({}), '所有关注的作品合在一起，新的在前'))],
+      foot: () => GROUPS.flatMap(([k, label]) => { const l = items('', k); return l.length ? [h('h3', { dataset: { z: 'loose' } }, label), ...l.map((s) => row(s, 0))] : []; }),
+      grab: (id) => ({ i: id, label: nameOf(find(id)) }),
+      where({ i }, t, what) {
+        const me = find(what.i), on = i && find(i), T = tree.tree(), up = on ? upOf(on, T) : '';
+        if (i === what.i) return null;
+        // 没分组的按类型分开排，拖到别的类型上只能算移出分组
+        if (!on || (!up && BM.subType(on) !== BM.subType(me))) return upOf(me, T) ? { up: '', mark: 'into' } : null;
+        const sibs = items(up, BM.subType(me)).filter((s) => s.id !== what.i), n = sibs.findIndex((s) => s.id === i), below = t > 0.5;
+        return { up, sibs, n: n + below, mark: below ? 'after' : 'before' };
+      },
+      drop: (what, { up, sibs, n }) => (sibs ? BM.act.moveSub(what.i, up, sibs, n) : put(what.i, up)),
+      gone: (id, up) => { if (sel.g === id) sel = up ? { g: up } : {}; moved(); },
+    });
 
     function draw() {
       const subs = BM.subList();
-      if (!subs.length) {
-        side.replaceChildren(h('p', { class: 'dim' }, '还没有关注。打开任意图站，在左侧「图中标签」里点画师或作品名旁边的人像图标就行。看图器的信息栏里也有。'));
+      if (!subs.length && !tree.tree().size) {
+        tree.side.replaceChildren(h('p', { class: 'dim' }, '还没有关注。打开任意图站，在左侧「图中标签」里点画师或作品名旁边的人像图标就行。看图器的信息栏里也有。'));
         return bar.replaceChildren();
       }
-      side.replaceChildren(...[
-        subs.length > 1 && h('div', { class: 'sub' }, name('全部关注', !picked(), () => show(null), '所有关注的作品合在一起，新的在前')),
-        ...GROUPS.flatMap(([k, label]) => {
-          const l = subs.filter((s) => BM.subType(s) === k).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-          return l.length ? [h('h3', {}, label), ...l.map(row)] : [];
-        })].filter(Boolean));
-      const one = picked(), last = one ? one.at : Math.max(...subs.map((s) => s.at || 0));
+      tree.draw();
+      const last = Math.max(0, ...live().map((s) => s.at || 0));
       bar.replaceChildren(h('span', { class: 'dim small' }, busy || (last ? ago(last) : '')),
-        h('button', { type: 'button', disabled: !!busy, onclick: () => refresh(one ? [one] : BM.subList(), true) }, '刷新'));
+        h('button', { type: 'button', disabled: !!busy || !live().length, onclick: () => refresh(live(), true) }, '刷新'));
     }
 
     async function refresh(subs, manual) {
@@ -3892,18 +4205,84 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       let changed = false;
       busy = `正在更新 0 / ${subs.length}`; draw();
       try { changed = await BM.act.refreshSubs(subs, (i, n) => { busy = `正在更新 ${i} / ${n}`; draw(); }); } finally { busy = ''; draw(); }
-      if (manual) return changed || picked() ? reload() : toast('已经是最新的了');
+      if (manual) return changed || single() ? reload() : toast('已经是最新的了');
       // 只看一个时本来就是现取的；已经往下翻了就不打断，免得图突然全换掉。
-      if (changed && !picked() && scrollY < 300) reload();
+      if (changed && !single() && scrollY < 300) reload();
     }
 
     return {
-      side, bar, draw, source: new BM.FeedSource(() => (picked() ? [picked()] : BM.subList()), BM.http),
+      side: tree.side, bar, draw, source: new BM.FeedSource(live, BM.http),
+      tip: () => (!live().length && tree.tree().has(sel.g) ? '这个分组还是空的。把左边的名字拖进来就行' : ''),
       // 打开关注页：先铺已经存下的，再去更新超过 5 分钟没更新、上次没取到、或者还没存过图的。
       start() {
-        sel = null; draw();
+        sel = {}; shown = keyOf(); draw();
         const subs = BM.subList(), got = BM.kv.get(subs.map((s) => `f:${s.id}`));
         refresh(subs.filter((s) => s.err || !got[`f:${s.id}`] || Date.now() - (s.at || 0) >= 5 * 60e3));
+      },
+    };
+  };
+})();
+
+// ===== stars.js =====
+// 收藏页左边的分组：点分组看里面的图；图可以拖进去，也可以点图上的文件夹按钮，或者多选以后一起移。
+(() => {
+  const BM = NS.BM, { h } = BM;
+  BM.makeStars = ({ reload, app }) => {
+    let all = [], sel = ''; // sel：空的是全部，- 是未分组，其余是分组编号
+    const upOf = (p, t) => (t.has(p.up) ? p.up : '');
+    const inSel = () => {
+      const t = tree.tree(), u = t.has(sel) && t.under(sel);
+      return u ? (p) => u.has(p.up) : sel === '-' && t.size ? (p) => !upOf(p, t) : () => true;
+    };
+    const pick = (id) => { sel = id; tree.draw(); scrollTo({ top: 0 }); reload(); };
+    const row = (z, text, n, on, id, title) => tree.line(0, { z }, tree.name([h('span', {}, text), h('small', {}, n)], on, () => pick(id), title));
+    const tree = BM.makeTree({
+      kind: 'stars', unit: '张图', app, pick,
+      on: (id) => sel === id,
+      count: (u) => all.filter((p) => u.has(p.up)).length,
+      head: (t) => [row('all', '全部收藏', all.length, !t.has(sel) && !(sel === '-' && t.size), ''),
+        t.size > 0 && row('loose', '未分组', all.filter((p) => !upOf(p, t)).length, sel === '-', '-', '还没放进分组的图。把图拖到这里就是移出分组')],
+      where: ({ z }) => (z === 'loose' ? { up: '', mark: 'into' } : null),
+      drop: (what, { up }) => move(what.keys, up),
+      moved: () => {},
+      gone: (id, up) => { if (sel === id) sel = up; tree.draw(); reload(); },
+    });
+
+    // 叠起来的重复图跟着一起走，不然上面那张移走了，下面的又冒出来。
+    const keysOf = (posts) => [...new Set(posts.flatMap((p) => [p, ...(app().expanded.has(p.key) ? [] : p.stack || [])]).map((p) => p.key))];
+    function move(keys, up) {
+      const a = app(), K = new Set(keys), n = a.posts.length, t = tree.tree();
+      BM.act.moveStars(keys, up);
+      for (const p of [...all, ...a.posts]) if (K.has(p.key)) p.up = up || undefined;
+      a.posts = a.posts.filter(inSel()); // 不在正看的分组里了就拿掉，别的图不动，滚动位置也不变
+      a.picked.clear();
+      if (a.posts.length !== n) { a.refilter(); a.onTail(); } else a.grid.refreshAll();
+      a.pickBar();
+      tree.draw();
+      a.toast(`${keys.length > 1 ? `${keys.length} 张` : ''}${up ? `已移到「${t.name(up)}」` : '已移出分组'}`, false, 'move');
+    }
+    return {
+      side: tree.side, draw: tree.draw,
+      source: new BM.LocalSource(async () => { all = BM.allStars(); tree.draw(); return all.filter(inSel()); }, BM.http),
+      start() { sel = ''; tree.draw(); },
+      tip: () => (sel && !all.some(inSel()) ? (sel === '-' ? '都放进分组里了' : '这个分组还是空的。把图拖到左边的分组上，或者点图上的文件夹按钮') : ''),
+      // 从别的标签页回来，那边可能收藏了新的图，或者同步取回了别的电脑挪的。
+      check() {
+        const sig = (l) => l.map((p) => `${p.key}${p.up || ''}`).sort().join();
+        const now = BM.allStars();
+        if (sig(now) === sig(all)) return;
+        all = now; tree.draw();
+        if (scrollY < 300) reload();
+      },
+      menu(posts, el) { const ups = new Set(posts.map((p) => upOf(p, tree.tree()))); tree.goto(el, { up: ups.size > 1 ? '*' : [...ups][0], run: (up) => move(keysOf(posts), up) }); },
+      // 图墙建好以后接上：按住图拖到左边。选了好几张时，拖其中一张就是全部一起拖。
+      attach(on) {
+        tree.from(app().grid.wall, (e) => {
+          const c = e.target.closest('.card'), a = app();
+          if (!on() || !c || e.pointerType === 'touch' || e.target.closest('[data-act],.src')) return null;
+          const p = c._post, keys = keysOf(a.picked.has(p.key) ? a.visible.filter((x) => a.picked.has(x.key)) : [p]);
+          return { keys, label: `${keys.length} 张图`, img: c.querySelector('img')?.src };
+        });
       },
     };
   };
@@ -4040,12 +4419,11 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
   nav.append(...Object.values(tabs));
 
-  const allStars = async () => Object.entries(BM.kv.get(null)).filter(([k]) => k.startsWith('c:')).map(([, v]) => BM.makePost({ ...v }));
-
   // ---------- 图墙：搜索和收藏共用一个 App ----------
   let app, mode;
   const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' }), pbox = h('div', {});
-  const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), toast: (...a) => app.toast(...a) });
+  const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), app: () => app });
+  const stars = BM.makeStars({ reload: () => mode === 'stars' && app.search(true), app: () => app });
   const views = BM.makeViews({ reload: () => mode === 'views' && app.search(true), app: () => app });
   wrap.append(left, right);
   const usable = BM.allSites().filter((s) => !BM.settings.disabled[s.host] && (!s.apiKey || BM.settings.creds[s.host]?.key));
@@ -4073,7 +4451,9 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       document.documentElement.append(app.ovHost);
       pbox.append(app.panel.host);
       app.onForget = views.forget;
-      left.append(srcs, feed.side, views.side, pbox);
+      app.tip = () => (mode === 'subs' ? feed.tip() : mode === 'stars' ? stars.tip() : '');
+      stars.attach(() => mode === 'stars');
+      left.append(srcs, feed.side, stars.side, views.side, pbox);
       right.append(feed.bar, views.bar, app.grid.host);
       app.watchPanel();
     }
@@ -4081,24 +4461,27 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     // 关注页左边放名单，筛选面板收进图墙上方的「筛选」按钮里。
     feed.side.hidden = feed.bar.hidden = m !== 'subs';
     views.side.hidden = views.bar.hidden = m !== 'views';
+    stars.side.hidden = m !== 'stars';
     pbox.hidden = m === 'subs' || m === 'views';
+    app.moveTo = m === 'stars' ? stars.menu : null;
     app.plain = m === 'views';
     if (app.plain || mode === 'views') app.grid.fBtn.hidden = m !== 'subs';
     if (mode === m && !state) return;
     mode = m;
-    app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : m === 'views' ? views.source : new BM.LocalSource(allStars, BM.http);
+    app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : m === 'views' ? views.source : stars.source;
     app.state = state || BM.emptyState();
     app.tagApi.state = app.state;
     app.panel.sync();
     app.plan = null;
     if (m === 'views') views.start();
+    if (m === 'stars') stars.start();
     app.search(true, 1, { silent: true });
     if (m === 'subs') feed.start();
   }
 
   // ---------- 口味 ----------
   async function taste(box) {
-    const posts = await allStars();
+    const posts = BM.allStars();
     if (posts.length < 5) return box.append(h('h2', {}, '我的口味'), h('p', {}, `这里按你的本地收藏统计常看的画师、角色和标签，再据此推荐搜索。现在有 ${posts.length} 张收藏，到 5 张就能用。`));
     const cnt = { artist: new Map(), character: new Map(), copyright: new Map(), general: new Map() };
     for (const p of posts) for (const t of p.tags) { const ty = BM.typeOf(t, p); if (cnt[ty]) cnt[ty].set(t, (cnt[ty].get(t) || 0) + 1); }
@@ -4161,7 +4544,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       try {
         const d = JSON.parse(await file.files[0].text());
         if (d.app !== 'booru-mate') throw new Error('不是 Booru 伴侣导出的文件');
-        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+|v:.+)$/.test(k)));
+        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|subGroups|starGroups|c:.+|v:.+)$/.test(k)));
         BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
         if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
         BM.kv.set(keep);
@@ -4173,7 +4556,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     box.append(h('h2', {}, '备份'), h('div', { class: 'acts' },
       h('button', { type: 'button', onclick: async () => {
         const all = BM.kv.get(null);
-        for (const k in all) if (/^(trCache|trPause|subsAt|setAt|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
+        for (const k in all) if (/^(trCache|trPause|subsAt|setAt|groupsShut|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
         if (all.settings) all.settings = { ...all.settings, creds: {} }; // 密钥不进备份文件
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
@@ -4199,7 +4582,8 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     else await settings(box);
   }
   BM.onSubs(() => mode === 'subs' && feed.draw());
-  document.addEventListener('visibilitychange', () => !document.hidden && mode === 'views' && views.check());
+  BM.onGroups(() => (mode === 'subs' ? feed.draw() : mode === 'stars' && stars.draw()));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (mode === 'views') views.check(); if (mode === 'stars') stars.check(); } });
   addEventListener('hashchange', () => (BM.isHub() ? route() : location.reload()));
   route();
   };

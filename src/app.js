@@ -247,7 +247,7 @@
       if (this.paused) return g.setTail(h('div', {}, `连翻了 ${AUTO_PAGES} 页，符合条件的很少（共看了 ${this.posts.length} 张）`), btn('接着找', () => this.loadMore()));
       const hidden = Object.values(this.stats).reduce((a, b) => a + b, 0);
       if (!this.visible.length) {
-        return g.setTail(h('div', { class: 'empty' }, hidden ? `找到 ${hidden} 张，但都被本地条件滤掉了` : '没有符合条件的图'), hidden ? btn('先显示出来', () => this.toggleReveal()) : null,
+        return g.setTail(h('div', { class: 'empty' }, hidden ? `找到 ${hidden} 张，但都被本地条件滤掉了` : this.tip?.() || '没有符合条件的图'), hidden ? btn('先显示出来', () => this.toggleReveal()) : null,
           this.state.tags.length > 1 && btn(`去掉最后一个标签「${this.state.tags.at(-1)}」`, () => this.setState({ tags: this.state.tags.slice(0, -1) })), BM.compact(this.filtersOnly()) && Object.keys(this.filtersOnly()).length ? btn('只留标签，清空筛选', () => this.setState({ ...BM.emptyState(), tags: this.state.tags })) : null);
       }
       g.setTail(this.more ? (BM.settings.infinite ? null : btn('加载下一页', () => this.loadMore())) : h('div', {}, '到底了'));
@@ -346,7 +346,7 @@
       const all = () => (n === this.visible.length ? (this.picked.clear(), this.grid.refreshAll(), this.pickBar()) : this.pickMany(this.visible));
       const zip = b('down', '打包 zip', () => this.download(get(), true)), one = b(BM.dlFolders() ? 'down' : null, '逐张下载', () => this.download(get()));
       this.bar = h('div', { class: 'pickbar' }, h('b', {}, n ? `选了 ${n} 张` : '点图选择，Shift 连选'), b(null, n && n === this.visible.length ? '全不选' : '全选', all),
-        ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', '收藏', () => this.star(get())), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
+        ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', '收藏', () => this.star(get())), this.moveTo && b('folder', '移到分组', (e) => this.moveTo(get(), e.currentTarget)), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
         h('button', { type: 'button', 'aria-label': '退出多选', onclick: () => this.setPicking(false) }, icon('close', 15)));
       this.overlay.append(this.bar);
     }

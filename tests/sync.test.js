@@ -23,11 +23,11 @@ Object.assign(globalThis, {
   GM_getValue: (k) => (k in mem ? structuredClone(mem[k]) : undefined), GM_setValue: (k, v) => { mem[k] = structuredClone(v); }, GM_deleteValue: (k) => { delete mem[k]; }, GM_listValues: () => Object.keys(mem),
   GM_xmlhttpRequest: (o) => { setImmediate(async () => { const early = await hook(o, 'before'); if (early) return o.onerror({ error: early }); const r = answer(o), late = await hook(o, 'after'); late ? o.onerror({ error: late }) : o.onload({ status: r.status, response: r.status < 300 ? new Blob([r.body]) : r.body, responseHeaders: '' }); /* 油猴遇到失败的回复，不管要什么格式都给文字 */ }); return { abort() {} }; },
 });
-for (const f of ['local', 'subs', 'sync']) require(path.join(SRC, 'src', f + '.js'));
+for (const f of ['local', 'subs', 'groups', 'sync']) require(path.join(SRC, 'src', f + '.js'));
 BM.sleep = () => Promise.resolve();
 
 const pc = (extra) => ({ sync: { repo: 'me/data', token: 'good' }, ...extra });
-const on = (m) => { mem = m; BM.store.fire('subs', m.subs); BM.settings = { ...structuredClone(BM.DEFAULTS), ...m.settings }; };
+const on = (m) => { mem = m; for (const k of ['subs', 'subGroups', 'starGroups']) BM.store.fire(k, m[k]); BM.settings = { ...structuredClone(BM.DEFAULTS), ...m.settings }; };
 const sync = async (m, force = true) => { on(m); return BM.syncNow(force); };
 const post = (id, x) => ({ site: 'yande.re', id, tags: ['a'], savedAt: id * 1000, ...x });
 const stars = (m) => Object.keys(m).filter((k) => k.startsWith('c:')).sort();
@@ -210,15 +210,42 @@ test('出问题时不丢东西', async () => {
   A.sync.token = 'good'; cloud.files = {}; cloud.isPrivate = false; await assert.rejects(sync(A), /公开/); assert.equal(cloud.files['stars.json'], undefined, '公开的仓库不传');
 });
 
+const groups = (m, kind = 'subs') => { on(m); return BM.groupTree(BM.groupList(kind)).flat().map(([g, d]) => '-'.repeat(d) + g.name).join(' '); }, upOf = (m, name) => m.subs.find((s) => s.name === name).up;
+test('分组：两边各建各的都留下；挪进分组、排序、删分组都同步', async () => {
+  newCloud();
+  const A = pc({ subs: [sub('甲'), sub('乙')], 'c:yande.re:1': post(1), 'c:yande.re:2': post(2) }), B = pc({}); await sync(A); await sync(B);
+  assert.equal(JSON.parse(cloud.files['settings.json'].text).v, 1, '没用分组时，旧版脚本还能接着用');
+  on(A); const g = BM.act.groupAdd('subs', '画师'), k = BM.act.groupAdd('stars', '壁纸'); BM.act.moveSub(sub('甲').id, g, [], 0); BM.act.moveStars(['yande.re:1'], k); await BM.syncNow(true);
+  assert.equal(JSON.parse(cloud.files['settings.json'].text).v, 3, '旧版脚本会先停下来');
+  on(B); const g2 = BM.act.groupAdd('subs', '别的'); BM.act.moveSub(sub('乙').id, g2, [], 0); await BM.syncNow(true); await sync(A);
+  for (const m of [A, B]) assert.deepEqual([groups(m).split(' ').sort(), groups(m, 'stars'), upOf(m, '甲'), upOf(m, '乙'), m['c:yande.re:1'].up, m['c:yande.re:2'].up], [['别的', '画师'], '壁纸', g, g2, k, undefined]);
+  on(A); BM.act.moveSub(sub('甲').id, '', []); BM.act.moveStars(['yande.re:1'], ''); BM.act.groupMove('subs', g2, g); await BM.syncNow(true); await sync(B);
+  assert.deepEqual([groups(B), upOf(B, '甲'), B['c:yande.re:1'].up], ['画师 -别的', undefined, undefined]);
+  on(B); BM.act.groupDrop('subs', g); await BM.syncNow(true); await sync(A); assert.equal(groups(A), '别的'); assert.equal(upOf(A, '乙'), g2);
+  const n = cloud.puts; await sync(A); await sync(B); assert.equal(cloud.puts, n, '没变化不传');
+});
+test('分组：两台同时把两个分组互相套进去，一个都不丢，两边看到的一样；同一张图后挪的算数', async () => {
+  newCloud();
+  const A = pc({ 'c:yande.re:1': post(1) }), B = pc({}); on(A); const x = BM.act.groupAdd('stars', '子'), y = BM.act.groupAdd('stars', '丑'); await BM.syncNow(true); await sync(B);
+  on(A); BM.act.groupMove('stars', x, y); BM.act.moveStars(['yande.re:1'], x); on(B); BM.act.groupMove('stars', y, x); BM.act.moveStars(['yande.re:1'], y); mem['c:yande.re:1'].movedAt += 5000;
+  for (const m of [A, B, A, B]) await sync(m);
+  assert.equal(groups(A, 'stars'), groups(B, 'stars')); assert.equal(groups(A, 'stars').split(' ').length, 2); assert.deepEqual([A['c:yande.re:1'].up, B['c:yande.re:1'].up], [y, y]);
+});
+
 test('三台电脑随便折腾，最后都一样，一个不多一个不少', async () => {
   let rnd = 7; const R = (n) => (rnd = (rnd * 48271) % 2147483647) % n;
   for (let round = 0; round < 25; round++) {
     newCloud();
-    const P = [pc({}), pc({}), pc({})], made = new Set(), dead = new Set(), subMade = new Set(), subDead = new Set(), seen = new Set(), viewed = new Set(), unviewed = new Set(), ruleMade = new Set(BM.DEFAULTS.blacklist.split('\n')), ruleDead = new Set(), presetMade = new Set();
+    const P = [pc({}), pc({}), pc({})], made = new Set(), dead = new Set(), subMade = new Set(), subDead = new Set(), seen = new Set(), viewed = new Set(), unviewed = new Set(), ruleMade = new Set(BM.DEFAULTS.blacklist.split('\n')), ruleDead = new Set(), presetMade = new Set(), grpMade = new Set(), grpDead = new Set();
     hook = (o, when) => (when === 'before' && R(12) === 0 ? 'net' : null);
     for (let i = 1; i < 70; i++) {
       const m = P[R(3)]; on(m);
       const k = R(10), have = stars(m), fl = names(m);
+      if (R(3) === 0) { // 顺手动一下分组
+        const kind = R(2) ? 'subs' : 'stars', l = BM.groupList(kind), any = () => (l.length && R(4) ? l[R(l.length)].id : ''), g = any(), w = R(5);
+        if (w === 0) { grpMade.add(`g${i}`); BM.act.groupAdd(kind, `g${i}`, any()); } else if (w === 1 && g) BM.act.groupMove(kind, g, any(), R(3));
+        else if (w === 2 && g && R(2)) { grpDead.add(l.find((z) => z.id === g).name); BM.act.groupDrop(kind, g); } else if (kind === 'subs' && mem.subs?.length) BM.act.moveSub(mem.subs[R(mem.subs.length)].id, any(), []); else if (kind === 'stars' && have.length) BM.act.moveStars([have[R(have.length)].slice(2)], any());
+      }
       if (k < 2) { BM.act.star(true, [post(i)]); made.add(`c:yande.re:${i}`); }
       else if (k === 2 && have.length) { const x = have[R(have.length)]; BM.act.star(false, [m[x]]); dead.add(x); }
       else if (k === 3) { mem.subs = [...(mem.subs || []), sub(`n${i}`)]; BM.store.fire('subs', mem.subs); BM.touch(['subs']); subMade.add(`n${i}`); }
@@ -232,7 +259,9 @@ test('三台电脑随便折腾，最后都一样，一个不多一个不少', as
     hook = () => {};
     for (let i = 0; i < 2; i++) for (const m of P) await sync(m);
     const want = [...made].filter((x) => !dead.has(x)).sort(), wantSubs = [...subMade].filter((x) => !subDead.has(x)).sort(), wantRules = [...ruleMade].filter((x) => !ruleDead.has(x)).sort();
+    const inside = (m) => JSON.stringify([m.subs?.map((s) => [s.name, s.up, s.pos]), stars(m).map((k) => [k, m[k].up]), groups(m), groups(m, 'stars')]);
     for (const m of P) {
+      assert.equal(inside(m), inside(P[0]), '分组和里面的东西都一样'); assert.deepEqual(`${groups(m)} ${groups(m, 'stars')}`.split(' ').map((x) => x.replace(/^-+/, '')).filter(Boolean).sort(), [...grpMade].filter((x) => !grpDead.has(x)).sort());
       assert.deepEqual(seenIds(m), [...viewed].filter((x) => !unviewed.has(x))); assert.deepEqual(stars(m), want); assert.deepEqual(names(m).sort(), wantSubs);
       assert.deepEqual((m.settings?.blacklist ?? BM.DEFAULTS.blacklist).split('\n').filter(Boolean).sort(), wantRules); assert.deepEqual((m.presets || []).map((p) => p.state.tags[0]).sort(), [...presetMade].sort()); assert.equal(new Set((m.presets || []).map((p) => p.name)).size, presetMade.size, '名字不重复');
       on(m); assert.equal(BM.seenAmong([...seen].map((id) => ({ site: 'yande.re', id, key: id }))).length, seen.size);

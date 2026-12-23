@@ -13,13 +13,13 @@
   BM.onSubs = (fn) => { fns.add(fn); fn(BM.subList()); };
   store.on('subs', (v) => { list = v || []; emit(); });
   // 只留用得着的几项；以前记的新图之类顺手清掉。
-  const slim = ({ id, host, name, type, state, at = 0, err = '' }) => ({ id, host, name, type, state, at, err });
+  const slim = ({ id, host, name, type, state, up, pos, at = 0, err = '' }) => ({ id, host, name, type, state, ...(up ? { up } : {}), ...(pos != null ? { pos } : {}), at, err });
   const write = (fn) => { list = store.update('subs', [], (l) => fn(l).map(slim)); emit(); return list; };
 
   // 换成同步来的名单：还在的保留更新时间，不在了的连存下的图一起清掉。
   BM.putSubs = (next) => {
     const gone = BM.subList().filter((s) => !next.some((x) => x.id === s.id));
-    write((l) => next.map((s) => ({ ...l.find((x) => x.id === s.id), ...s })));
+    write((l) => next.map((s) => { const { at, err } = l.find((x) => x.id === s.id) || {}; return { ...s, at, err }; }));
     BM.kv.remove(gone.map((s) => `f:${s.id}`));
   };
 
@@ -156,6 +156,12 @@
       return BM.act.refreshSub(s); // 先存下最近的几张，打开关注页时马上能看到
     },
     unfollow(id) { write((l) => l.filter((s) => s.id !== id)); BM.kv.remove(`f:${id}`); },
+    // 放进分组 up（空的就是移出分组），排在 sibs 的第 n 位；不写 n 就不排，按名字的顺序走。
+    moveSub(id, up, sibs, n) {
+      const set = n == null ? {} : BM.posAt(sibs, id, n);
+      write((l) => l.map((s) => (s.id === id ? { ...s, up, pos: set[id] } : s.id in set ? { ...s, pos: set[s.id] } : s)));
+    },
+    liftSubs(from, up) { write((l) => l.map((s) => (s.up === from ? { ...s, up, pos: undefined } : s))); },
     async openSub(id) {
       const s = BM.subList().find((x) => x.id === id), src = new BM.SiteSource(BM.siteOf(s.host), BM.http), state = BM.expand(s.state);
       BM.openTab(src.url(state, await src.plan(state), 1));

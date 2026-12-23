@@ -117,7 +117,7 @@
       const c = h('div', { class: 'card', style: box, dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
         h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
         h('div', { class: 'ov' }, h('span', {}, [app.plain && p.seenAt && `${new Date(p.seenAt).toTimeString().slice(0, 5)} 看的`, p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
-          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), this.act('down', '下载原图', 'down'), app.plain && this.act('close', '从观看历史里删除', 'forget')));
+          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), app.moveTo && this.act('folder', '移到分组（也可以直接拖到左边）', 'move'), this.act('down', '下载原图', 'down'), app.plain && this.act('close', '从观看历史里删除', 'forget')));
       c._post = p; c._long = long;
       return c;
     }
@@ -163,6 +163,7 @@
         else if (act === 'star') app.star([p]);
         else if (act === 'fav') app.siteFav(p);
         else if (act === 'forget') app.onForget(p);
+        else if (act === 'move') app.moveTo([p], e.target.closest('[data-act]'));
         else if (act === 'src') app.openSource(p);
         else if (act === 'stack') app.expandStack(p);
         else if (act === 'pick') app.pick(p);

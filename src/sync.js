@@ -2,7 +2,7 @@
 // 云端每一类数据一个文件，哪份变了只传哪份。本机记着「上次同步完是什么样」（syncBase），拿它和本机、云端比，
 // 就分得清一条记录是这边删的、那边删的，还是谁新加的。
 (() => {
-  const BM = globalThis.BM, { h } = BM, MIN = 6e4, DIR = 'booru-mate', V = 2;
+  const BM = globalThis.BM, { h } = BM, MIN = 6e4, DIR = 'booru-mate', V = 3;
   const get = (k, def) => { const v = GM_getValue(k); return v === undefined ? def : v; };
   const put = (k, v) => GM_setValue(k, v); // 同步自己写的不算「有改动」，所以不走 BM.store
   const sig = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
@@ -12,15 +12,16 @@
   // ---------- 合并 ----------
   // 两份名单合成一份。was 是上次同步完的样子：那时有、现在一边没了，就是那边删的；那时没有、现在有，就是新加的。
   // 同一条两边都改了：给了 twin 就两条都留，本机这条用 twin 换个名字；没给就听本机的。
-  const join = (was, mine, theirs, key, twin) => {
+  // 一边删了、另一边改了：一般留着改过的；firm 是删了就删了，免得取消了的关注因为另一台排过序又冒出来。
+  const join = (was, mine, theirs, key, twin, firm) => {
     const map = (l) => new Map((l || []).map((x) => [key(x), x])), W = map(was), M = map(mine), T = map(theirs), out = [], both = [];
     for (const [k, t] of T) {
       const m = M.get(k), w = W.get(k);
-      if (m === undefined) { if (w === undefined || sig(w) !== sig(t)) out.push(t); continue; }
+      if (m === undefined) { if (w === undefined || (!firm && sig(w) !== sig(t))) out.push(t); continue; }
       const mineNew = w === undefined || sig(m) !== sig(w), theirsNew = w === undefined || sig(t) !== sig(w);
       if (twin && mineNew && theirsNew && sig(m) !== sig(t)) { out.push(t); both.push(m); } else out.push(w !== undefined && mineNew ? m : t);
     }
-    for (const [k, m] of M) if (!T.has(k) && (!W.has(k) || sig(W.get(k)) !== sig(m))) out.push(m);
+    for (const [k, m] of M) if (!T.has(k) && (!W.has(k) || (!firm && sig(W.get(k)) !== sig(m)))) out.push(m);
     for (const m of both) out.push(twin(m, out));
     return out;
   };
@@ -52,7 +53,7 @@
     return a + [...b].filter((c) => !have.has(c)).join('');
   };
 
-  const LISTS = { subs: (x) => x.id, presets: (x) => x.name, hubSites: (x) => x, customSites: (x) => x.host };
+  const LISTS = { subs: (x) => x.id, presets: (x) => x.name, hubSites: (x) => x, customSites: (x) => x.host, subGroups: (x) => x.id, starGroups: (x) => x.id }, PLAIN = Object.keys(LISTS).filter((k) => k !== 'subs');
   const LOCAL = ['creds', 'sticky', 'stickyState']; // 密钥不上传；「保持筛选」是这台电脑眼下的状态
   const drop = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !LOCAL.includes(k)));
   // 一条一个键的数据：收藏、观看历史。head 是键的开头，when 取时间，load 和 line 是云端一行的读和写，stale 挑出该丢掉的。
@@ -61,8 +62,8 @@
     norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map(load)),
     read: () => BM.kv.get(keysOf(head)),
     empty: (d) => !Object.keys(d).length,
-    // 只记编号就够比了；会更新时间的（观看历史）再记一个最晚的时间
-    keep: (d) => [...Object.keys(d), ...(stale ? [`@${Object.values(d).reduce((t, x) => Math.max(t, when(x)), 0)}`] : [])],
+    // 记下编号和最晚的时间就够比了：又看了一次、挪了分组，都会更新时间
+    keep: (d) => [...Object.keys(d), `@${Object.values(d).reduce((t, x) => Math.max(t, when(x)), 0)}`],
     same(was, d) { const now = this.keep(d), W = new Set(was); return now.length === W.size && now.every((k) => W.has(k)); },
     merge(was, mine, theirs) {
       const W = new Set(was || []), m = {};
@@ -85,9 +86,10 @@
 
   const PARTS = {
     main: {
-      file: 'settings.json', keys: /^(settings|setAt|subs|presets|hubSites|customSites)$/,
+      file: 'settings.json', keys: /^(settings|setAt|subs|presets|hubSites|customSites|subGroups|starGroups)$/,
+      v: (d) => (d.subGroups.length || d.starGroups.length ? 3 : 1), // 0.3.4 和更早的脚本不认识分组，会把它弄丢，所以用上分组以后要它先更新
       norm: (d) => ({ settings: drop(d.settings), setAt: drop(d.setAt), ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, d[k] || []])) }),
-      read() { return this.norm({ ...BM.kv.get(['settings', 'setAt', 'presets', 'hubSites', 'customSites']), subs: BM.subList().map(({ at, err, ...s }) => s) }); },
+      read() { return this.norm({ ...BM.kv.get(['settings', 'setAt', ...PLAIN]), subs: BM.subList().map(({ at, err, ...s }) => s) }); },
       empty: (d) => !Object.keys(d.settings).length && !Object.keys(LISTS).some((k) => d[k].length),
       keep: (d) => d,
       same: (was, d) => sig(was) === sig(d),
@@ -101,7 +103,7 @@
           m.settings[k] = joinSetting(k, of(was), of(mine), of(theirs));
           if (t) m.setAt[k] = t;
         }
-        for (const k in LISTS) m[k] = join(was?.[k], mine[k], theirs[k], LISTS[k], k === 'presets' && rename);
+        for (const k in LISTS) m[k] = join(was?.[k], mine[k], theirs[k], LISTS[k], k === 'presets' && rename, /^sub|Groups$/.test(k));
         return { m, up: sig(m) !== sig(theirs) };
       },
       write(m, mine) {
@@ -109,7 +111,7 @@
         put('setAt', { ...get('setAt', {}), ...m.setAt });
         if (sig(next) !== sig(cur)) { put('settings', next); BM.store.fire('settings', next); Object.assign(BM.settings, next); }
         if (sig(m.subs) !== sig(mine.subs)) BM.putSubs(m.subs);
-        for (const k of ['presets', 'hubSites', 'customSites']) if (sig(m[k]) !== sig(mine[k]) && (m[k].length || k !== 'hubSites')) {
+        for (const k of PLAIN) if (sig(m[k]) !== sig(mine[k]) && (m[k].length || k !== 'hubSites')) {
           put(k, m[k]);
           if (k === 'customSites') BM.customSites = m[k];
           BM.store.fire(k, m[k]);
@@ -117,7 +119,7 @@
       },
       text: (d) => JSON.stringify(d, null, 1),
     },
-    stars: keyed({ file: 'stars.json', head: 'c:', when: (p) => p.savedAt || 0, load: (p) => [`c:${p.site}:${p.id}`, p], line: (k, p) => p }),
+    stars: keyed({ file: 'stars.json', head: 'c:', when: (p) => Math.max(p.savedAt || 0, p.movedAt || 0), load: (p) => [`c:${p.site}:${p.id}`, p], line: (k, p) => p }),
     // 看过的记录和搜索历史各是各的，可以分别关掉。clearAt 是最后一次清空的时间，谁后清空听谁的。
     history: {
       file: 'history.json', v: 2, slow: true, keys: /^(history|clearHistory)$/,
@@ -169,7 +171,7 @@
     // 观看历史跟着「看过的记录」那个开关走
     views: { ...keyed({ file: 'views.json', head: 'v:', when: (x) => x[0], load: ([k, ...x]) => [`v:${k}`, x], line: (k, x) => [k.slice(2), ...x], stale: (m) => BM.staleViews(m) }), v: 2, slow: true, by: 'seen' },
   };
-  const wrapUp = (p, d) => `{"app":"booru-mate","v":${p.v || 1},"data":${p.text(d)}}\n`;
+  const wrapUp = (p, d) => `{"app":"booru-mate","v":${typeof p.v === 'function' ? p.v(d) : p.v || 1},"data":${p.text(d)}}\n`;
   const unwrap = (p, text) => {
     let d;
     try { d = JSON.parse(text); } catch {}

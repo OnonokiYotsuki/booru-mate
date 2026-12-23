@@ -54,7 +54,7 @@
   BM.packPost = (p) => ({
     site: p.site, id: p.id, md5: p.md5, tags: p.tags, byType: p.byType, rating: p.rating, levels3: p.levels3, score: p.score, fav: p.fav, w: p.w, h: p.h,
     ratio: p.ratio, ext: p.ext, size: p.size, created: p.created, source: p.source, uploader: p.uploader, parent: p.parent, hasChildren: p.hasChildren,
-    thumbs: p.thumbs, sample: p.sample, file: p.file, duration: p.duration, url: p.url,
+    thumbs: p.thumbs, sample: p.sample, file: p.file, duration: p.duration, url: p.url, up: p.up, // up 是收藏所在的分组
   });
 
   const pageOffset = (u, native) => { const per = +u.searchParams.get('limit') || native; return { per, offset: ((+u.searchParams.get('page') || 1) - 1) * per }; };

@@ -1,7 +1,7 @@
 // 把 src/ 合成一个可直接装进油猴的脚本：node build.js
 const fs = require('fs'), path = require('path'), at = (...p) => path.join(__dirname, ...p);
-const VERSION = '0.3.4';
-const FILES = ['core', 'query', 'engines', 'dict', 'source', 'same', 'styles', 'local', 'subs', 'sync', 'download', 'panel', 'grid', 'viewer', 'app', 'hub-css', 'feed', 'views', 'hub', 'main'];
+const VERSION = '0.3.5';
+const FILES = ['core', 'query', 'engines', 'dict', 'source', 'same', 'styles', 'local', 'subs', 'groups', 'sync', 'download', 'panel', 'grid', 'viewer', 'app', 'hub-css', 'tree', 'feed', 'stars', 'views', 'hub', 'main'];
 globalThis.document = undefined;
 for (const f of ['core', 'query', 'engines']) require(at('src', f + '.js'));
 const hosts = globalThis.BM.SITES.map((s) => s.host);

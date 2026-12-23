@@ -40,12 +40,11 @@
   const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
   nav.append(...Object.values(tabs));
 
-  const allStars = async () => Object.entries(BM.kv.get(null)).filter(([k]) => k.startsWith('c:')).map(([, v]) => BM.makePost({ ...v }));
-
   // ---------- 图墙：搜索和收藏共用一个 App ----------
   let app, mode;
   const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' }), pbox = h('div', {});
-  const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), toast: (...a) => app.toast(...a) });
+  const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), app: () => app });
+  const stars = BM.makeStars({ reload: () => mode === 'stars' && app.search(true), app: () => app });
   const views = BM.makeViews({ reload: () => mode === 'views' && app.search(true), app: () => app });
   wrap.append(left, right);
   const usable = BM.allSites().filter((s) => !BM.settings.disabled[s.host] && (!s.apiKey || BM.settings.creds[s.host]?.key));
@@ -73,7 +72,9 @@
       document.documentElement.append(app.ovHost);
       pbox.append(app.panel.host);
       app.onForget = views.forget;
-      left.append(srcs, feed.side, views.side, pbox);
+      app.tip = () => (mode === 'subs' ? feed.tip() : mode === 'stars' ? stars.tip() : '');
+      stars.attach(() => mode === 'stars');
+      left.append(srcs, feed.side, stars.side, views.side, pbox);
       right.append(feed.bar, views.bar, app.grid.host);
       app.watchPanel();
     }
@@ -81,24 +82,27 @@
     // 关注页左边放名单，筛选面板收进图墙上方的「筛选」按钮里。
     feed.side.hidden = feed.bar.hidden = m !== 'subs';
     views.side.hidden = views.bar.hidden = m !== 'views';
+    stars.side.hidden = m !== 'stars';
     pbox.hidden = m === 'subs' || m === 'views';
+    app.moveTo = m === 'stars' ? stars.menu : null;
     app.plain = m === 'views';
     if (app.plain || mode === 'views') app.grid.fBtn.hidden = m !== 'subs';
     if (mode === m && !state) return;
     mode = m;
-    app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : m === 'views' ? views.source : new BM.LocalSource(allStars, BM.http);
+    app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : m === 'views' ? views.source : stars.source;
     app.state = state || BM.emptyState();
     app.tagApi.state = app.state;
     app.panel.sync();
     app.plan = null;
     if (m === 'views') views.start();
+    if (m === 'stars') stars.start();
     app.search(true, 1, { silent: true });
     if (m === 'subs') feed.start();
   }
 
   // ---------- 口味 ----------
   async function taste(box) {
-    const posts = await allStars();
+    const posts = BM.allStars();
     if (posts.length < 5) return box.append(h('h2', {}, '我的口味'), h('p', {}, `这里按你的本地收藏统计常看的画师、角色和标签，再据此推荐搜索。现在有 ${posts.length} 张收藏，到 5 张就能用。`));
     const cnt = { artist: new Map(), character: new Map(), copyright: new Map(), general: new Map() };
     for (const p of posts) for (const t of p.tags) { const ty = BM.typeOf(t, p); if (cnt[ty]) cnt[ty].set(t, (cnt[ty].get(t) || 0) + 1); }
@@ -161,7 +165,7 @@
       try {
         const d = JSON.parse(await file.files[0].text());
         if (d.app !== 'booru-mate') throw new Error('不是 Booru 伴侣导出的文件');
-        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+|v:.+)$/.test(k)));
+        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|subGroups|starGroups|c:.+|v:.+)$/.test(k)));
         BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
         if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
         BM.kv.set(keep);
@@ -173,7 +177,7 @@
     box.append(h('h2', {}, '备份'), h('div', { class: 'acts' },
       h('button', { type: 'button', onclick: async () => {
         const all = BM.kv.get(null);
-        for (const k in all) if (/^(trCache|trPause|subsAt|setAt|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
+        for (const k in all) if (/^(trCache|trPause|subsAt|setAt|groupsShut|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
         if (all.settings) all.settings = { ...all.settings, creds: {} }; // 密钥不进备份文件
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
@@ -199,7 +203,8 @@
     else await settings(box);
   }
   BM.onSubs(() => mode === 'subs' && feed.draw());
-  document.addEventListener('visibilitychange', () => !document.hidden && mode === 'views' && views.check());
+  BM.onGroups(() => (mode === 'subs' ? feed.draw() : mode === 'stars' && stars.draw()));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (mode === 'views') views.check(); if (mode === 'stars') stars.check(); } });
   addEventListener('hashchange', () => (BM.isHub() ? route() : location.reload()));
   route();
   };
