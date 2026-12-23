@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.3.8
+// @version      0.3.9
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -1763,10 +1763,10 @@ summary:hover{color:var(--fg)}
       if (add) BM.kv.set(Object.fromEntries(posts.map((p) => { const k = `c:${p.site}:${p.id}`; return [k, { ...p, up: GM_getValue(k)?.up || p.up, savedAt: Date.now() }]; }))); // 已经收藏过的，留在原来的分组里
       else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));
     },
-    // 收藏的图放进分组 up，空的就是移出分组。记下时间，几台电脑同步时后挪的算数。
+    // 收藏的图放进分组 up，空的就是移出分组。记下时间，几台电脑同步时后挪的算数；这台时钟慢了也要比上一次晚。
     moveStars(keys, up) {
       const got = BM.kv.get(keys.map((k) => `c:${k}`)), now = Date.now();
-      for (const k in got) { got[k] = { ...got[k], up, movedAt: now }; if (!up) delete got[k].up; }
+      for (const k in got) { const p = got[k]; got[k] = { ...p, up, movedAt: Math.max(now, (p.movedAt || 0) + 1, (p.savedAt || 0) + 1) }; if (!up) delete got[k].up; }
       BM.kv.set(got);
     },
     zhSuggest: (q) => BM.engines.danbooru.suggest(DAN, q, BM.http),
@@ -2133,8 +2133,8 @@ summary:hover{color:var(--fg)}
     norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map(load)),
     read: () => BM.kv.get(keysOf(head)),
     empty: (d) => !Object.keys(d).length,
-    // 记下编号和最晚的时间就够比了：又看了一次、挪了分组，都会更新时间
-    keep: (d) => [...Object.keys(d), `@${Object.values(d).reduce((t, x) => Math.max(t, when(x)), 0)}`],
+    // 记下编号和时间的总和就够比了：又看了一次、挪了分组，都会更新时间。只记最晚的不行，时钟慢的电脑改了会看不出来
+    keep: (d) => [...Object.keys(d), `@${Object.values(d).reduce((t, x) => (t + when(x)) % 1e15, 0)}`],
     same(was, d) { const now = this.keep(d), W = new Set(was); return now.length === W.size && now.every((k) => W.has(k)); },
     merge(was, mine, theirs) {
       const W = new Set(was || []), m = {};
@@ -2149,7 +2149,7 @@ summary:hover{color:var(--fg)}
       return { m, up };
     },
     write(m, mine) {
-      for (const k in m) if (!mine[k] || when(mine[k]) !== when(m[k])) put(k, m[k]);
+      for (const k in m) if (!mine[k] || when(mine[k]) !== when(m[k]) || mine[k].up !== m[k].up) put(k, m[k]); // 时间一样、分组不一样的，听云端的
       for (const k in mine) if (!(k in m)) GM_deleteValue(k);
     },
     text: (d) => `[\n${Object.entries(d).sort(([, a], [, b]) => when(a) - when(b)).map(([k, x]) => JSON.stringify(line(k, x))).join(',\n')}\n]`, // 一张一行，云端存历史版本时省地方

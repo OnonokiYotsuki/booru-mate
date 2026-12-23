@@ -62,8 +62,8 @@
     norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map(load)),
     read: () => BM.kv.get(keysOf(head)),
     empty: (d) => !Object.keys(d).length,
-    // 记下编号和最晚的时间就够比了：又看了一次、挪了分组，都会更新时间
-    keep: (d) => [...Object.keys(d), `@${Object.values(d).reduce((t, x) => Math.max(t, when(x)), 0)}`],
+    // 记下编号和时间的总和就够比了：又看了一次、挪了分组，都会更新时间。只记最晚的不行，时钟慢的电脑改了会看不出来
+    keep: (d) => [...Object.keys(d), `@${Object.values(d).reduce((t, x) => (t + when(x)) % 1e15, 0)}`],
     same(was, d) { const now = this.keep(d), W = new Set(was); return now.length === W.size && now.every((k) => W.has(k)); },
     merge(was, mine, theirs) {
       const W = new Set(was || []), m = {};
@@ -78,7 +78,7 @@
       return { m, up };
     },
     write(m, mine) {
-      for (const k in m) if (!mine[k] || when(mine[k]) !== when(m[k])) put(k, m[k]);
+      for (const k in m) if (!mine[k] || when(mine[k]) !== when(m[k]) || mine[k].up !== m[k].up) put(k, m[k]); // 时间一样、分组不一样的，听云端的
       for (const k in mine) if (!(k in m)) GM_deleteValue(k);
     },
     text: (d) => `[\n${Object.entries(d).sort(([, a], [, b]) => when(a) - when(b)).map(([k, x]) => JSON.stringify(line(k, x))).join(',\n')}\n]`, // 一张一行，云端存历史版本时省地方

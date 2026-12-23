@@ -232,6 +232,16 @@ test('分组：两台同时把两个分组互相套进去，一个都不丢，�
   assert.equal(groups(A, 'stars'), groups(B, 'stars')); assert.equal(groups(A, 'stars').split(' ').length, 2); assert.deepEqual([A['c:yande.re:1'].up, B['c:yande.re:1'].up], [y, y]);
 });
 
+test('收藏挪分组：时钟慢的电脑后挪的也算数，同一毫秒挪的最后两边一样', async () => {
+  const real = Date.now, at = (t, fn) => { Date.now = () => t; try { return fn(); } finally { Date.now = real; } }, T0 = real(), move = (m, t, id, up) => { on(m); at(t, () => BM.act.moveStars([`yande.re:${id}`], up)); };
+  const start = async () => { newCloud(); const A = pc({ 'c:yande.re:1': post(1), 'c:yande.re:2': post(2) }), B = pc({}); on(A); const x = BM.act.groupAdd('stars', '甲'), y = BM.act.groupAdd('stars', '乙'); await BM.syncNow(true); await sync(B); return { A, B, x, y, ups: (id) => [A, B].map((m) => m[`c:yande.re:${id}`].up) }; };
+  let s = await start(); // B 的时钟慢 5 秒，接着 A 挪同一张
+  move(s.A, T0, 1, s.x); await sync(s.A); await sync(s.B); move(s.B, T0 - 5000, 1, s.y); await sync(s.B); await sync(s.A); assert.deepEqual(s.ups(1), [s.y, s.y]);
+  move(s.B, T0 - 4000, 2, s.x); await sync(s.B); await sync(s.A); assert.deepEqual(s.ups(2), [s.x, s.x], '挪的是另一张，也要传出去');
+  s = await start(); // 两边同一毫秒挪到不同的分组
+  move(s.A, T0, 1, s.x); move(s.B, T0, 1, s.y); for (const m of [s.A, s.B, s.A, s.B]) await sync(m); assert.equal(...s.ups(1)); assert.ok(s.ups(1)[0]);
+});
+
 test('三台电脑随便折腾，最后都一样，一个不多一个不少', async () => {
   let rnd = 7; const R = (n) => (rnd = (rnd * 48271) % 2147483647) % n;
   for (let round = 0; round < 25; round++) {
@@ -259,7 +269,7 @@ test('三台电脑随便折腾，最后都一样，一个不多一个不少', as
     hook = () => {};
     for (let i = 0; i < 2; i++) for (const m of P) await sync(m);
     const want = [...made].filter((x) => !dead.has(x)).sort(), wantSubs = [...subMade].filter((x) => !subDead.has(x)).sort(), wantRules = [...ruleMade].filter((x) => !ruleDead.has(x)).sort();
-    const inside = (m) => JSON.stringify([m.subs?.map((s) => [s.name, s.up, s.pos]), stars(m).map((k) => [k, m[k].up]), groups(m), groups(m, 'stars')]);
+    const inside = (m) => JSON.stringify([(m.subs || []).map((s) => [s.name, s.up, s.pos]), stars(m).map((k) => [k, m[k].up]), groups(m), groups(m, 'stars')]);
     for (const m of P) {
       assert.equal(inside(m), inside(P[0]), '分组和里面的东西都一样'); assert.deepEqual(`${groups(m)} ${groups(m, 'stars')}`.split(' ').map((x) => x.replace(/^-+/, '')).filter(Boolean).sort(), [...grpMade].filter((x) => !grpDead.has(x)).sort());
       assert.deepEqual(seenIds(m), [...viewed].filter((x) => !unviewed.has(x))); assert.deepEqual(stars(m), want); assert.deepEqual(names(m).sort(), wantSubs);

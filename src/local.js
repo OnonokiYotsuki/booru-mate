@@ -72,10 +72,10 @@
       if (add) BM.kv.set(Object.fromEntries(posts.map((p) => { const k = `c:${p.site}:${p.id}`; return [k, { ...p, up: GM_getValue(k)?.up || p.up, savedAt: Date.now() }]; }))); // 已经收藏过的，留在原来的分组里
       else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));
     },
-    // 收藏的图放进分组 up，空的就是移出分组。记下时间，几台电脑同步时后挪的算数。
+    // 收藏的图放进分组 up，空的就是移出分组。记下时间，几台电脑同步时后挪的算数；这台时钟慢了也要比上一次晚。
     moveStars(keys, up) {
       const got = BM.kv.get(keys.map((k) => `c:${k}`)), now = Date.now();
-      for (const k in got) { got[k] = { ...got[k], up, movedAt: now }; if (!up) delete got[k].up; }
+      for (const k in got) { const p = got[k]; got[k] = { ...p, up, movedAt: Math.max(now, (p.movedAt || 0) + 1, (p.savedAt || 0) + 1) }; if (!up) delete got[k].up; }
       BM.kv.set(got);
     },
     zhSuggest: (q) => BM.engines.danbooru.suggest(DAN, q, BM.http),
