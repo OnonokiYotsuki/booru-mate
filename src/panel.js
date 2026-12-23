@@ -122,8 +122,7 @@
       el.append(this.row('评分', h('div', { class: 'duo' }, range('score', '评分至少多少，也可写 <5、10..50'), favLb, fav)));
       el.append(this.row('尺寸', h('div', { class: 'duo' }, dim('minW', '宽至少'), h('span', { class: 'dim' }, '×'), dim('minH', '高至少'))));
 
-      el.append(this.row('排除', h('div', { class: 'set no' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`)),
-        one('重复', 'dedupe', true, '同一组差分、父子图收成一叠'))));
+      el.append(this.row('排除', h('div', { class: 'set no' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`)))));
 
       // ---------- 收起来的设置 ----------
       el.append(this.buildView(), this.buildBlack());

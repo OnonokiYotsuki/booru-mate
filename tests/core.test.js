@@ -1,6 +1,6 @@
 // 运行：node --test tests/core.test.js
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('path');
-for (const f of ['core', 'query', 'engines', 'dict', 'source']) require(path.join(__dirname, '../src', f + '.js'));
+for (const f of ['core', 'query', 'engines', 'dict', 'source', 'same']) require(path.join(__dirname, '../src', f + '.js'));
 const BM = globalThis.BM, E = BM.engines;
 const st = (o) => ({ ...BM.emptyState(), ...o });
 const tags = (e, o, opt) => E[e].compile(st(o), opt).tags;
@@ -50,7 +50,7 @@ test('网址读回来和原状态一致', () => {
   for (const [e, o] of cases) assert.ok(BM.sameState(E[e].parse(tags(e, o)), st(o)), `${e} ${tags(e, o)} => ${JSON.stringify(BM.compact(E[e].parse(tags(e, o))))}`);
 });
 test('网址表达不了的条件走 #bm，且标签被改动后作废', () => {
-  const site = BM.siteOf('yande.re'), s = st({ tags: ['dress'], orient: 'land', dedupe: true, excl: ['comic'] });
+  const site = BM.siteOf('yande.re'), s = st({ tags: ['dress'], orient: 'land', excl: ['comic'] });
   const url = BM.buildListUrl(site, s, E.moebooru.compile(s), 3), r = BM.readListUrl(site, url);
   assert.ok(BM.sameState(r.state, s)); assert.equal(r.page, 3);
   const other = BM.readListUrl(site, url.replace('tags=dress', 'tags=hat'));
@@ -104,11 +104,40 @@ test('黑名单：同行都满足才命中', () => {
   assert.equal(BM.matchToken('ratio:>1', post({ w: 150, h: 100 })), true);
   assert.equal(BM.matchToken('rating:s', post({ levels3: true })), true);
 });
-test('去重收叠', () => {
-  const P = [post({ id: 1, parent: 9 }), post({ id: 2 }), post({ id: 9, hasChildren: true }), post({ id: 3, md5: 'a' }), post({ id: 4, md5: 'a' })];
-  const r = BM.stackFamilies(P, new Set());
-  assert.deepEqual(r.out.map((p) => p.id), [1, 2, 3]); assert.equal(r.folded, 2); assert.equal(P[0].stack.length, 1);
-  assert.equal(BM.stackFamilies(P, new Set(['x:1'])).out.length, 4);
+const stack = (l, open = []) => BM.stackPosts(l, new Set(open), BM.linkSame(l, new Map()));
+test('去重：父子图、同一文件叠起来，能展开再收起', () => {
+  const P = [post({ id: 1, parent: 9 }), post({ id: 2, w: 300 }), post({ id: 9, hasChildren: true }), post({ id: 3, md5: 'a', w: 500 }), post({ id: 4, md5: 'a', w: 700 }), post({ id: 5, parent: 9 })];
+  const r = stack(P);
+  assert.deepEqual(r.out.map((p) => p.id), [1, 2, 3]); assert.equal(r.folded, 3); assert.deepEqual(P[0].stack.map((p) => p.id), [9, 5]);
+  const o = stack(P, ['x:1']);
+  assert.deepEqual(o.out.map((p) => p.id), [1, 9, 5, 2, 3]); assert.equal(o.folded, 1); assert.equal(P[0].stack.length, 2);
+});
+test('去重：看画面认重传和换尺寸，后来的图不改动前面的', () => {
+  const px = (f) => { const a = new Uint8ClampedArray(32 * 32 * 4); for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) a.set([...f(x, y), 255], (y * 32 + x) * 4); return a; };
+  const A = BM.lookFrom(px((x, y) => [x * 8, y * 8, 90])), A2 = BM.lookFrom(px((x, y) => [x * 7 + 20, y * 7 + 20, 100])), B = BM.lookFrom(px((x, y) => [255 - x * 8, y * 4, 30]));
+  assert.ok(BM.alike(A, A2) > 0.98); assert.ok(BM.alike(A, B) < 0.9);
+  assert.equal(BM.lookFrom(px(() => [200, 200, 200])), null); // 纯色比不出来
+  const P = [post({ id: 1, tags: 'a' }), post({ id: 2, tags: 'b', w: 1000, h: 2010 }), post({ id: 3, tags: 'c' }), post({ id: 4, tags: 'd', w: 200, h: 100 })];
+  P[0].look = P[3].look = A; P[1].look = A2; P[2].look = B;
+  assert.deepEqual(stack(P).out.map((p) => p.id), [1, 3, 4]); // 4 的长宽比不同
+  for (let n = 1; n <= P.length; n++) { const s = stack(P.slice(0, n)).out; assert.deepEqual(s, stack(P).out.slice(0, s.length)); }
+});
+test('去重：标成父子图但画面完全不同的不叠；画面晚到会重比，比过的不重复比', () => {
+  const v = (n) => { const a = new Float32Array(192); a[n] = 1; return a; };
+  const P = [post({ id: 1, tags: 'a', hasChildren: true }), post({ id: 2, tags: 'b', parent: 1 }), post({ id: 3, tags: 'c', parent: 1 })], links = new Map(), ids = () => BM.stackPosts(P, new Set(), links).out.map((p) => p.id);
+  BM.linkSame(P, links); assert.deepEqual(ids(), [1]); // 还没画面，先信原站
+  P[0].look = v(0); P[1].look = v(0); P[2].look = v(5);
+  BM.linkSame(P, links, P); assert.deepEqual(ids(), [1, 3]); assert.deepEqual(links.get(P[0]), [P[1]]);
+  P.push(post({ id: 4, tags: 'd', look: v(5) })); BM.linkSame(P, links); assert.deepEqual(ids(), [1, 3]); assert.deepEqual(P[2].stack.map((p) => p.id), [4]);
+  assert.deepEqual(BM.stackPosts(P.slice(1), new Set(), links).out.map((p) => p.id), [2, 3]); // 代表图被筛掉时，由下一张顶上
+});
+test('去重：拿不到画面时，同画师、同比例、标签几乎一样才算', () => {
+  const T = 'sheep_artist 1girl solo hat dress blue_eyes long_hair smile sky tree', mk = (id, tags, o) => post({ id, tags, byType: { artist: ['sheep_artist'] }, w: 1000, h: 1500, ...o });
+  const ids = (l) => stack(l).out.map((p) => p.id);
+  assert.deepEqual(ids([mk(1, T), mk(2, `${T} highres commentary_request`, { w: 2000, h: 3000 })]), [1]);
+  assert.deepEqual(ids([mk(1, T), mk(2, T.replace('hat dress smile', '').replace('sky tree', 'sitting chair'))]), [1, 2]);
+  assert.deepEqual(ids([mk(1, T), mk(2, T, { w: 1100 })]), [1, 2]);
+  assert.deepEqual(ids([mk(1, T), post({ id: 2, tags: T.replace('sheep_artist ', ''), w: 1000, h: 1500 })]), [1, 2]);
 });
 
 test('文件名：去掉非法字符和多余分隔符', () => {

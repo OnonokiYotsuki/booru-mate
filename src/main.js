@@ -12,9 +12,40 @@
     if (!BM.hubReady()) return void (root.dataset.bmOff = ''); // 过完验证，页面会自己带着原来的网址重新打开
     stop();
   }
-  else if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
-  if (!hub && !document.body) return;
   await BM.loadSettings();
+  const narrow = Math.min(innerWidth, screen.width) <= 760;
+
+  // ---------- 抢在页面前面 ----------
+  // 列表页刚开始加载就做两件事：把原站的列表藏住，免得先闪一下原来的布局；同时去要第一页的数据，不等页面加载完。
+  const early = new Map(); // 提前要的数据，第一次用到时直接拿
+  const unveil = () => root.removeAttribute('data-bm-wait');
+  const sticky = (list) => { // 「保持筛选」打开时，网址里没写条件就带上记住的那些
+    const own = Object.keys(BM.compact(list.state)).some((k) => k !== 'tags');
+    return BM.settings.sticky && BM.settings.stickyState && !list.fromHash && !own ? { ...BM.expand(BM.settings.stickyState), tags: list.state.tags } : list.state;
+  };
+  const headStart = () => {
+    const site = BM.siteOf(location.host), e = site && BM.engineOf(site), list = site && BM.readListUrl(site, location.href);
+    if (!list || BM.settings.disabled[site.host] || BM.settings.layout === 'native') return;
+    site.base = location.origin;
+    BM.addCss(document, `${e.dom.css}\nhtml[data-bm-wait] :is(${[...e.dom.native, ...e.dom.hide, ...e.dom.tagList, ...(narrow && e.dom.side ? [e.dom.side] : [])].join()}){visibility:hidden!important}`);
+    root.dataset.bmWait = '';
+    const st = sticky(list);
+    if (st.order === 'random' || (e.counts && st.tags.length + !!st.order > 2) || st.tags.some(BM.hasCJK) || (e.useApi && !e.useApi(site))) return;
+    const src = new BM.SiteSource(site, (url, kind = 'json') => { const p = BM.http(url, kind); early.set(`${kind} ${url}`, p); return p; });
+    src.plan(st).then((plan) => src.page(plan, list.page)).catch(() => {});
+  };
+  // 页面解析完就动手，不等网站自己的脚本跑完。样式还没到时读不出网站的配色，要等；浏览器这时也不会画。
+  const parsed = async () => {
+    if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('readystatechange', r, { once: true }));
+    const wait = [...document.querySelectorAll('link[rel~=stylesheet]')].filter((l) => !l.sheet && !l.disabled && matchMedia(l.media || 'all').matches);
+    await Promise.race([Promise.all(wait.map((l) => new Promise((r) => { l.addEventListener('load', r); l.addEventListener('error', r); }))), BM.sleep(3000)]);
+  };
+  if (!hub) {
+    headStart();
+    if (BM.siteOf(location.host)) await parsed();
+    else if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
+    if (!document.body) return;
+  }
 
   let site = BM.siteOf(location.host), isNew = false;
   if (!site && !hub) {
@@ -32,7 +63,6 @@
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
 
   // 老图站没适配手机，浏览器会把整页缩到看不清。补上这一句，按手机宽度排版。
-  const narrow = Math.min(innerWidth, screen.width) <= 760;
   const fitPhone = async () => {
     if (document.querySelector('meta[name=viewport]')) return;
     document.head.append(BM.h('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' }));
@@ -51,10 +81,10 @@
   const thumb0 = document.querySelector('span.thumb, .thumb, article[data-id]');
   // 没有搜索结果的页面不会有图墙容器，退到提示文字的位置，面板照样要有。
   const anchor = list && ($(e.dom.gridBefore) || thumb0?.parentElement || $(e.dom.emptyBefore));
-  if (list && !anchor) return;
+  if (list && !anchor) return unveil();
   root.dataset.booruMate = '1';
   if (narrow && list && BM.settings.layout !== 'native') await fitPhone();
-  const get = BM.http, source = new BM.SiteSource(site, get);
+  const get = (url, kind = 'json', opt) => { const k = `${kind} ${url}`, p = early.get(k); early.delete(k); return p ? p.catch(() => BM.http(url, kind, opt)) : BM.http(url, kind, opt); }, source = new BM.SiteSource(site, get);
   BM.setTheme(BM.readTheme(document));
   const retheme = BM.debounce(() => BM.setTheme(BM.readTheme(document)), 200);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
@@ -84,11 +114,7 @@
 
   // ---------- 列表页 ----------
   async function listPage() {
-    let state = list.state;
-    if (BM.settings.sticky && BM.settings.stickyState && !list.fromHash) {
-      const { tags, ...own } = BM.compact(state);
-      if (!Object.keys(own).length) state = { ...BM.expand(BM.settings.stickyState), tags: state.tags };
-    }
+    let state = sticky(list);
     // 网址里直接写了中文标签（比如从地址栏搜过来的）：先换成英文标签。
     const zhTags = state.tags.filter((t) => BM.hasCJK(t));
     if (zhTags.length) state = { ...state, tags: await Promise.all(state.tags.map(async (t) => {
@@ -138,14 +164,28 @@
       off(e.dom.hide.map($).filter(Boolean), true);
     } else app.grid.fBtn.hidden = false;
 
-    // 自己的第一页准备好之前，站点原来的图先留着，不闪白。
-    anchor.before(app.grid.host);
-    const native = BM.settings.layout === 'native';
+    // 第一屏：原站的列表已经藏住了。它的图就是要搜的内容时，先拿来排好，数据到了原地补全；拿不到就等数据，超过 1.5 秒才出加载提示。
+    const native = BM.settings.layout === 'native', box = app.grid.host;
+    const same = !native && state === list.state && state.order !== 'random' && (list.page - 1) * e.perPage(site) === (list.native.page - 1) * list.native.per;
+    if (same) {
+      if (e.useApi && !e.useApi(site)) early.set(`text ${e.listUrl(site, list.tags, list.page)}`, Promise.resolve(root.outerHTML)); // 数据就在这个网页里，不用再取一遍
+      else app.quick = e.onPage?.(site);
+    }
+    const tuck = (on) => Object.assign(box.style, { height: on ? '0' : '', overflow: on ? 'hidden' : '', visibility: on ? 'hidden' : '' }); // 要留着宽度，图墙按它算列数。配色也写在 style 里，不能整个清掉
+    if (!native) { tuck(true); setTimeout(() => app.onFirst && tuck(false), 1500); }
+    anchor.before(box);
+    app.onFirst = () => {
+      app.onFirst = null;
+      tuck(false);
+      if (!native && !(app.error && !app.posts.length)) off([...natives, ...lists()], true);
+      unveil();
+    };
     app.wasNative = native;
     if (native) { source.nativeLimit = list.native.per; app.grid.wall.hidden = app.grid.tail.hidden = true; }
     if (isNew) app.toast(`认出 ${site.host} 用的是 ${e.name} 程序，已启用`);
     await app.search(false, native ? list.native.page : list.page, { silent: !zhTags.length });
-    if (!native && !(app.error && !app.posts.length)) off([...natives, ...lists()], true);
+    app.onFirst?.();
+    early.clear();
     app.grid.fit();
     app.watchPanel();
 
@@ -192,4 +232,4 @@
       btn('search', '以图搜图', (ev) => app.menu(ev.currentTarget, BM.reverseLinks(post))),
       btn('copy', '复制标签', (ev) => app.menu(ev.currentTarget, [{ label: '原样标签', run: () => app.copy(post.tags.join(' ')) }, { label: 'AI 提示词', run: () => app.copy(BM.toPrompt(post)) }]))));
   }
-})().catch((err) => console.error('[Booru 伴侣]', err));
+})().catch((err) => { document.documentElement?.removeAttribute('data-bm-wait'); console.error('[Booru 伴侣]', err); });

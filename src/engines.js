@@ -221,6 +221,21 @@
         url: `${site.base}/posts/${p.id}`,
       });
     },
+    // 列表页上现成的图：接口还没回来时先拿来排版，quick 表示信息不全。没写尺寸的不要，排出来会跳。
+    onPage(site) {
+      const out = [], r3 = this.ratings === R3;
+      for (const a of document.querySelectorAll('article[data-id][data-tags]')) {
+        const d = a.dataset, img = a.querySelector('img'), w = +img?.getAttribute('width') || 0, h = +img?.getAttribute('height') || 0;
+        if (!w || !h) continue;
+        const set = (a.querySelector('source[srcset]')?.getAttribute('srcset') || '').split(',').map((x) => x.trim().split(/\s+/)[0]).filter(Boolean), tags = BM.tokenize(d.tags);
+        const thumbs = set.length > 1 ? [{ url: set[0], w }, { url: set[1], w: w * 2 }] : [{ url: img.src, w }];
+        out.push(BM.makePost({
+          site: site.host, id: +d.id, md5: thumbs[0].url.match(/([0-9a-f]{32})/)?.[1] || '', tags, byType: groupByCache(tags), rating: r3 && d.rating === 's' ? 'g' : d.rating, levels3: r3,
+          score: d.score, fav: null, ratio: w / h, thumbs, url: `${site.base}/posts/${d.id}`, quick: true,
+        }));
+      }
+      return out;
+    },
     getPost: async (site, id, get) => danbooru.norm(site, await get(`${site.base}/posts/${id}.json`)),
     async suggest(site, q, get) {
       const r = await get(`${site.base}/autocomplete.json?${qs({ 'search[query]': q, 'search[type]': 'tag_query', limit: 12 })}`);
@@ -338,11 +353,20 @@
       return { posts: BM.shuffle(got.flatMap((r) => r.posts)), more: deck.length > 0, done: !deck.length };
     },
     decks: new Map(),
+    learnTags(o) { for (const [n, t] of Object.entries(o)) types.set(n, BM.TYPES.includes(t) ? t : t === 'circle' ? 'artist' : 'meta'); },
+    // 列表页的脚本里就写着每张图的完整信息。
+    onPage(site) {
+      const by = new Map();
+      for (const s of document.scripts) for (const m of s.textContent.matchAll(/Post\.(register|register_tags)\((\{.*\})\)/g)) {
+        try { const o = JSON.parse(m[2]); if (m[1] === 'register') by.set(o.id, o); else this.learnTags(o); } catch {}
+      }
+      return [...document.querySelectorAll('#post-list-posts > li[id^=p]')].map((li) => by.get(+li.id.slice(1))).filter(Boolean).map((p) => Object.assign(this.norm(site, p), { quick: true }));
+    },
     async fetchPage(site, { tags, page, limit, random }, get) {
       if (random) { const r = await this.drawRandom(site, { tags, page, limit }, get); if (r) return r; }
       const r = await get(`${site.base}/post.json?${qs({ tags, limit, page: random ? 1 : page, api_version: 2, include_tags: 1 })}`);
       const list = Array.isArray(r) ? r : r?.posts || [];
-      for (const [n, t] of Object.entries((!Array.isArray(r) && r?.tags) || {})) types.set(n, BM.TYPES.includes(t) ? t : t === 'circle' ? 'artist' : 'meta');
+      this.learnTags((!Array.isArray(r) && r?.tags) || {});
       return { posts: list.map((p) => this.norm(site, p)), more: random ? list.length > 0 : list.length >= limit };
     },
     norm(site, p) {

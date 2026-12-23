@@ -24,7 +24,7 @@
       BM.store.on('settings', (v) => { // 别的标签页改了设置
         const old = { ...BM.settings };
         Object.assign(BM.settings, v);
-        if (['blacklist', 'blackMode', 'layout', 'cols', 'seen'].some((k) => old[k] !== BM.settings[k])) this.applyPref();
+        if (['blacklist', 'blackMode', 'layout', 'cols', 'seen', 'dedupe'].some((k) => old[k] !== BM.settings[k])) this.applyPref();
         this.panel.sync();
       });
       BM.store.on('presets', () => this.panel.renderPresets());
@@ -32,9 +32,10 @@
       // 给看图器里的标签行用，排除"只搜它"以外的行为差异
       this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加进搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
     }
+    get native() { return this.canNative && BM.settings.layout === 'native'; }
     get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
     canFav(p) { return !!(this.canFavSite && p.site === this.site.host); }
-    reset() { this.posts = []; this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
+    reset() { this.posts = []; this.links = new Map(); this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
 
     // ---------- 状态 ----------
     setState(patch, { from } = {}) {
@@ -108,15 +109,30 @@
       this.setPicking(false);
       this.grid.wall.classList.add('stale');
       if (!silent) { const top = this.grid.host.getBoundingClientRect().top; if (top < 0) scrollBy({ top: top - 8 }); }
+      if (this.quick) await this.showQuick();
       await this.loadMore();
       this.booted = true;
+    }
+    // 数据还没到：先用列表页上现成的图排好，到了原地换成完整的。
+    async showQuick() {
+      const posts = this.quick;
+      this.quick = null;
+      if (!posts.length) return;
+      this.loading = true;
+      this.posts = posts;
+      await this.loadMarks(posts);
+      await this.compare(posts, 300); // 重复的先叠好再亮出来，图也正好取到了
+      this.refilter();
+      this.panel.renderTags(this.visible);
+      this.loading = false;
+      if (this.visible.length) this.onFirst?.();
     }
     async loadMore() {
       if (this.loading || !this.more) return this.pending;
       return (this.pending = this.fetchPages());
     }
     async fetchPages() {
-      const seq = this.seq, signal = this.abort?.signal, before = this.visible.length;
+      const seq = this.seq, signal = this.abort?.signal, quick = this.posts[0]?.quick && this.posts, before = quick ? 0 : this.visible.length;
       this.loading = true; this.error = null; this.paused = false;
       this.renderTail();
       this.grid.status();
@@ -129,16 +145,24 @@
           this.waiting = r.waiting || [];
           const fresh = r.posts.filter((p) => !this.keys.has(p.key) && this.keys.add(p.key));
           for (const p of fresh) p._page = this.page;
+          if (quick && this.posts === quick) { // 比例沿用先排的那份，差一两个像素也会让图换列
+            for (const q of quick) { const p = fresh.find((x) => x.key === q.key); if (p) p.box = q.ratio; }
+            this.posts = [];
+            this.links = new Map();
+          }
           this.posts.push(...fresh);
           // 随机排序每次重新抽，有的站（yande.re）一次可能一张都不给，连空 4 次才算到底。
           this.dry = fresh.length ? 0 : this.dry + 1;
           this.more = this.plan.random ? !r.done && this.dry < 4 : r.more;
           for (const e of r.errors) this.toast(e, true);
           await this.loadMarks(fresh);
+          // 先排好的图还摆着，多等一会儿也看不出来；其他时候先出图，比完再叠。
+          await this.compare(fresh, this.grid.list[0]?.quick ? 1500 : this.onFirst ? 400 : 0);
           if (seq !== this.seq) return;
           this.loading = true;
           this.grid.wall.classList.remove('stale');
           this.refilter();
+          if (this.visible.length) this.onFirst?.();
           if (!this.more || deny || r.late || this.visible.length - before >= 8) break;
           if (i === AUTO_PAGES - 1) this.paused = true;
         }
@@ -177,7 +201,7 @@
         if (why) { stats[why]++; if (!this.reveal) continue; p.blur ||= why === 'black'; }
         out.push(p);
       }
-      if (this.state.dedupe && !this.reveal) { const r = BM.stackFamilies(out, this.expanded); out = r.out; stats.dup = r.folded; }
+      if (S.dedupe && !native) { const r = BM.stackPosts(out, this.expanded, BM.linkSame(this.posts, this.links)); out = r.out; stats.dup = r.folded; } // 原站布局里没地方放「叠」，不动它
       else for (const p of out) p.stack = null;
       this.visible = out; this.stats = stats;
       if (native) this.onNative?.(this.posts, new Set(out.map((p) => p.id)), this);
@@ -186,7 +210,29 @@
       if (!this.loading) { this.renderTail(); this.panel.renderTags(out); }
     }
     toggleReveal() { this.reveal = !this.reveal; this.refilter(); }
-    expandStack(p) { this.expanded.add(p.key); this.refilter(); }
+    expandStack(p) { if (!this.expanded.delete(p.key)) this.expanded.add(p.key); this.refilter(); }
+    async toggleDedupe() {
+      const on = !BM.settings.dedupe;
+      this.savePref({ dedupe: on }, true);
+      this.expanded.clear();
+      this.refilter();
+      if (on) await this.compare(this.posts, 0, true);
+    }
+    // 取画面来认重复的图。最多等 ms 毫秒就先显示，比完再叠。已经滚进屏幕里的图不再动（all 除外），免得正看着突然挪位。
+    async compare(fresh, ms, all) {
+      if (!BM.settings.dedupe || this.native) return;
+      const seq = this.seq;
+      let late = false;
+      const done = BM.getLooks(this.posts, fresh).then((got) => {
+        if (seq !== this.seq) return;
+        const still = late && !all && scrollY > 300, mine = new Set(fresh);
+        for (const [p, l] of got) p.look = still && mine.has(p) && this.grid.topOf(p) < innerHeight ? null : l;
+        BM.linkSame(this.posts, this.links, got.keys());
+        if (late && got.size) this.refilter();
+      });
+      await Promise.race([done, BM.sleep(ms)]);
+      late = true;
+    }
 
     renderTail() {
       const g = this.grid, btn = (label, fn) => h('button', { type: 'button', onclick: fn }, label);
@@ -195,6 +241,7 @@
         if (e.timeout && !this.state.ageN) acts.unshift(btn('只搜最近一年', () => this.setState({ ageN: 1, ageU: 'y' })), btn('只搜最近一月', () => this.setState({ ageN: 1, ageU: 'm' })));
         return g.setTail(h('div', { class: 'err' }, e.message || '网络请求失败'), h('div', { class: 'set' }, acts));
       }
+      if (this.loading && this.posts[0]?.quick) return g.setTail();
       if (this.loading) return g.setTail(h('div', { class: 'spin', 'aria-label': '加载中' }), this.page > 0 && h('div', {}, `正在看第 ${this.page + 1} 页`));
       if (this.paused) return g.setTail(h('div', {}, `连翻了 ${AUTO_PAGES} 页，符合条件的很少（共看了 ${this.posts.length} 张）`), btn('接着找', () => this.loadMore()));
       const hidden = Object.values(this.stats).reduce((a, b) => a + b, 0);

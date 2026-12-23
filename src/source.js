@@ -109,24 +109,6 @@
     async suggest() { return []; }
   };
 
-  // ---------- 去重：同一父子组收成一叠 ----------
-  // 返回展示列表；被收起的挂在代表图的 stack 上。
-  BM.stackFamilies = (posts, expanded) => {
-    const heads = new Map(), md5 = new Map(), out = [];
-    let folded = 0;
-    for (const p of posts) {
-      p.stack = null;
-      const fam = p.parent ? `${p.site}:${p.parent}` : p.hasChildren ? `${p.site}:${p.id}` : null;
-      const head = (fam && heads.get(fam)) || (p.md5 && md5.get(p.md5));
-      if (head && head !== p && !expanded.has(head.key)) { (head.stack ||= []).push(p); folded++; continue; }
-      if (fam && !head) heads.set(fam, p);
-      if (p.md5 && !md5.has(p.md5)) md5.set(p.md5, p);
-      if (head) (head.stack ||= []), (p.inStack = head.key);
-      out.push(p);
-    }
-    return { out, folded };
-  };
-
   // ---------- 导出用文本 ----------
   // 复制成 AI 提示词：下划线换空格、括号转义、去掉元信息。
   BM.toPrompt = (post) => {

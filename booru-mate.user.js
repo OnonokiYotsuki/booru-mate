@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.3.0
+// @version      0.3.1
 // @author       booru-mate
 // @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、关注和批量下载
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -91,6 +91,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     play: 'M8 5v14l11-7L8 5Z',
     pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
     copy: 'M8 4h11v13H8V4Zm2 2v9h7V6h-7ZM5 8h1.5v10.5H15V20H5V8Z',
+    stack: 'M3 3h12v3h-2V5H5v8h1v2H3V3Zm5 5h13v13H8V8Zm2 2v9h9v-9h-9Z',
     follow: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3 20v-1.5C3 15.5 6.5 14 10 14s7 1.5 7 4.5V20H3ZM18 5h2v3h3v2h-3v3h-2v-3h-3V8h3V5Z',
     followed: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3 20v-1.5C3 15.5 6.5 14 10 14s7 1.5 7 4.5V20H3Zm15-7.2-3.2-3.2 1.4-1.4 1.8 1.8L22 6l1.4 1.4-5.4 5.4Z',
     filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
@@ -148,7 +149,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     sidecar: false,
     slideSec: 5,
     infoPane: true,
-
+    dedupe: true, // 重复的图叠成一张
     creds: {}, // host -> {user, key}
     disabled: {}, // host -> true
   };
@@ -315,9 +316,8 @@ const NS = {}; // 不往页面上挂任何全局变量
     minW: 0,
     minH: 0,
     excl: [], // 快捷排除，见 BM.EXCL
-    dedupe: false,
   });
-  BM.FILTER_KEYS = ['ratings', 'order', 'score', 'fav', 'ageN', 'ageU', 'media', 'orient', 'hires', 'minW', 'minH', 'excl', 'dedupe'];
+  BM.FILTER_KEYS = ['ratings', 'order', 'score', 'fav', 'ageN', 'ageU', 'media', 'orient', 'hires', 'minW', 'minH', 'excl'];
 
   const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // 只留下和默认值不同的键，用于网址、预设和比较。
@@ -675,6 +675,21 @@ const NS = {}; // 不往页面上挂任何全局变量
         url: `${site.base}/posts/${p.id}`,
       });
     },
+    // 列表页上现成的图：接口还没回来时先拿来排版，quick 表示信息不全。没写尺寸的不要，排出来会跳。
+    onPage(site) {
+      const out = [], r3 = this.ratings === R3;
+      for (const a of document.querySelectorAll('article[data-id][data-tags]')) {
+        const d = a.dataset, img = a.querySelector('img'), w = +img?.getAttribute('width') || 0, h = +img?.getAttribute('height') || 0;
+        if (!w || !h) continue;
+        const set = (a.querySelector('source[srcset]')?.getAttribute('srcset') || '').split(',').map((x) => x.trim().split(/\s+/)[0]).filter(Boolean), tags = BM.tokenize(d.tags);
+        const thumbs = set.length > 1 ? [{ url: set[0], w }, { url: set[1], w: w * 2 }] : [{ url: img.src, w }];
+        out.push(BM.makePost({
+          site: site.host, id: +d.id, md5: thumbs[0].url.match(/([0-9a-f]{32})/)?.[1] || '', tags, byType: groupByCache(tags), rating: r3 && d.rating === 's' ? 'g' : d.rating, levels3: r3,
+          score: d.score, fav: null, ratio: w / h, thumbs, url: `${site.base}/posts/${d.id}`, quick: true,
+        }));
+      }
+      return out;
+    },
     getPost: async (site, id, get) => danbooru.norm(site, await get(`${site.base}/posts/${id}.json`)),
     async suggest(site, q, get) {
       const r = await get(`${site.base}/autocomplete.json?${qs({ 'search[query]': q, 'search[type]': 'tag_query', limit: 12 })}`);
@@ -792,11 +807,20 @@ const NS = {}; // 不往页面上挂任何全局变量
       return { posts: BM.shuffle(got.flatMap((r) => r.posts)), more: deck.length > 0, done: !deck.length };
     },
     decks: new Map(),
+    learnTags(o) { for (const [n, t] of Object.entries(o)) types.set(n, BM.TYPES.includes(t) ? t : t === 'circle' ? 'artist' : 'meta'); },
+    // 列表页的脚本里就写着每张图的完整信息。
+    onPage(site) {
+      const by = new Map();
+      for (const s of document.scripts) for (const m of s.textContent.matchAll(/Post\.(register|register_tags)\((\{.*\})\)/g)) {
+        try { const o = JSON.parse(m[2]); if (m[1] === 'register') by.set(o.id, o); else this.learnTags(o); } catch {}
+      }
+      return [...document.querySelectorAll('#post-list-posts > li[id^=p]')].map((li) => by.get(+li.id.slice(1))).filter(Boolean).map((p) => Object.assign(this.norm(site, p), { quick: true }));
+    },
     async fetchPage(site, { tags, page, limit, random }, get) {
       if (random) { const r = await this.drawRandom(site, { tags, page, limit }, get); if (r) return r; }
       const r = await get(`${site.base}/post.json?${qs({ tags, limit, page: random ? 1 : page, api_version: 2, include_tags: 1 })}`);
       const list = Array.isArray(r) ? r : r?.posts || [];
-      for (const [n, t] of Object.entries((!Array.isArray(r) && r?.tags) || {})) types.set(n, BM.TYPES.includes(t) ? t : t === 'circle' ? 'artist' : 'meta');
+      this.learnTags((!Array.isArray(r) && r?.tags) || {});
       return { posts: list.map((p) => this.norm(site, p)), more: random ? list.length > 0 : list.length >= limit };
     },
     norm(site, p) {
@@ -1260,24 +1284,6 @@ mammal 哺乳动物|canid 犬科|canine 犬|felid 猫科|feline 猫科动物|ant
     async suggest() { return []; }
   };
 
-  // ---------- 去重：同一父子组收成一叠 ----------
-  // 返回展示列表；被收起的挂在代表图的 stack 上。
-  BM.stackFamilies = (posts, expanded) => {
-    const heads = new Map(), md5 = new Map(), out = [];
-    let folded = 0;
-    for (const p of posts) {
-      p.stack = null;
-      const fam = p.parent ? `${p.site}:${p.parent}` : p.hasChildren ? `${p.site}:${p.id}` : null;
-      const head = (fam && heads.get(fam)) || (p.md5 && md5.get(p.md5));
-      if (head && head !== p && !expanded.has(head.key)) { (head.stack ||= []).push(p); folded++; continue; }
-      if (fam && !head) heads.set(fam, p);
-      if (p.md5 && !md5.has(p.md5)) md5.set(p.md5, p);
-      if (head) (head.stack ||= []), (p.inStack = head.key);
-      out.push(p);
-    }
-    return { out, folded };
-  };
-
   // ---------- 导出用文本 ----------
   // 复制成 AI 提示词：下划线换空格、括号转义、去掉元信息。
   BM.toPrompt = (post) => {
@@ -1299,6 +1305,105 @@ mammal 哺乳动物|canid 犬科|canine 犬|felid 猫科|feline 猫科动物|ant
     if (!/\{ext\}/.test(tpl || '{ext}')) s += '.' + v.ext;
     const parts = s.split('/').map((x) => clean(x.replace(/_{2,}/g, '_').replace(/_+(\.[a-z0-9]+)$/i, '$1').replace(/^_+/, ''), 150)).filter(Boolean);
     return ['booru', ...parts].join('/');
+  };
+})();
+
+// ===== same.js =====
+// 去重：同一组父子图、重传、换尺寸、小改动的图叠成一张。先看原站的标注，再看画面，画面取不到才比标签。
+(() => {
+  const BM = NS.BM;
+  // 画面缩成 8×8 再比相似度。实测 619 张图：重复的基本都在 0.95 以上，不同画师之间没有一对超过。
+  // 原站标成父子图的，差分都在 0.87 以上，不同的画最高 0.70，所以放宽到 0.8。
+  const N = 8, EACH = 4, SAME = 0.95, KIN = 0.8;
+  const near = (a, b, x) => !a || !b || Math.abs(a / b - 1) < x; // 长宽比相近；不知道的不拦
+
+  // ---------- 画面 ----------
+  // 像素（RGBA，边长 N×EACH）→ 每格平均色，去掉整体亮度和对比度，之后两张相乘就是相似度。
+  BM.lookFrom = (px) => {
+    const v = new Float32Array(N * N * 3), W = N * EACH;
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) v[(((y / EACH) | 0) * N + ((x / EACH) | 0)) * 3 + c] += px[(y * W + x) * 4 + c];
+    let sum = 0, len = 0;
+    for (const x of v) sum += x;
+    for (let i = 0; i < v.length; i++) { v[i] -= sum / v.length; len += v[i] * v[i]; }
+    len = Math.sqrt(len);
+    if (len < 16 * EACH * EACH) return null; // 几乎纯色，比不出来
+    for (let i = 0; i < v.length; i++) v[i] /= len;
+    return v;
+  };
+  BM.alike = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+
+  const looks = new Map(), bad = new Map(); // 缩略图地址 → 画面；站 → 连着失败几次
+  const read = async (url) => {
+    const host = new URL(url).host;
+    if (bad.get(host) >= 3) return null; // 这个站不给图，别一直要
+    try {
+      const W = N * EACH, bmp = await createImageBitmap(await BM.blob(url, { ms: 8000 })), cv = new OffscreenCanvas(W, W), g = cv.getContext('2d', { willReadFrequently: true });
+      g.fillStyle = '#fff'; g.fillRect(0, 0, W, W); // 透明底当白底
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(bmp, 0, 0, W, W);
+      bmp.close();
+      bad.delete(host);
+      return BM.lookFrom(g.getImageData(0, 0, W, W).data);
+    } catch { bad.set(host, (bad.get(host) || 0) + 1); return null; }
+  };
+  const lookOf = (url) => { if (!looks.has(url)) looks.set(url, read(url)); return looks.get(url); };
+
+  // ---------- 标签 ----------
+  const NOISE = /request|commentary|highres|absurdres|translat|signature|watermark|username|web_address|artist_name|dated|^bad_|md5|revision|duplicate|sample|logo/;
+  const tagsOf = (p) => (p._core ||= new Set(p.tags.filter((t) => !NOISE.test(t))));
+  const overlap = (p, q) => { const a = tagsOf(p), b = tagsOf(q); let n = 0; for (const t of a) if (b.has(t)) n++; return n / (a.size + b.size - n || 1); };
+  let pass = 0; // 标签的类型会陆续查到，所以每比一轮重认一次画师，同一轮里只认一次
+  const artist = (p) => { if (p._pass !== pass) { p._pass = pass; p._by = p.tags.filter((t) => BM.typeOf(t, p) === 'artist'); } return p._by; };
+  const sameArtist = (p, q) => artist(p).some((t) => q.tagSet.has(t));
+
+  const kin = (p, q) => p.site === q.site && (`${p.parent}` === `${q.id}` || `${q.parent}` === `${p.id}` || (!!p.parent && `${p.parent}` === `${q.parent}`));
+
+  // 给新来的图取画面。只取有可能重复的：原站标成一组的；或者长宽比相近，并且同画师或标签像。返回 图 → 画面。
+  BM.getLooks = async (posts, fresh) => {
+    const want = new Set();
+    pass++;
+    for (const p of fresh) for (const q of posts) if (p !== q && !(want.has(p) && want.has(q)) && (kin(p, q) || (near(p.ratio, q.ratio, 0.05) && (sameArtist(p, q) || overlap(p, q) >= 0.3)))) want.add(p).add(q);
+    const todo = [...want].filter((p) => p.look === undefined && p.thumbs.length), got = new Map();
+    await Promise.all(BM.times(8, async () => { for (let p; (p = todo.shift());) got.set(p, await lookOf(p.thumbs.reduce((a, b) => ((b.w || 0) < (a.w || 0) ? b : a)).url)); }));
+    return got;
+  };
+  // 两张算不算同一张。原站标成一组的放宽些，但也要看画面：有的站把同系列、完全不同的画也标成父子图。
+  const same = (p, q) => {
+    if (p.md5 && p.md5 === q.md5) return true;
+    const k = kin(p, q);
+    if (!k && !near(p.ratio, q.ratio, 0.05)) return false;
+    if (p.look && q.look) return BM.alike(p.look, q.look) > (k ? KIN : SAME);
+    return near(p.ratio, q.ratio, 0.02) && (k || (p.ratio > 0 && q.ratio > 0 && sameArtist(p, q) && overlap(p, q) >= 0.85));
+  };
+
+  // 两两比一遍，记在 links（图 → 和它一样的图）里。比过的不再比，翻得再多也不卡。changed 是刚拿到画面、要重比的图。
+  BM.linkSame = (posts, links, changed = []) => {
+    pass++;
+    for (const p of changed) { for (const q of links.get(p) || []) links.set(q, links.get(q).filter((x) => x !== p)); links.delete(p); }
+    const done = posts.filter((p) => links.has(p));
+    for (const p of posts) {
+      if (links.has(p)) continue;
+      const mine = done.filter((q) => same(p, q));
+      links.set(p, mine);
+      for (const q of mine) links.get(q).push(p);
+      done.push(p);
+    }
+    return links;
+  };
+  // 返回展示列表；叠起来的挂在代表图的 stack 上，展开的一组排在一起。
+  // 代表图总是最先出现的那张，后面再来图也不会改动前面的，翻页时图墙不跳。
+  BM.stackPosts = (posts, open, links) => {
+    const at = new Map(), groups = [];
+    for (const p of posts) {
+      p.stack = null;
+      const g = links.get(p)?.map((q) => at.get(q)).find(Boolean) || [];
+      if (!g.length) groups.push(g);
+      else (g[0].stack ||= []).push(p);
+      g.push(p);
+      at.set(p, g);
+    }
+    const out = groups.flatMap((g) => (open.has(g[0].key) ? g : [g[0]]));
+    return { out, folded: posts.length - out.length };
   };
 })();
 
@@ -1426,7 +1531,7 @@ summary:hover{color:var(--fg)}
 .card{position:relative;display:block;border-radius:5px;overflow:hidden;background:var(--ctl);content-visibility:auto;contain-intrinsic-size:auto 240px;outline-offset:-3px}
 .card>a{display:block}
 .card img,.card video{display:block;width:100%;height:auto;object-fit:cover}
-.wall.sq .card>a{aspect-ratio:1}.wall.sq .card img,.wall.sq .card video{height:100%}
+.wall.sq .card,.wall.sq .card>a{aspect-ratio:1}.wall.sq .card img,.wall.sq .card video{height:100%}
 .card.seen:not(:hover)>a{opacity:.42}
 .card.blur:not(:hover)>a{filter:blur(18px)}
 .card.sel{outline:3px solid var(--acc)}
@@ -1632,7 +1737,7 @@ summary:hover{color:var(--fg)}
   };
 
   // 关注页按时间排，搜索里的排序和时间范围用不上，去掉。
-  BM.subState = (state) => { const { order, ageN, ageU, dedupe, ...rest } = BM.compact(state); return rest; };
+  BM.subState = (state) => { const { order, ageN, ageU, ...rest } = BM.compact(state); return rest; };
   BM.canFollow = (type) => FOLLOWABLE.includes(type);
   BM.subType = (s) => s.type || (s.state.tags?.length === 1 && BM.canFollow(BM.typeOf(s.state.tags[0])) ? BM.typeOf(s.state.tags[0]) : 'search');
   // 名单和图上显示的名字；关注单个标签时，附带的筛选另外写。
@@ -2010,8 +2115,7 @@ summary:hover{color:var(--fg)}
       el.append(this.row('评分', h('div', { class: 'duo' }, range('score', '评分至少多少，也可写 <5、10..50'), favLb, fav)));
       el.append(this.row('尺寸', h('div', { class: 'duo' }, dim('minW', '宽至少'), h('span', { class: 'dim' }, '×'), dim('minH', '高至少'))));
 
-      el.append(this.row('排除', h('div', { class: 'set no' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`)),
-        one('重复', 'dedupe', true, '同一组差分、父子图收成一叠'))));
+      el.append(this.row('排除', h('div', { class: 'set no' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`)))));
 
       // ---------- 收起来的设置 ----------
       el.append(this.buildView(), this.buildBlack());
@@ -2276,7 +2380,8 @@ summary:hover{color:var(--fg)}
       this.fBtn = b('filter', '筛选', () => app.toggleDrawer(), '打开筛选面板');
       this.fBtn.hidden = true;
       this.pickBtn = b('check', '多选', () => app.setPicking(!app.picking), '点选多张后批量下载或收藏。也可以直接 Shift 点图');
-      this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat,
+      this.dupBtn = b('stack', '去重', () => app.toggleDedupe());
+      this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat, this.dupBtn,
         b('play', '放映', () => app.slideshow(), '全屏自动播放'),
         app.canFollow && b('follow', '关注', () => app.follow(), '关注这个搜索，作品会放进关注页'),
         this.pickBtn);
@@ -2285,7 +2390,7 @@ summary:hover{color:var(--fg)}
       this.root.append(this.bar, this.wall, this.tail);
 
       new ResizeObserver(BM.debounce(() => this.fit(), 120)).observe(this.host);
-      new IntersectionObserver((es) => { this.near = es.some((e) => e.isIntersecting); if (this.near) app.onTail(); }, { rootMargin: '1400px 0px' }).observe(this.tail);
+      new IntersectionObserver((es) => { this.near = es.some((e) => e.isIntersecting); if (this.near) app.onTail(); }, { rootMargin: '2400px 0px' }).observe(this.tail);
       this.wall.addEventListener('click', (e) => this.click(e));
       this.wall.addEventListener('mouseover', (e) => this.hover(e));
     }
@@ -2299,30 +2404,40 @@ summary:hover{color:var(--fg)}
       if (this.autoCols() !== this.cols || !this.colEls.length) this.render(this.list, true);
     }
 
-    // 新列表若只是旧列表后面多了几张，就只追加，滚动位置和已加载的图都不动。
+    // 前面没变的图原样留着，只重排从第一处不同开始的部分，滚动位置和已加载的图都不动。
     render(list, force) {
       const old = this.list, cols = this.autoCols();
       const square = BM.settings.layout === 'square';
-      const prefix = !force && cols === this.cols && square === this.square && this.colEls.length && old.length <= list.length && old.every((p, i) => p === list[i]);
+      let k = 0;
+      if (!force && cols === this.cols && square === this.square && this.colEls.length) while (k < old.length && k < list.length && old[k] === list[k]) k++;
+      this.px = ((this.host.clientWidth || 900) / cols) * (globalThis.devicePixelRatio || 1);
       this.list = list;
-      if (!prefix) {
+      if (!k) {
         this.cols = cols; this.square = square;
         this.wall.className = `wall${square ? ' sq' : ''}${this.app.picking ? ' picking' : ''}`;
         this.colEls = BM.times(cols, () => h('div', { class: 'col' }));
         this.heights = Array(cols).fill(0);
         this.wall.replaceChildren(...this.colEls);
+      } else if (k < old.length) {
+        for (const p of old.slice(k)) { const c = this.cards.get(p.key); if (c) BM.drop(c); }
+        this.heights = Array(cols).fill(0);
+        for (const p of list.slice(0, k)) this.slot(p);
       }
-      this.px = ((this.host.clientWidth || 900) / cols) * (globalThis.devicePixelRatio || 1);
-      for (const p of prefix ? list.slice(old.length) : list) this.place(p);
-      if (prefix) for (const p of old) this.refresh(p);
+      for (const p of list.slice(k)) this.place(p);
+      for (const p of list.slice(0, k)) this.refresh(p);
       this.markLevels();
       if (!list.length) { this.wall.replaceChildren(); this.colEls = []; }
     }
-    place(p) {
+    // 这张排在哪一列（最短的那列），顺便把列高加上。
+    slot(p) {
       const i = this.square ? this.heights.reduce((m, x, k) => (x < this.heights[m] ? k : m), 0) : this.heights.indexOf(Math.min(...this.heights));
-      this.heights[i] += this.square ? 1 : 1 / Math.max(0.42, p.ratio || 0.8) + 0.03;
+      this.heights[i] += this.square ? 1 : 1 / Math.max(0.42, p.box || p.ratio || 0.8) + 0.03;
+      return i;
+    }
+    place(p) {
+      const i = this.slot(p);
       let c = this.cards.get(p.key);
-      if (!c || c._post !== p) { c = this.card(p); this.cards.set(p.key, c); }
+      if (!c || c._post !== p) { c = this.card(p, c?._post.quick && c.querySelector('img')); this.cards.set(p.key, c); }
       this.refresh(p);
       this.colEls[i].append(c);
     }
@@ -2334,15 +2449,21 @@ summary:hover{color:var(--fg)}
       if (url) { const title = `打开来源：${BM.hostName(url)}`; return [h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', title, 'aria-label': title }, icon('link', 16))]; }
       return p.partial ? [this.act('link', '打开来源', 'src')] : [];
     }
-    card(p) {
+    // was：数据到之前先排好的那张 <img>
+    card(p, was) {
       const { app } = this;
       const src = BM.pickThumb(p, this.px);
-      const long = p.ratio && p.ratio < 0.42;
-      const box = !this.square && p.ratio ? { aspectRatio: String(Math.max(0.42, p.ratio)) } : {};
+      const ratio = p.box || p.ratio, long = ratio && ratio < 0.42;
+      const box = !this.square && ratio ? { aspectRatio: String(Math.max(0.42, ratio)) } : {};
       let media;
-      if (src) {
+      if (src && was && (was._src === src || was.naturalWidth)) { // 接着用，不闪；有更清楚的，取到了再换上
+        media = was;
+        media.alt = p.tags.slice(0, 8).join(' ');
+        if (was._src !== src) { const hi = new Image(); hi.onload = () => { media.src = hi.src; }; hi.src = media._src = src; }
+      } else if (src) {
         media = h('img', { alt: p.tags.slice(0, 8).join(' '), loading: 'lazy', decoding: 'async', style: box, draggable: 'false' });
         const big = p.guess && BM.settings.quality !== 'low' && this.px > 320 ? p.guess : '';
+        media._src = src;
         const missing = () => media.replaceWith(h('div', { class: 'missing' }, '缩略图加载失败'));
         media.addEventListener('load', () => {
           // Gelbooru 网页不给尺寸，用缩略图的比例补上，横竖筛选才能用。
@@ -2351,7 +2472,8 @@ summary:hover{color:var(--fg)}
         BM.setImg(media, big || src, big ? () => BM.setImg(media, src, missing) : missing);
       } else media = h('div', { class: 'missing' }, p.file ? '没有缩略图' : '这张要登录或更高会员等级才能看');
       const a = h('a', { href: p.url, target: app.site ? null : '_blank', rel: 'noreferrer' }, media);
-      const c = h('div', { class: 'card', dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
+      // 高度一开始就定准，否则第一帧按占位的 240 像素排，会抖一下
+      const c = h('div', { class: 'card', style: box, dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
         h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
         h('div', { class: 'ov' }, h('span', {}, [p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
           h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), this.act('down', '下载原图', 'down')));
@@ -2374,18 +2496,26 @@ summary:hover{color:var(--fg)}
       if (p.kind === 'video') tags.push(h('span', { class: 'badge' }, '▶ ' + (BM.fmtDur(p.duration) || '视频')));
       else if (p.kind === 'gif') tags.push(h('span', { class: 'badge' }, '动图'));
       if (c._long) tags.push(h('span', { class: 'badge' }, '长图'));
-      if (p.stack?.length) tags.push(h('button', { class: 'badge stack', type: 'button', dataset: { act: 'stack' }, title: '展开同组的图' }, `叠 ${p.stack.length + 1}`));
+      if (p.stack?.length) tags.push(h('button', { class: 'badge stack', type: 'button', dataset: { act: 'stack' }, title: app.expanded.has(p.key) ? '重新叠起来' : '展开这组重复的图' }, `${app.expanded.has(p.key) ? '收起' : '叠'} ${p.stack.length + 1}`));
       const sig = tags.map((t) => t.textContent).join();
       if (c._sig !== sig) { c._sig = sig; c.querySelector('.top').replaceChildren(...tags); }
     }
     // 只看一个分级时，角上的分级点没有信息量，收起来。
     markLevels() { this.wall.classList.toggle('one', new Set(this.list.map((p) => p.rating)).size < 2); }
+    topOf(p) { const c = this.cards.get(p.key); return c?.isConnected ? c.getBoundingClientRect().top : Infinity; }
     refreshAll() { for (const p of this.list) this.refresh(p); }
 
     click(e) {
       const c = e.target.closest?.('.card');
       if (!c || e.target.closest('.src a')) return;
       const p = c._post, act = e.target.closest('[data-act]')?.dataset.act, { app } = this;
+      if (p.quick && !(e.ctrlKey || e.metaKey || e.button)) { // 数据还没到：等到了再照刚才点的来
+        e.preventDefault();
+        return void app.pending?.then(() => {
+          const n = this.cards.get(p.key);
+          if (n && !n._post.quick) n.querySelector(act ? `[data-act=${act}]` : 'a')?.click(); else if (!act) location.href = p.url;
+        });
+      }
       if (act) {
         e.preventDefault();
         if (act === 'down') app.download([p]);
@@ -2432,8 +2562,11 @@ summary:hover{color:var(--fg)}
 
     status() {
       const { app } = this, s = app.stats, n = app.visible.length;
-      const names = { black: '黑名单', cond: '不符合条件', seen: '看过', dup: '重复' };
-      const hid = Object.entries(s).filter(([, v]) => v), total = hid.reduce((a, [, v]) => a + v, 0);
+      const names = { black: '黑名单', cond: '不符合条件', seen: '看过' };
+      const hid = Object.entries(s).filter(([k, v]) => v && names[k]), total = hid.reduce((a, [, v]) => a + v, 0);
+      this.dupBtn.hidden = app.native;
+      this.dupBtn.setAttribute('aria-pressed', String(BM.settings.dedupe));
+      this.dupBtn.title = BM.settings.dedupe ? `重复的图和小改动的图叠成一张${s.dup ? `，叠起了 ${s.dup} 张` : ''}。\n点图上的「叠」可以展开，点这里全部显示` : '把重复的图和小改动的图叠成一张';
       if (app.loading && !app.posts.length) return this.stat.replaceChildren('正在搜索…');
       const parts = [h('span', {}, h('b', {}, n), ' 张')];
       if (app.page) parts.push(h('button', { type: 'button', title: '跳到指定页', onclick: (e) => app.askPage(e.currentTarget) }, `第 ${app.viewPage || app.page} 页`));
@@ -2795,7 +2928,7 @@ summary:hover{color:var(--fg)}
       BM.store.on('settings', (v) => { // 别的标签页改了设置
         const old = { ...BM.settings };
         Object.assign(BM.settings, v);
-        if (['blacklist', 'blackMode', 'layout', 'cols', 'seen'].some((k) => old[k] !== BM.settings[k])) this.applyPref();
+        if (['blacklist', 'blackMode', 'layout', 'cols', 'seen', 'dedupe'].some((k) => old[k] !== BM.settings[k])) this.applyPref();
         this.panel.sync();
       });
       BM.store.on('presets', () => this.panel.renderPresets());
@@ -2803,9 +2936,10 @@ summary:hover{color:var(--fg)}
       // 给看图器里的标签行用，排除"只搜它"以外的行为差异
       this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加进搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
     }
+    get native() { return this.canNative && BM.settings.layout === 'native'; }
     get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
     canFav(p) { return !!(this.canFavSite && p.site === this.site.host); }
-    reset() { this.posts = []; this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
+    reset() { this.posts = []; this.links = new Map(); this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
 
     // ---------- 状态 ----------
     setState(patch, { from } = {}) {
@@ -2879,15 +3013,30 @@ summary:hover{color:var(--fg)}
       this.setPicking(false);
       this.grid.wall.classList.add('stale');
       if (!silent) { const top = this.grid.host.getBoundingClientRect().top; if (top < 0) scrollBy({ top: top - 8 }); }
+      if (this.quick) await this.showQuick();
       await this.loadMore();
       this.booted = true;
+    }
+    // 数据还没到：先用列表页上现成的图排好，到了原地换成完整的。
+    async showQuick() {
+      const posts = this.quick;
+      this.quick = null;
+      if (!posts.length) return;
+      this.loading = true;
+      this.posts = posts;
+      await this.loadMarks(posts);
+      await this.compare(posts, 300); // 重复的先叠好再亮出来，图也正好取到了
+      this.refilter();
+      this.panel.renderTags(this.visible);
+      this.loading = false;
+      if (this.visible.length) this.onFirst?.();
     }
     async loadMore() {
       if (this.loading || !this.more) return this.pending;
       return (this.pending = this.fetchPages());
     }
     async fetchPages() {
-      const seq = this.seq, signal = this.abort?.signal, before = this.visible.length;
+      const seq = this.seq, signal = this.abort?.signal, quick = this.posts[0]?.quick && this.posts, before = quick ? 0 : this.visible.length;
       this.loading = true; this.error = null; this.paused = false;
       this.renderTail();
       this.grid.status();
@@ -2900,16 +3049,24 @@ summary:hover{color:var(--fg)}
           this.waiting = r.waiting || [];
           const fresh = r.posts.filter((p) => !this.keys.has(p.key) && this.keys.add(p.key));
           for (const p of fresh) p._page = this.page;
+          if (quick && this.posts === quick) { // 比例沿用先排的那份，差一两个像素也会让图换列
+            for (const q of quick) { const p = fresh.find((x) => x.key === q.key); if (p) p.box = q.ratio; }
+            this.posts = [];
+            this.links = new Map();
+          }
           this.posts.push(...fresh);
           // 随机排序每次重新抽，有的站（yande.re）一次可能一张都不给，连空 4 次才算到底。
           this.dry = fresh.length ? 0 : this.dry + 1;
           this.more = this.plan.random ? !r.done && this.dry < 4 : r.more;
           for (const e of r.errors) this.toast(e, true);
           await this.loadMarks(fresh);
+          // 先排好的图还摆着，多等一会儿也看不出来；其他时候先出图，比完再叠。
+          await this.compare(fresh, this.grid.list[0]?.quick ? 1500 : this.onFirst ? 400 : 0);
           if (seq !== this.seq) return;
           this.loading = true;
           this.grid.wall.classList.remove('stale');
           this.refilter();
+          if (this.visible.length) this.onFirst?.();
           if (!this.more || deny || r.late || this.visible.length - before >= 8) break;
           if (i === AUTO_PAGES - 1) this.paused = true;
         }
@@ -2948,7 +3105,7 @@ summary:hover{color:var(--fg)}
         if (why) { stats[why]++; if (!this.reveal) continue; p.blur ||= why === 'black'; }
         out.push(p);
       }
-      if (this.state.dedupe && !this.reveal) { const r = BM.stackFamilies(out, this.expanded); out = r.out; stats.dup = r.folded; }
+      if (S.dedupe && !native) { const r = BM.stackPosts(out, this.expanded, BM.linkSame(this.posts, this.links)); out = r.out; stats.dup = r.folded; } // 原站布局里没地方放「叠」，不动它
       else for (const p of out) p.stack = null;
       this.visible = out; this.stats = stats;
       if (native) this.onNative?.(this.posts, new Set(out.map((p) => p.id)), this);
@@ -2957,7 +3114,29 @@ summary:hover{color:var(--fg)}
       if (!this.loading) { this.renderTail(); this.panel.renderTags(out); }
     }
     toggleReveal() { this.reveal = !this.reveal; this.refilter(); }
-    expandStack(p) { this.expanded.add(p.key); this.refilter(); }
+    expandStack(p) { if (!this.expanded.delete(p.key)) this.expanded.add(p.key); this.refilter(); }
+    async toggleDedupe() {
+      const on = !BM.settings.dedupe;
+      this.savePref({ dedupe: on }, true);
+      this.expanded.clear();
+      this.refilter();
+      if (on) await this.compare(this.posts, 0, true);
+    }
+    // 取画面来认重复的图。最多等 ms 毫秒就先显示，比完再叠。已经滚进屏幕里的图不再动（all 除外），免得正看着突然挪位。
+    async compare(fresh, ms, all) {
+      if (!BM.settings.dedupe || this.native) return;
+      const seq = this.seq;
+      let late = false;
+      const done = BM.getLooks(this.posts, fresh).then((got) => {
+        if (seq !== this.seq) return;
+        const still = late && !all && scrollY > 300, mine = new Set(fresh);
+        for (const [p, l] of got) p.look = still && mine.has(p) && this.grid.topOf(p) < innerHeight ? null : l;
+        BM.linkSame(this.posts, this.links, got.keys());
+        if (late && got.size) this.refilter();
+      });
+      await Promise.race([done, BM.sleep(ms)]);
+      late = true;
+    }
 
     renderTail() {
       const g = this.grid, btn = (label, fn) => h('button', { type: 'button', onclick: fn }, label);
@@ -2966,6 +3145,7 @@ summary:hover{color:var(--fg)}
         if (e.timeout && !this.state.ageN) acts.unshift(btn('只搜最近一年', () => this.setState({ ageN: 1, ageU: 'y' })), btn('只搜最近一月', () => this.setState({ ageN: 1, ageU: 'm' })));
         return g.setTail(h('div', { class: 'err' }, e.message || '网络请求失败'), h('div', { class: 'set' }, acts));
       }
+      if (this.loading && this.posts[0]?.quick) return g.setTail();
       if (this.loading) return g.setTail(h('div', { class: 'spin', 'aria-label': '加载中' }), this.page > 0 && h('div', {}, `正在看第 ${this.page + 1} 页`));
       if (this.paused) return g.setTail(h('div', {}, `连翻了 ${AUTO_PAGES} 页，符合条件的很少（共看了 ${this.posts.length} 张）`), btn('接着找', () => this.loadMore()));
       const hidden = Object.values(this.stats).reduce((a, b) => a + b, 0);
@@ -3203,7 +3383,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 .bars i{display:block;height:10px;border-radius:0 3px 3px 0;background:var(--acc)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 @media(hover:none){.sub .ic{opacity:1;width:34px}}
-@media(max-width:820px){.subs{max-height:210px;overflow:auto;padding:0 7px}.cols{grid-template-columns:1fr}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
+@media(max-width:820px){.subs{max-height:210px;overflow:auto;padding:0 7px}.cols{grid-template-columns:minmax(0,1fr)}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
 `;
 })();
 
@@ -3481,9 +3661,40 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     if (!BM.hubReady()) return void (root.dataset.bmOff = ''); // 过完验证，页面会自己带着原来的网址重新打开
     stop();
   }
-  else if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
-  if (!hub && !document.body) return;
   await BM.loadSettings();
+  const narrow = Math.min(innerWidth, screen.width) <= 760;
+
+  // ---------- 抢在页面前面 ----------
+  // 列表页刚开始加载就做两件事：把原站的列表藏住，免得先闪一下原来的布局；同时去要第一页的数据，不等页面加载完。
+  const early = new Map(); // 提前要的数据，第一次用到时直接拿
+  const unveil = () => root.removeAttribute('data-bm-wait');
+  const sticky = (list) => { // 「保持筛选」打开时，网址里没写条件就带上记住的那些
+    const own = Object.keys(BM.compact(list.state)).some((k) => k !== 'tags');
+    return BM.settings.sticky && BM.settings.stickyState && !list.fromHash && !own ? { ...BM.expand(BM.settings.stickyState), tags: list.state.tags } : list.state;
+  };
+  const headStart = () => {
+    const site = BM.siteOf(location.host), e = site && BM.engineOf(site), list = site && BM.readListUrl(site, location.href);
+    if (!list || BM.settings.disabled[site.host] || BM.settings.layout === 'native') return;
+    site.base = location.origin;
+    BM.addCss(document, `${e.dom.css}\nhtml[data-bm-wait] :is(${[...e.dom.native, ...e.dom.hide, ...e.dom.tagList, ...(narrow && e.dom.side ? [e.dom.side] : [])].join()}){visibility:hidden!important}`);
+    root.dataset.bmWait = '';
+    const st = sticky(list);
+    if (st.order === 'random' || (e.counts && st.tags.length + !!st.order > 2) || st.tags.some(BM.hasCJK) || (e.useApi && !e.useApi(site))) return;
+    const src = new BM.SiteSource(site, (url, kind = 'json') => { const p = BM.http(url, kind); early.set(`${kind} ${url}`, p); return p; });
+    src.plan(st).then((plan) => src.page(plan, list.page)).catch(() => {});
+  };
+  // 页面解析完就动手，不等网站自己的脚本跑完。样式还没到时读不出网站的配色，要等；浏览器这时也不会画。
+  const parsed = async () => {
+    if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('readystatechange', r, { once: true }));
+    const wait = [...document.querySelectorAll('link[rel~=stylesheet]')].filter((l) => !l.sheet && !l.disabled && matchMedia(l.media || 'all').matches);
+    await Promise.race([Promise.all(wait.map((l) => new Promise((r) => { l.addEventListener('load', r); l.addEventListener('error', r); }))), BM.sleep(3000)]);
+  };
+  if (!hub) {
+    headStart();
+    if (BM.siteOf(location.host)) await parsed();
+    else if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
+    if (!document.body) return;
+  }
 
   let site = BM.siteOf(location.host), isNew = false;
   if (!site && !hub) {
@@ -3501,7 +3712,6 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
 
   // 老图站没适配手机，浏览器会把整页缩到看不清。补上这一句，按手机宽度排版。
-  const narrow = Math.min(innerWidth, screen.width) <= 760;
   const fitPhone = async () => {
     if (document.querySelector('meta[name=viewport]')) return;
     document.head.append(BM.h('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' }));
@@ -3520,10 +3730,10 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   const thumb0 = document.querySelector('span.thumb, .thumb, article[data-id]');
   // 没有搜索结果的页面不会有图墙容器，退到提示文字的位置，面板照样要有。
   const anchor = list && ($(e.dom.gridBefore) || thumb0?.parentElement || $(e.dom.emptyBefore));
-  if (list && !anchor) return;
+  if (list && !anchor) return unveil();
   root.dataset.booruMate = '1';
   if (narrow && list && BM.settings.layout !== 'native') await fitPhone();
-  const get = BM.http, source = new BM.SiteSource(site, get);
+  const get = (url, kind = 'json', opt) => { const k = `${kind} ${url}`, p = early.get(k); early.delete(k); return p ? p.catch(() => BM.http(url, kind, opt)) : BM.http(url, kind, opt); }, source = new BM.SiteSource(site, get);
   BM.setTheme(BM.readTheme(document));
   const retheme = BM.debounce(() => BM.setTheme(BM.readTheme(document)), 200);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
@@ -3553,11 +3763,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 
   // ---------- 列表页 ----------
   async function listPage() {
-    let state = list.state;
-    if (BM.settings.sticky && BM.settings.stickyState && !list.fromHash) {
-      const { tags, ...own } = BM.compact(state);
-      if (!Object.keys(own).length) state = { ...BM.expand(BM.settings.stickyState), tags: state.tags };
-    }
+    let state = sticky(list);
     // 网址里直接写了中文标签（比如从地址栏搜过来的）：先换成英文标签。
     const zhTags = state.tags.filter((t) => BM.hasCJK(t));
     if (zhTags.length) state = { ...state, tags: await Promise.all(state.tags.map(async (t) => {
@@ -3607,14 +3813,28 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       off(e.dom.hide.map($).filter(Boolean), true);
     } else app.grid.fBtn.hidden = false;
 
-    // 自己的第一页准备好之前，站点原来的图先留着，不闪白。
-    anchor.before(app.grid.host);
-    const native = BM.settings.layout === 'native';
+    // 第一屏：原站的列表已经藏住了。它的图就是要搜的内容时，先拿来排好，数据到了原地补全；拿不到就等数据，超过 1.5 秒才出加载提示。
+    const native = BM.settings.layout === 'native', box = app.grid.host;
+    const same = !native && state === list.state && state.order !== 'random' && (list.page - 1) * e.perPage(site) === (list.native.page - 1) * list.native.per;
+    if (same) {
+      if (e.useApi && !e.useApi(site)) early.set(`text ${e.listUrl(site, list.tags, list.page)}`, Promise.resolve(root.outerHTML)); // 数据就在这个网页里，不用再取一遍
+      else app.quick = e.onPage?.(site);
+    }
+    const tuck = (on) => Object.assign(box.style, { height: on ? '0' : '', overflow: on ? 'hidden' : '', visibility: on ? 'hidden' : '' }); // 要留着宽度，图墙按它算列数。配色也写在 style 里，不能整个清掉
+    if (!native) { tuck(true); setTimeout(() => app.onFirst && tuck(false), 1500); }
+    anchor.before(box);
+    app.onFirst = () => {
+      app.onFirst = null;
+      tuck(false);
+      if (!native && !(app.error && !app.posts.length)) off([...natives, ...lists()], true);
+      unveil();
+    };
     app.wasNative = native;
     if (native) { source.nativeLimit = list.native.per; app.grid.wall.hidden = app.grid.tail.hidden = true; }
     if (isNew) app.toast(`认出 ${site.host} 用的是 ${e.name} 程序，已启用`);
     await app.search(false, native ? list.native.page : list.page, { silent: !zhTags.length });
-    if (!native && !(app.error && !app.posts.length)) off([...natives, ...lists()], true);
+    app.onFirst?.();
+    early.clear();
     app.grid.fit();
     app.watchPanel();
 
@@ -3661,5 +3881,5 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       btn('search', '以图搜图', (ev) => app.menu(ev.currentTarget, BM.reverseLinks(post))),
       btn('copy', '复制标签', (ev) => app.menu(ev.currentTarget, [{ label: '原样标签', run: () => app.copy(post.tags.join(' ')) }, { label: 'AI 提示词', run: () => app.copy(BM.toPrompt(post)) }]))));
   }
-})().catch((err) => console.error('[Booru 伴侣]', err));
+})().catch((err) => { document.documentElement?.removeAttribute('data-bm-wait'); console.error('[Booru 伴侣]', err); });
 })();

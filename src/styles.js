@@ -121,7 +121,7 @@ summary:hover{color:var(--fg)}
 .card{position:relative;display:block;border-radius:5px;overflow:hidden;background:var(--ctl);content-visibility:auto;contain-intrinsic-size:auto 240px;outline-offset:-3px}
 .card>a{display:block}
 .card img,.card video{display:block;width:100%;height:auto;object-fit:cover}
-.wall.sq .card>a{aspect-ratio:1}.wall.sq .card img,.wall.sq .card video{height:100%}
+.wall.sq .card,.wall.sq .card>a{aspect-ratio:1}.wall.sq .card img,.wall.sq .card video{height:100%}
 .card.seen:not(:hover)>a{opacity:.42}
 .card.blur:not(:hover)>a{filter:blur(18px)}
 .card.sel{outline:3px solid var(--acc)}

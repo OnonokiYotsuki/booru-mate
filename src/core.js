@@ -34,6 +34,7 @@
     play: 'M8 5v14l11-7L8 5Z',
     pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
     copy: 'M8 4h11v13H8V4Zm2 2v9h7V6h-7ZM5 8h1.5v10.5H15V20H5V8Z',
+    stack: 'M3 3h12v3h-2V5H5v8h1v2H3V3Zm5 5h13v13H8V8Zm2 2v9h9v-9h-9Z',
     follow: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3 20v-1.5C3 15.5 6.5 14 10 14s7 1.5 7 4.5V20H3ZM18 5h2v3h3v2h-3v3h-2v-3h-3V8h3V5Z',
     followed: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3 20v-1.5C3 15.5 6.5 14 10 14s7 1.5 7 4.5V20H3Zm15-7.2-3.2-3.2 1.4-1.4 1.8 1.8L22 6l1.4 1.4-5.4 5.4Z',
     filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
@@ -91,7 +92,7 @@
     sidecar: false,
     slideSec: 5,
     infoPane: true,
-
+    dedupe: true, // 重复的图叠成一张
     creds: {}, // host -> {user, key}
     disabled: {}, // host -> true
   };

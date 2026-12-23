@@ -17,9 +17,8 @@
     minW: 0,
     minH: 0,
     excl: [], // 快捷排除，见 BM.EXCL
-    dedupe: false,
   });
-  BM.FILTER_KEYS = ['ratings', 'order', 'score', 'fav', 'ageN', 'ageU', 'media', 'orient', 'hires', 'minW', 'minH', 'excl', 'dedupe'];
+  BM.FILTER_KEYS = ['ratings', 'order', 'score', 'fav', 'ageN', 'ageU', 'media', 'orient', 'hires', 'minW', 'minH', 'excl'];
 
   const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // 只留下和默认值不同的键，用于网址、预设和比较。

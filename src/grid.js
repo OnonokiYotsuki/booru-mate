@@ -21,7 +21,8 @@
       this.fBtn = b('filter', '筛选', () => app.toggleDrawer(), '打开筛选面板');
       this.fBtn.hidden = true;
       this.pickBtn = b('check', '多选', () => app.setPicking(!app.picking), '点选多张后批量下载或收藏。也可以直接 Shift 点图');
-      this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat,
+      this.dupBtn = b('stack', '去重', () => app.toggleDedupe());
+      this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat, this.dupBtn,
         b('play', '放映', () => app.slideshow(), '全屏自动播放'),
         app.canFollow && b('follow', '关注', () => app.follow(), '关注这个搜索，作品会放进关注页'),
         this.pickBtn);
@@ -30,7 +31,7 @@
       this.root.append(this.bar, this.wall, this.tail);
 
       new ResizeObserver(BM.debounce(() => this.fit(), 120)).observe(this.host);
-      new IntersectionObserver((es) => { this.near = es.some((e) => e.isIntersecting); if (this.near) app.onTail(); }, { rootMargin: '1400px 0px' }).observe(this.tail);
+      new IntersectionObserver((es) => { this.near = es.some((e) => e.isIntersecting); if (this.near) app.onTail(); }, { rootMargin: '2400px 0px' }).observe(this.tail);
       this.wall.addEventListener('click', (e) => this.click(e));
       this.wall.addEventListener('mouseover', (e) => this.hover(e));
     }
@@ -44,30 +45,40 @@
       if (this.autoCols() !== this.cols || !this.colEls.length) this.render(this.list, true);
     }
 
-    // 新列表若只是旧列表后面多了几张，就只追加，滚动位置和已加载的图都不动。
+    // 前面没变的图原样留着，只重排从第一处不同开始的部分，滚动位置和已加载的图都不动。
     render(list, force) {
       const old = this.list, cols = this.autoCols();
       const square = BM.settings.layout === 'square';
-      const prefix = !force && cols === this.cols && square === this.square && this.colEls.length && old.length <= list.length && old.every((p, i) => p === list[i]);
+      let k = 0;
+      if (!force && cols === this.cols && square === this.square && this.colEls.length) while (k < old.length && k < list.length && old[k] === list[k]) k++;
+      this.px = ((this.host.clientWidth || 900) / cols) * (globalThis.devicePixelRatio || 1);
       this.list = list;
-      if (!prefix) {
+      if (!k) {
         this.cols = cols; this.square = square;
         this.wall.className = `wall${square ? ' sq' : ''}${this.app.picking ? ' picking' : ''}`;
         this.colEls = BM.times(cols, () => h('div', { class: 'col' }));
         this.heights = Array(cols).fill(0);
         this.wall.replaceChildren(...this.colEls);
+      } else if (k < old.length) {
+        for (const p of old.slice(k)) { const c = this.cards.get(p.key); if (c) BM.drop(c); }
+        this.heights = Array(cols).fill(0);
+        for (const p of list.slice(0, k)) this.slot(p);
       }
-      this.px = ((this.host.clientWidth || 900) / cols) * (globalThis.devicePixelRatio || 1);
-      for (const p of prefix ? list.slice(old.length) : list) this.place(p);
-      if (prefix) for (const p of old) this.refresh(p);
+      for (const p of list.slice(k)) this.place(p);
+      for (const p of list.slice(0, k)) this.refresh(p);
       this.markLevels();
       if (!list.length) { this.wall.replaceChildren(); this.colEls = []; }
     }
-    place(p) {
+    // 这张排在哪一列（最短的那列），顺便把列高加上。
+    slot(p) {
       const i = this.square ? this.heights.reduce((m, x, k) => (x < this.heights[m] ? k : m), 0) : this.heights.indexOf(Math.min(...this.heights));
-      this.heights[i] += this.square ? 1 : 1 / Math.max(0.42, p.ratio || 0.8) + 0.03;
+      this.heights[i] += this.square ? 1 : 1 / Math.max(0.42, p.box || p.ratio || 0.8) + 0.03;
+      return i;
+    }
+    place(p) {
+      const i = this.slot(p);
       let c = this.cards.get(p.key);
-      if (!c || c._post !== p) { c = this.card(p); this.cards.set(p.key, c); }
+      if (!c || c._post !== p) { c = this.card(p, c?._post.quick && c.querySelector('img')); this.cards.set(p.key, c); }
       this.refresh(p);
       this.colEls[i].append(c);
     }
@@ -79,15 +90,21 @@
       if (url) { const title = `打开来源：${BM.hostName(url)}`; return [h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', title, 'aria-label': title }, icon('link', 16))]; }
       return p.partial ? [this.act('link', '打开来源', 'src')] : [];
     }
-    card(p) {
+    // was：数据到之前先排好的那张 <img>
+    card(p, was) {
       const { app } = this;
       const src = BM.pickThumb(p, this.px);
-      const long = p.ratio && p.ratio < 0.42;
-      const box = !this.square && p.ratio ? { aspectRatio: String(Math.max(0.42, p.ratio)) } : {};
+      const ratio = p.box || p.ratio, long = ratio && ratio < 0.42;
+      const box = !this.square && ratio ? { aspectRatio: String(Math.max(0.42, ratio)) } : {};
       let media;
-      if (src) {
+      if (src && was && (was._src === src || was.naturalWidth)) { // 接着用，不闪；有更清楚的，取到了再换上
+        media = was;
+        media.alt = p.tags.slice(0, 8).join(' ');
+        if (was._src !== src) { const hi = new Image(); hi.onload = () => { media.src = hi.src; }; hi.src = media._src = src; }
+      } else if (src) {
         media = h('img', { alt: p.tags.slice(0, 8).join(' '), loading: 'lazy', decoding: 'async', style: box, draggable: 'false' });
         const big = p.guess && BM.settings.quality !== 'low' && this.px > 320 ? p.guess : '';
+        media._src = src;
         const missing = () => media.replaceWith(h('div', { class: 'missing' }, '缩略图加载失败'));
         media.addEventListener('load', () => {
           // Gelbooru 网页不给尺寸，用缩略图的比例补上，横竖筛选才能用。
@@ -96,7 +113,8 @@
         BM.setImg(media, big || src, big ? () => BM.setImg(media, src, missing) : missing);
       } else media = h('div', { class: 'missing' }, p.file ? '没有缩略图' : '这张要登录或更高会员等级才能看');
       const a = h('a', { href: p.url, target: app.site ? null : '_blank', rel: 'noreferrer' }, media);
-      const c = h('div', { class: 'card', dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
+      // 高度一开始就定准，否则第一帧按占位的 240 像素排，会抖一下
+      const c = h('div', { class: 'card', style: box, dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
         h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
         h('div', { class: 'ov' }, h('span', {}, [p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
           h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), this.act('down', '下载原图', 'down')));
@@ -119,18 +137,26 @@
       if (p.kind === 'video') tags.push(h('span', { class: 'badge' }, '▶ ' + (BM.fmtDur(p.duration) || '视频')));
       else if (p.kind === 'gif') tags.push(h('span', { class: 'badge' }, '动图'));
       if (c._long) tags.push(h('span', { class: 'badge' }, '长图'));
-      if (p.stack?.length) tags.push(h('button', { class: 'badge stack', type: 'button', dataset: { act: 'stack' }, title: '展开同组的图' }, `叠 ${p.stack.length + 1}`));
+      if (p.stack?.length) tags.push(h('button', { class: 'badge stack', type: 'button', dataset: { act: 'stack' }, title: app.expanded.has(p.key) ? '重新叠起来' : '展开这组重复的图' }, `${app.expanded.has(p.key) ? '收起' : '叠'} ${p.stack.length + 1}`));
       const sig = tags.map((t) => t.textContent).join();
       if (c._sig !== sig) { c._sig = sig; c.querySelector('.top').replaceChildren(...tags); }
     }
     // 只看一个分级时，角上的分级点没有信息量，收起来。
     markLevels() { this.wall.classList.toggle('one', new Set(this.list.map((p) => p.rating)).size < 2); }
+    topOf(p) { const c = this.cards.get(p.key); return c?.isConnected ? c.getBoundingClientRect().top : Infinity; }
     refreshAll() { for (const p of this.list) this.refresh(p); }
 
     click(e) {
       const c = e.target.closest?.('.card');
       if (!c || e.target.closest('.src a')) return;
       const p = c._post, act = e.target.closest('[data-act]')?.dataset.act, { app } = this;
+      if (p.quick && !(e.ctrlKey || e.metaKey || e.button)) { // 数据还没到：等到了再照刚才点的来
+        e.preventDefault();
+        return void app.pending?.then(() => {
+          const n = this.cards.get(p.key);
+          if (n && !n._post.quick) n.querySelector(act ? `[data-act=${act}]` : 'a')?.click(); else if (!act) location.href = p.url;
+        });
+      }
       if (act) {
         e.preventDefault();
         if (act === 'down') app.download([p]);
@@ -177,8 +203,11 @@
 
     status() {
       const { app } = this, s = app.stats, n = app.visible.length;
-      const names = { black: '黑名单', cond: '不符合条件', seen: '看过', dup: '重复' };
-      const hid = Object.entries(s).filter(([, v]) => v), total = hid.reduce((a, [, v]) => a + v, 0);
+      const names = { black: '黑名单', cond: '不符合条件', seen: '看过' };
+      const hid = Object.entries(s).filter(([k, v]) => v && names[k]), total = hid.reduce((a, [, v]) => a + v, 0);
+      this.dupBtn.hidden = app.native;
+      this.dupBtn.setAttribute('aria-pressed', String(BM.settings.dedupe));
+      this.dupBtn.title = BM.settings.dedupe ? `重复的图和小改动的图叠成一张${s.dup ? `，叠起了 ${s.dup} 张` : ''}。\n点图上的「叠」可以展开，点这里全部显示` : '把重复的图和小改动的图叠成一张';
       if (app.loading && !app.posts.length) return this.stat.replaceChildren('正在搜索…');
       const parts = [h('span', {}, h('b', {}, n), ' 张')];
       if (app.page) parts.push(h('button', { type: 'button', title: '跳到指定页', onclick: (e) => app.askPage(e.currentTarget) }, `第 ${app.viewPage || app.page} 页`));

@@ -32,7 +32,7 @@
   };
 
   // 关注页按时间排，搜索里的排序和时间范围用不上，去掉。
-  BM.subState = (state) => { const { order, ageN, ageU, dedupe, ...rest } = BM.compact(state); return rest; };
+  BM.subState = (state) => { const { order, ageN, ageU, ...rest } = BM.compact(state); return rest; };
   BM.canFollow = (type) => FOLLOWABLE.includes(type);
   BM.subType = (s) => s.type || (s.state.tags?.length === 1 && BM.canFollow(BM.typeOf(s.state.tags[0])) ? BM.typeOf(s.state.tags[0]) : 'search');
   // 名单和图上显示的名字；关注单个标签时，附带的筛选另外写。

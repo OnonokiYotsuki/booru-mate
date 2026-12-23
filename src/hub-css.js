@@ -41,6 +41,6 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 .bars i{display:block;height:10px;border-radius:0 3px 3px 0;background:var(--acc)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 @media(hover:none){.sub .ic{opacity:1;width:34px}}
-@media(max-width:820px){.subs{max-height:210px;overflow:auto;padding:0 7px}.cols{grid-template-columns:1fr}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
+@media(max-width:820px){.subs{max-height:210px;overflow:auto;padding:0 7px}.cols{grid-template-columns:minmax(0,1fr)}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
 `;
 })();
