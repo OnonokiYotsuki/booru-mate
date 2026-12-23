@@ -382,7 +382,7 @@
   // ---------- Gelbooru 系 ----------
   const unescapeHtml = (s) => s.replace(/&(amp|lt|gt|quot|#0?39|#x27);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[e] || "'");
   const attr = (html, n) => { const m = html.match(new RegExp(`\\s${n}=(?:"([^"]*)"|'([^']*)')`, 'i')); return m ? unescapeHtml(m[1] ?? m[2]) : ''; };
-  // 用正则而不是 DOMParser：后台脚本里没有 DOM，追更检查也要用到它。
+  // 用正则而不是 DOMParser：单元测试里没有 DOM，更新关注时也要用到它。
   BM.parseGelbooruList = (html, site) => {
     const out = [];
     for (const m of html.matchAll(/<a\b[^>]*\bid=["']p(\d+)["'][^>]*>([\s\S]*?)<\/a>/g)) {

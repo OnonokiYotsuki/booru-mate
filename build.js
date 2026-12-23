@@ -1,7 +1,7 @@
 // 把 src/ 合成一个可直接装进油猴的脚本：node build.js
 const fs = require('fs'), path = require('path'), at = (...p) => path.join(__dirname, ...p);
-const VERSION = '0.2.1';
-const FILES = ['core', 'query', 'engines', 'dict', 'source', 'styles', 'local', 'download', 'panel', 'grid', 'viewer', 'app', 'hub-css', 'hub', 'main'];
+const VERSION = '0.3.0';
+const FILES = ['core', 'query', 'engines', 'dict', 'source', 'styles', 'local', 'subs', 'download', 'panel', 'grid', 'viewer', 'app', 'hub-css', 'feed', 'hub', 'main'];
 globalThis.document = undefined;
 for (const f of ['core', 'query', 'engines']) require(at('src', f + '.js'));
 const hosts = globalThis.BM.SITES.map((s) => s.host);
@@ -10,7 +10,7 @@ const icon = fs.readFileSync(at('src/styles.js'), 'utf8').match(/BM\.ICON = '([^
 const connect = [...new Set(hosts.map((h) => h.replace(/^(danbooru|safebooru)\.donmai/, 'donmai'))), 'aibooru.download', '*'];
 const head = [
   ['name', 'Booru 伴侣'], ['namespace', 'booru-mate'], ['version', VERSION], ['author', 'booru-mate'],
-  ['description', '给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、追更和批量下载'],
+  ['description', '给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、关注和批量下载'],
   ['icon', icon], ...hosts.map((h) => ['match', `https://${h}/*`]),
   ['inject-into', 'content'], ['run-at', 'document-start'], ['noframes', ''],
   ...['GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_listValues', 'GM_addValueChangeListener', 'GM_xmlhttpRequest', 'GM_download', 'GM_registerMenuCommand', 'GM_openInTab', 'GM_setClipboard', 'GM_info'].map((g) => ['grant', g]),

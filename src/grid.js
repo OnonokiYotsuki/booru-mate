@@ -23,7 +23,7 @@
       this.pickBtn = b('check', '多选', () => app.setPicking(!app.picking), '点选多张后批量下载或收藏。也可以直接 Shift 点图');
       this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat,
         b('play', '放映', () => app.slideshow(), '全屏自动播放'),
-        app.canFollow && b('bell', '追更', () => app.follow(), '定时检查这个搜索有没有新图'),
+        app.canFollow && b('follow', '关注', () => app.follow(), '关注这个搜索，作品会放进关注页'),
         this.pickBtn);
       this.wall = h('div', { class: 'wall' });
       this.tail = h('div', { class: 'tail' });
@@ -88,12 +88,12 @@
       if (src) {
         media = h('img', { alt: p.tags.slice(0, 8).join(' '), loading: 'lazy', decoding: 'async', style: box, draggable: 'false' });
         const big = p.guess && BM.settings.quality !== 'low' && this.px > 320 ? p.guess : '';
-        media.addEventListener('error', () => { if (big && media.src !== src) media.src = src; else media.replaceWith(h('div', { class: 'missing' }, '缩略图加载失败')); });
+        const missing = () => media.replaceWith(h('div', { class: 'missing' }, '缩略图加载失败'));
         media.addEventListener('load', () => {
           // Gelbooru 网页不给尺寸，用缩略图的比例补上，横竖筛选才能用。
           if (!p.ratio && media.naturalWidth) { p.ratio = media.naturalWidth / media.naturalHeight; app.learnedRatio(); }
         });
-        media.src = big || src;
+        BM.setImg(media, big || src, big ? () => BM.setImg(media, src, missing) : missing);
       } else media = h('div', { class: 'missing' }, p.file ? '没有缩略图' : '这张要登录或更高会员等级才能看');
       const a = h('a', { href: p.url, target: app.site ? null : '_blank', rel: 'noreferrer' }, media);
       const c = h('div', { class: 'card', dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
@@ -115,7 +115,7 @@
       const from = `${p.source || ''}|${!!p.partial}`;
       if (c._from !== from) { c._from = from; c.querySelector('.src').replaceChildren(...this.srcLink(p)); }
       const tags = [];
-      if (!app.site) tags.push(h('span', { class: 'badge' }, BM.siteOf(p.site)?.short || p.site));
+      if (!app.site) tags.push(h('span', { class: 'badge' }, p.from || BM.siteOf(p.site)?.short || p.site));
       if (p.kind === 'video') tags.push(h('span', { class: 'badge' }, '▶ ' + (BM.fmtDur(p.duration) || '视频')));
       else if (p.kind === 'gif') tags.push(h('span', { class: 'badge' }, '动图'));
       if (c._long) tags.push(h('span', { class: 'badge' }, '长图'));

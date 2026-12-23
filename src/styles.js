@@ -98,7 +98,6 @@ summary:hover{color:var(--fg)}
 .ck{display:flex;gap:7px;align-items:center;line-height:var(--h);cursor:pointer}
 .hubs{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1px 0;margin:9px 0 0;padding:6px 0;border:solid var(--line);border-width:1px 0}
 .panel .hubs button{padding:0 3px;margin:0 -3px}
-.fresh{font-style:normal;background:#d9443f;color:#fff;border-radius:8px;font-size:11px;line-height:16px;padding:0 5px;margin-left:3px}
 .pre{position:relative}.panel .pre .x{position:absolute;z-index:2;right:-5px;top:-6px;width:16px;height:16px;line-height:1;font-size:12px;padding:0;border-radius:50%;background:var(--fg);color:var(--bg);opacity:0;pointer-events:none}.panel .pre:hover .x,.panel .pre .x:focus-visible{opacity:1;pointer-events:auto;transition:opacity .1s .35s}
 .tags h4{font-size:12px;font-weight:600;margin:9px 0 2px;color:var(--dim)}
 .panel .tags h4{font-size:1em;font-weight:700;color:var(--fg);margin:6px 0 0}
@@ -107,8 +106,9 @@ summary:hover{color:var(--fg)}
 .tg .n:hover{text-decoration:underline}.tg .n i{font-style:normal;color:var(--dim);margin-left:5px;font-size:.92em}
 .tg .c{color:var(--dim);font-size:.92em;padding-left:5px}
 .tg button{width:20px;height:21px;padding:0;background:none;color:var(--dim)}.tg button:hover{background:var(--ctl2);color:var(--fg)}
+.tg .fol{opacity:.45}.tg:hover .fol,.tg .fol:focus-visible,.tg .fol[aria-pressed=true]{opacity:1}.tg .fol[aria-pressed=true]{background:none;color:var(--acc)}
 .tg .pin{opacity:0}.tg:hover .pin,.tg .pin:focus-visible{opacity:1}
-.panel .tg{line-height:20px}.panel .tg button{width:15px;height:20px;padding:0;color:var(--acc)}.panel .tg .pin{width:20px;color:var(--dim)}
+.panel .tg{line-height:20px}.panel .tg button{width:15px;height:20px;padding:0;color:var(--acc)}.panel .tg :is(.pin,.fol){width:20px;color:var(--dim)}.panel .tg .fol[aria-pressed=true]{background:none;color:var(--acc)}.panel .tg .c{min-width:26px;text-align:right}
 @container (max-width:215px){.row{grid-template-columns:1fr}}
 
 /* ---- 图墙 ---- */
@@ -127,6 +127,8 @@ summary:hover{color:var(--fg)}
 .card.sel{outline:3px solid var(--acc)}
 .card .top{position:absolute;left:5px;top:5px;display:flex;gap:3px;pointer-events:none}
 .badge{background:#000a;color:#fff;border-radius:3px;font-size:11px;line-height:17px;padding:0 5px;font-weight:600}
+.card img{color:transparent}
+.card .top{max-width:calc(100% - 26px)}.badge{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .badge.stack{pointer-events:auto;cursor:pointer;height:17px;gap:2px}.badge.stack:hover{background:var(--acc);color:var(--on)}
 .dot{position:absolute;right:7px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--rc);box-shadow:0 0 0 1.5px #0007;pointer-events:none}
 .wall.one .dot{display:none}

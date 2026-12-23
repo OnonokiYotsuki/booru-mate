@@ -4,9 +4,16 @@
   if (window.top !== window.self || !root || root.dataset.booruMate) return;
   const hub = BM.isHub();
   // 聚合页借用图站的页面：尽早把原内容藏掉，不闪。
-  if (hub) BM.addCss(document, 'html{margin:0!important;padding:0!important;height:auto!important;overflow:auto!important;background:none!important}body{display:none!important}');
-  if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
-  if (!document.body) return;
+  if (hub) BM.addCss(document, 'html:not([data-bm-off]){margin:0!important;padding:0!important;height:auto!important;overflow:auto!important;background:none!important}html:not([data-bm-off]) body{display:none!important}');
+  // 借来的页面用不上：叫停它，不等脚本、样式和广告（慢的时候要十几秒）。
+  // 必须等 body 出现再停，停早了浏览器会一直不画，整页空白。
+  if (hub) {
+    if (!document.body) await new Promise((r) => { const m = new MutationObserver(() => { if (document.body) { m.disconnect(); r(); } }); m.observe(root, { childList: true }); });
+    if (!BM.hubReady()) return void (root.dataset.bmOff = ''); // 过完验证，页面会自己带着原来的网址重新打开
+    stop();
+  }
+  else if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
+  if (!hub && !document.body) return;
   await BM.loadSettings();
 
   let site = BM.siteOf(location.host), isNew = false;
@@ -20,10 +27,7 @@
 
   // ---------- 油猴菜单 ----------
   const menu = (label, fn, id) => { if (typeof GM_registerMenuCommand === 'function') return GM_registerMenuCommand(label, fn, { id, autoClose: true }); };
-  for (const [v, t] of [['search', '多站一起搜'], ['stars', '本地收藏'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
-  const subsMenu = (l) => { const n = BM.freshCount(l); menu(n ? `追更（${n} 张新图）` : '追更', () => BM.openTab(BM.hubUrl('subs')), 'subs'); };
-  subsMenu(await BM.store.get('subs', []));
-  BM.store.on('subs', subsMenu);
+  for (const [v, t] of [['search', '多站一起搜'], ['subs', '关注'], ['stars', '本地收藏'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
   const off = site && BM.settings.disabled[site.host];
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
 
@@ -35,7 +39,7 @@
     for (let i = 0; i < 10 && innerWidth > 760; i++) await BM.sleep(30);
   };
   if (narrow && hub) await fitPhone();
-  if (hub) { root.dataset.booruMate = '1'; BM.watchSubs(); return BM.runHub(); }
+  if (hub) { root.dataset.booruMate = '1'; return BM.runHub(); }
   addEventListener('hashchange', () => BM.isHub() && location.reload());
   if (off) return;
   site.base = location.origin;
@@ -50,7 +54,6 @@
   if (list && !anchor) return;
   root.dataset.booruMate = '1';
   if (narrow && list && BM.settings.layout !== 'native') await fitPhone();
-  BM.watchSubs();
   const get = BM.http, source = new BM.SiteSource(site, get);
   BM.setTheme(BM.readTheme(document));
   const retheme = BM.debounce(() => BM.setTheme(BM.readTheme(document)), 200);

@@ -20,6 +20,7 @@
       this.searchSoon = BM.debounce(() => this.search(), 260);
       const retr = BM.debounce(() => { this.panel.sync(); this.panel.renderTags(this.visible); if (this.viewer.isOpen) this.viewer.renderSide(); }, 150);
       BM.onTr(retr);
+      BM.onSubs(retr);
       BM.store.on('settings', (v) => { // 别的标签页改了设置
         const old = { ...BM.settings };
         Object.assign(BM.settings, v);
@@ -29,7 +30,7 @@
       BM.store.on('presets', () => this.panel.renderPresets());
       BM.dl.onChange((ev) => this.dlPill(ev));
       // 给看图器里的标签行用，排除"只搜它"以外的行为差异
-      this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加进搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p) };
+      this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加进搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
     }
     get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
     canFav(p) { return !!(this.canFavSite && p.site === this.site.host); }
@@ -63,17 +64,7 @@
       const src = new BM.SiteSource(site, BM.http);
       BM.openTab(BM.buildListUrl(site, this.state, await src.plan(this.state)));
     }
-    describe(s) {
-      const bits = s.tags.map((t) => { const n = t.replace(/^[-~]/, ''); return (t[0] === '-' ? '不要' : '') + (BM.tr(n) || n.replace(/_/g, ' ')); });
-      if (s.ratings.length) bits.push('分级 ' + s.ratings.join('').toUpperCase());
-      if (s.order) bits.push({ score: '按评分', fav: '按收藏', rank: '热度', random: '随机', comment: '按评论', updated: '按更新', mpixels: '按像素', filesize: '按大小' }[s.order]);
-      if (s.score) bits.push('评分 ' + s.score); if (s.fav) bits.push('收藏 ' + s.fav);
-      if (s.ageN) bits.push(`近 ${s.ageN}${{ d: '天', w: '周', m: '月', y: '年' }[s.ageU]}`);
-      if (s.orient) bits.push({ land: '横图', port: '竖图', square: '方图' }[s.orient]);
-      if (s.hires) bits.push('大图');
-      if (s.excl.length) bits.push('不看' + s.excl.map((k) => BM.EXCL[k]?.name).join('、'));
-      return bits.join('，') || '全部图片';
-    }
+    describe(s) { return BM.describe(s); }
 
     // ---------- 设置 ----------
     async savePref(p, quiet) {
@@ -317,12 +308,28 @@
       this.grid.refreshAll();
       if (c?.isConnected) { const r = c.getBoundingClientRect(); if (r.bottom < 60 || r.top > innerHeight - 60) c.scrollIntoView({ block: 'center' }); }
     }
-    async follow() {
-      try {
-        const name = this.describe(this.state);
-        BM.act.follow({ host: this.site.host, name, state: BM.compact(this.state), last: Math.max(0, ...this.posts.map((p) => +p.id)) });
-        this.toast(`已追更「${name}」，有新图时面板的「追更」会显示数字`);
-      } catch (e) { this.toast(e.message, true); }
+    // ---------- 关注 ----------
+    // 关注图墙上方的整个搜索
+    follow() {
+      const state = BM.subState(this.state);
+      if (!Object.keys(state).length) return this.toast('先搜一个画师、作品或标签，再关注', true);
+      const t = state.tags?.length === 1 ? state.tags[0] : '', type = t && BM.canFollow(BM.typeOf(t)) ? BM.typeOf(t) : 'search';
+      this.subscribe({ host: this.site.host, name: this.describe(BM.expand(state)), type, state });
+    }
+    subscribe(o) {
+      try { BM.act.follow(o); } catch (e) { return this.toast(e.message, true); }
+      this.toast(`已关注「${o.name}」，作品都在「关注」里`);
+    }
+    // 聚合页没有单一站点，就用图所在的站。
+    subHost(t, post) { return post?.site || this.site?.host || this.visible.find((p) => p.tagSet.has(t))?.site; }
+    // 标签旁的关注按钮：没订就订，订了就取消。正开着筛选时，问一下要不要一起带上。
+    followTag(anchor, t, type, post) {
+      const host = this.subHost(t, post), old = BM.subOf(host, t), name = BM.tr(t) || t.replace(/_/g, ' ');
+      if (!host) return;
+      if (old) { BM.act.unfollow(old.id); return this.toast(`已取消关注「${name}」`); }
+      const f = BM.subState(this.filtersOnly()), go = (extra) => this.subscribe({ host, name: Object.keys(extra).length ? this.describe(BM.expand({ ...extra, tags: [t] })) : name, type, state: { ...extra, tags: [t] } });
+      if (!Object.keys(f).length) return go({});
+      this.menu(anchor, [{ label: `关注「${name}」的全部作品`, run: () => go({}) }, { label: `只要符合筛选的：${this.describe(BM.expand(f))}`, run: () => go(f) }]);
     }
     askPage(anchor) {
       const i = h('input', { type: 'text', inputmode: 'numeric', placeholder: '页码，回车跳转' });

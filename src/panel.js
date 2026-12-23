@@ -131,13 +131,10 @@
       if (site) {
         const others = BM.allSites().filter((s) => s.host !== site.host && !BM.settings.disabled[s.host]);
         const go = (view, label, title) => h('button', { type: 'button', title, onclick: () => BM.openTab(BM.hubUrl(view, view === 'search' ? app.state : null)) }, label);
-        const fresh = h('i', { class: 'fresh', hidden: true }), subs = go('subs', ['追更', fresh], '查看追更的搜索');
-        const count = (l) => { const n = BM.freshCount(l); fresh.textContent = n > 99 ? '99+' : n; fresh.hidden = !n; };
-        BM.store.get('subs', []).then(count);
-        BM.store.on('subs', count);
-        el.append(h('div', { class: 'hubs' },
+        const subs = go('subs', '关注', '看关注的画师、作品');
+        el.append(h('div', { class: 'hubs' }, subs,
           h('button', { type: 'button', title: '带着同样的条件去别的站', onclick: (e) => app.menu(e.currentTarget, others.map((s) => ({ label: s.short, run: () => app.jump(s) }))) }, '去别站搜'),
-          go('search', '多站搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), subs, go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
+          go('search', '多站搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
       }
 
       this.tagBody = h('div', {});
@@ -241,15 +238,18 @@
     sync() { for (const f of this.syncs) f(); }
   };
 
-  // 一行标签：＋加入 －排除 图钉常用，点名字则换成只搜它。
-  BM.tagRow = (app, t, type, n) => {
+  // 一行标签：＋加入 －排除 人像关注 图钉常用，点名字则换成只搜它。
+  BM.tagRow = (app, t, type, n, post) => {
     const zh = BM.tr(t), has = app.state.tags;
+    // 画师、作品、角色旁边的关注按钮
+    const host = BM.canFollow(type) && app.subHost(t, post), on = host && !!BM.subOf(host, t);
+    const fol = host && h('button', { type: 'button', class: 'fol', 'aria-pressed': String(on), title: on ? '已关注，点击取消' : '关注', 'aria-label': `${on ? '取消关注' : '关注'} ${t}`, onclick: (e) => app.followTag(e.currentTarget, t, type, post) }, icon(on ? 'followed' : 'follow', 14));
     return h('div', { class: 'tg' },
       h('button', { type: 'button', title: '加进搜索', 'aria-label': `加进搜索 ${t}`, onclick: () => app.addTag(t) }, '+'),
       h('button', { type: 'button', title: '排除', 'aria-label': `排除 ${t}`, onclick: () => app.addTag('-' + t) }, '−'),
-      h('span', { class: `n t-${type}`, title: `${t}\n点击只搜它`, style: has.includes(t) ? { fontWeight: '700' } : {}, onclick: (e) => (e.ctrlKey || e.metaKey ? app.openTag(t) : app.setState({ tags: [t] }, { from: 'tag' })) }, t.replace(/_/g, ' '), zh && zh !== t && h('i', {}, zh)),
+      h('span', { class: `n t-${type}`, title: `${t}\n点击只搜它`, style: has.includes(t) ? { fontWeight: '700' } : {}, onclick: (e) => (e.ctrlKey || e.metaKey ? app.openTag(t) : app.setState({ tags: [t] }, { from: 'tag' })) }, t.replace(/_/g, ' '), zh && zh !== t && h('i', {}, zh)), fol,
       h('button', { type: 'button', class: 'pin', title: '放进常用', 'aria-label': `放进常用 ${t}`, onclick: () => { if (!BM.settings.pinned.includes(t)) app.savePref({ pinned: [...BM.settings.pinned, t] }); } }, icon('pin', 12)),
-      n && h('span', { class: 'c' }, n));
+      n ? h('span', { class: 'c' }, n) : null);
   };
 
   // ---------- 搜索框 ----------

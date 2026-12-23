@@ -25,7 +25,8 @@
       it.job.files.push({ name: it.filename.replace(/^booru\//, ''), blob: await BM.blob(it.url) });
       if (it.tags) it.job.files.push({ name: txtName(it.filename).replace(/^booru\//, ''), blob: new Blob([it.tags]) });
     } else if (BM.dlFolders()) {
-      await viaBrowser(it.url, it.filename);
+      if (BM.refOf(it.url)) { const b = await BM.blob(it.url); await viaBrowser(b, it.filename).catch(() => BM.saveBlob(b, BM.flatName(it.filename))); } // 浏览器自己去下会被转走
+      else await viaBrowser(it.url, it.filename);
       // 油猴默认只放行图片和视频的扩展名，.txt 存不进子文件夹时就直接存。
       if (it.tags) await viaBrowser('data:text/plain;charset=utf-8,' + encodeURIComponent(it.tags), txtName(it.filename)).catch(() => BM.saveBlob(new Blob([it.tags], { type: 'text/plain' }), BM.flatName(txtName(it.filename))));
     } else {

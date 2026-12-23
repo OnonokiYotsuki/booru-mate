@@ -229,3 +229,13 @@ test('来源取第一个网址，pixiv 图片直链换成作品页', () => {
   assert.equal(S('https://a.example/#id=1&amp;g=all'), 'https://a.example/#id=1&g=all');
   for (const x of ['Comic Market 99', 'javascript:alert(1)', 'http://', '', null, undefined]) assert.equal(S(x), '', String(x));
 });
+test('取图：Gelbooru 带上来源页面，别的站不带；拿回来的是网页就算失败', async () => {
+  const sent = [], reply = { type: 'image/jpeg' };
+  globalThis.GM_xmlhttpRequest = (o) => { sent.push(o.headers); o.onload({ status: 200, response: reply }); };
+  await BM.blob('https://img4.gelbooru.com/images/a.jpg');
+  await BM.blob('https://files.yande.re/image/a.jpg');
+  await BM.blob('https://gelbooru.com.example.com/a.jpg');
+  assert.deepEqual(sent, [{ Referer: 'https://gelbooru.com/' }, undefined, undefined]);
+  reply.type = 'text/html; charset=UTF-8';
+  await assert.rejects(BM.blob('https://img4.gelbooru.com/images/a.jpg'), /没给图片/);
+});

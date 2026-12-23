@@ -34,7 +34,8 @@
     play: 'M8 5v14l11-7L8 5Z',
     pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
     copy: 'M8 4h11v13H8V4Zm2 2v9h7V6h-7ZM5 8h1.5v10.5H15V20H5V8Z',
-    bell: 'M12 3a6 6 0 0 0-6 6v4l-2 3v1h16v-1l-2-3V9a6 6 0 0 0-6-6Zm-2.5 15a2.5 2.5 0 0 0 5 0h-5Z',
+    follow: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3 20v-1.5C3 15.5 6.5 14 10 14s7 1.5 7 4.5V20H3ZM18 5h2v3h3v2h-3v3h-2v-3h-3V8h3V5Z',
+    followed: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3 20v-1.5C3 15.5 6.5 14 10 14s7 1.5 7 4.5V20H3Zm15-7.2-3.2-3.2 1.4-1.4 1.8 1.8L22 6l1.4 1.4-5.4 5.4Z',
     filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
     check: 'm9.5 17.4-5-5L6 11l3.5 3.5L18 6l1.5 1.4-10 10Z',
     pin: 'M9 3h6v2l-1 1v5l3 3v2h-4v5l-1 1-1-1v-5H7v-2l3-3V6L9 5V3Z',
@@ -90,7 +91,7 @@
     sidecar: false,
     slideSec: 5,
     infoPane: true,
-    subsMinutes: 60,
+
     creds: {}, // host -> {user, key}
     disabled: {}, // host -> true
   };
@@ -158,10 +159,36 @@
     }
   };
   // 图片文件放在各站的 CDN 上，一律走跨域接口。
+  // Gelbooru 的图片服务器要看到请求来自它自己的页面才给图，否则转到一个网页。
+  BM.refOf = (url) => (/^https:\/\/([\w-]+\.)*gelbooru\.com\//.test(url) ? 'https://gelbooru.com/' : '');
   BM.blob = async (url, opt = {}) => {
-    const r = await again(() => gmFetch(url, { ms: 180000, ...opt, blob: true }), opt.signal);
+    const ref = BM.refOf(url), headers = ref ? { Referer: ref } : undefined;
+    const r = await again(() => gmFetch(url, { ms: 180000, headers, ...opt, blob: true }), opt.signal);
     if (!r.ok) throw new Error(`${new URL(url).host} 返回 ${r.status}`);
+    if (/^text\/html/.test(r.body?.type || '')) throw new Error(`${new URL(url).host} 没给图片，给了一个网页`); // 别当成图片存下来
     return r.body;
+  };
+  // 图能不能直接放在当前页面上。Gelbooru 的图只能放在它自己的页面上；Danbooru 的页面只许放它自己的图。
+  BM.isDan = (host) => /(^|\.)donmai\.us$/.test(host);
+  BM.canShow = (url) => (BM.isDan(location.host) ? BM.isDan(new URL(url, location.href).host) : !BM.refOf(url) || !!BM.refOf(location.href));
+  let sight;
+  const jobs = new WeakMap();
+  const onSight = (im, run) => { // 滚到附近才去取
+    if (im.loading !== 'lazy') return run();
+    sight ||= new IntersectionObserver((l) => { for (const e of l) if (e.isIntersecting) { sight.unobserve(e.target); jobs.get(e.target)?.(); } }, { rootMargin: '1000px' });
+    jobs.set(im, run);
+    sight.observe(im);
+  };
+  // 给 <img> 装上地址。不能直接放的，由脚本取回来再放；聚合页里直接放失败的，也这样再试一次。
+  BM.setImg = (im, url, fail = () => {}) => {
+    const take = () => {
+      im.onerror = fail;
+      im.removeAttribute('src'); // 取的时候别露出裂图标
+      BM.blob(url).then((b) => { const u = URL.createObjectURL(b); im.addEventListener('load', () => URL.revokeObjectURL(u), { once: true }); im.src = u; }, fail);
+    };
+    if (!BM.canShow(url)) return onSight(im, take);
+    im.onerror = () => (BM.isHub() ? take() : fail());
+    im.src = url;
   };
 
   // ---------- 限速请求 ----------

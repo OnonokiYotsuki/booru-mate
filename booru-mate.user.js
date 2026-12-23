@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.2.1
+// @version      0.3.0
 // @author       booru-mate
-// @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、追更和批量下载
+// @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、关注和批量下载
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
 // @match        https://danbooru.donmai.us/*
 // @match        https://safebooru.donmai.us/*
@@ -91,7 +91,8 @@ const NS = {}; // 不往页面上挂任何全局变量
     play: 'M8 5v14l11-7L8 5Z',
     pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
     copy: 'M8 4h11v13H8V4Zm2 2v9h7V6h-7ZM5 8h1.5v10.5H15V20H5V8Z',
-    bell: 'M12 3a6 6 0 0 0-6 6v4l-2 3v1h16v-1l-2-3V9a6 6 0 0 0-6-6Zm-2.5 15a2.5 2.5 0 0 0 5 0h-5Z',
+    follow: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3 20v-1.5C3 15.5 6.5 14 10 14s7 1.5 7 4.5V20H3ZM18 5h2v3h3v2h-3v3h-2v-3h-3V8h3V5Z',
+    followed: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM3 20v-1.5C3 15.5 6.5 14 10 14s7 1.5 7 4.5V20H3Zm15-7.2-3.2-3.2 1.4-1.4 1.8 1.8L22 6l1.4 1.4-5.4 5.4Z',
     filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
     check: 'm9.5 17.4-5-5L6 11l3.5 3.5L18 6l1.5 1.4-10 10Z',
     pin: 'M9 3h6v2l-1 1v5l3 3v2h-4v5l-1 1-1-1v-5H7v-2l3-3V6L9 5V3Z',
@@ -147,7 +148,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     sidecar: false,
     slideSec: 5,
     infoPane: true,
-    subsMinutes: 60,
+
     creds: {}, // host -> {user, key}
     disabled: {}, // host -> true
   };
@@ -215,10 +216,36 @@ const NS = {}; // 不往页面上挂任何全局变量
     }
   };
   // 图片文件放在各站的 CDN 上，一律走跨域接口。
+  // Gelbooru 的图片服务器要看到请求来自它自己的页面才给图，否则转到一个网页。
+  BM.refOf = (url) => (/^https:\/\/([\w-]+\.)*gelbooru\.com\//.test(url) ? 'https://gelbooru.com/' : '');
   BM.blob = async (url, opt = {}) => {
-    const r = await again(() => gmFetch(url, { ms: 180000, ...opt, blob: true }), opt.signal);
+    const ref = BM.refOf(url), headers = ref ? { Referer: ref } : undefined;
+    const r = await again(() => gmFetch(url, { ms: 180000, headers, ...opt, blob: true }), opt.signal);
     if (!r.ok) throw new Error(`${new URL(url).host} 返回 ${r.status}`);
+    if (/^text\/html/.test(r.body?.type || '')) throw new Error(`${new URL(url).host} 没给图片，给了一个网页`); // 别当成图片存下来
     return r.body;
+  };
+  // 图能不能直接放在当前页面上。Gelbooru 的图只能放在它自己的页面上；Danbooru 的页面只许放它自己的图。
+  BM.isDan = (host) => /(^|\.)donmai\.us$/.test(host);
+  BM.canShow = (url) => (BM.isDan(location.host) ? BM.isDan(new URL(url, location.href).host) : !BM.refOf(url) || !!BM.refOf(location.href));
+  let sight;
+  const jobs = new WeakMap();
+  const onSight = (im, run) => { // 滚到附近才去取
+    if (im.loading !== 'lazy') return run();
+    sight ||= new IntersectionObserver((l) => { for (const e of l) if (e.isIntersecting) { sight.unobserve(e.target); jobs.get(e.target)?.(); } }, { rootMargin: '1000px' });
+    jobs.set(im, run);
+    sight.observe(im);
+  };
+  // 给 <img> 装上地址。不能直接放的，由脚本取回来再放；聚合页里直接放失败的，也这样再试一次。
+  BM.setImg = (im, url, fail = () => {}) => {
+    const take = () => {
+      im.onerror = fail;
+      im.removeAttribute('src'); // 取的时候别露出裂图标
+      BM.blob(url).then((b) => { const u = URL.createObjectURL(b); im.addEventListener('load', () => URL.revokeObjectURL(u), { once: true }); im.src = u; }, fail);
+    };
+    if (!BM.canShow(url)) return onSight(im, take);
+    im.onerror = () => (BM.isHub() ? take() : fail());
+    im.src = url;
   };
 
   // ---------- 限速请求 ----------
@@ -809,7 +836,7 @@ const NS = {}; // 不往页面上挂任何全局变量
   // ---------- Gelbooru 系 ----------
   const unescapeHtml = (s) => s.replace(/&(amp|lt|gt|quot|#0?39|#x27);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[e] || "'");
   const attr = (html, n) => { const m = html.match(new RegExp(`\\s${n}=(?:"([^"]*)"|'([^']*)')`, 'i')); return m ? unescapeHtml(m[1] ?? m[2]) : ''; };
-  // 用正则而不是 DOMParser：后台脚本里没有 DOM，追更检查也要用到它。
+  // 用正则而不是 DOMParser：单元测试里没有 DOM，更新关注时也要用到它。
   BM.parseGelbooruList = (html, site) => {
     const out = [];
     for (const m of html.matchAll(/<a\b[^>]*\bid=["']p(\d+)["'][^>]*>([\s\S]*?)<\/a>/g)) {
@@ -1376,7 +1403,6 @@ summary:hover{color:var(--fg)}
 .ck{display:flex;gap:7px;align-items:center;line-height:var(--h);cursor:pointer}
 .hubs{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1px 0;margin:9px 0 0;padding:6px 0;border:solid var(--line);border-width:1px 0}
 .panel .hubs button{padding:0 3px;margin:0 -3px}
-.fresh{font-style:normal;background:#d9443f;color:#fff;border-radius:8px;font-size:11px;line-height:16px;padding:0 5px;margin-left:3px}
 .pre{position:relative}.panel .pre .x{position:absolute;z-index:2;right:-5px;top:-6px;width:16px;height:16px;line-height:1;font-size:12px;padding:0;border-radius:50%;background:var(--fg);color:var(--bg);opacity:0;pointer-events:none}.panel .pre:hover .x,.panel .pre .x:focus-visible{opacity:1;pointer-events:auto;transition:opacity .1s .35s}
 .tags h4{font-size:12px;font-weight:600;margin:9px 0 2px;color:var(--dim)}
 .panel .tags h4{font-size:1em;font-weight:700;color:var(--fg);margin:6px 0 0}
@@ -1385,8 +1411,9 @@ summary:hover{color:var(--fg)}
 .tg .n:hover{text-decoration:underline}.tg .n i{font-style:normal;color:var(--dim);margin-left:5px;font-size:.92em}
 .tg .c{color:var(--dim);font-size:.92em;padding-left:5px}
 .tg button{width:20px;height:21px;padding:0;background:none;color:var(--dim)}.tg button:hover{background:var(--ctl2);color:var(--fg)}
+.tg .fol{opacity:.45}.tg:hover .fol,.tg .fol:focus-visible,.tg .fol[aria-pressed=true]{opacity:1}.tg .fol[aria-pressed=true]{background:none;color:var(--acc)}
 .tg .pin{opacity:0}.tg:hover .pin,.tg .pin:focus-visible{opacity:1}
-.panel .tg{line-height:20px}.panel .tg button{width:15px;height:20px;padding:0;color:var(--acc)}.panel .tg .pin{width:20px;color:var(--dim)}
+.panel .tg{line-height:20px}.panel .tg button{width:15px;height:20px;padding:0;color:var(--acc)}.panel .tg :is(.pin,.fol){width:20px;color:var(--dim)}.panel .tg .fol[aria-pressed=true]{background:none;color:var(--acc)}.panel .tg .c{min-width:26px;text-align:right}
 @container (max-width:215px){.row{grid-template-columns:1fr}}
 
 /* ---- 图墙 ---- */
@@ -1405,6 +1432,8 @@ summary:hover{color:var(--fg)}
 .card.sel{outline:3px solid var(--acc)}
 .card .top{position:absolute;left:5px;top:5px;display:flex;gap:3px;pointer-events:none}
 .badge{background:#000a;color:#fff;border-radius:3px;font-size:11px;line-height:17px;padding:0 5px;font-weight:600}
+.card img{color:transparent}
+.card .top{max-width:calc(100% - 26px)}.badge{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .badge.stack{pointer-events:auto;cursor:pointer;height:17px;gap:2px}.badge.stack:hover{background:var(--acc);color:var(--on)}
 .dot{position:absolute;right:7px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--rc);box-shadow:0 0 0 1.5px #0007;pointer-events:none}
 .wall.one .dot{display:none}
@@ -1536,7 +1565,7 @@ summary:hover{color:var(--fg)}
 })();
 
 // ===== local.js =====
-// 本地数据和追更：收藏、看过的记录、中文名缓存、追更检查。
+// 本地数据：收藏、看过的记录、中文名缓存。关注在 subs.js。
 (() => {
   const BM = NS.BM, DAN = BM.SITES[0], { store } = BM;
   const pageOf = async (site, state) => { const src = new BM.SiteSource(site, BM.http), plan = await src.plan(state); return { src, plan, r: await src.page(plan, 1) }; };
@@ -1565,59 +1594,193 @@ summary:hover{color:var(--fg)}
       }
       return Object.fromEntries(tags.filter((t) => t in cache).map((t) => [t, cache[t]]));
     },
+  };
+})();
 
-    // ---------- 追更 ----------
-    follow({ host, name, state, last }) {
-      const id = `${host}|${JSON.stringify(state)}`;
-      store.update('subs', [], (l) => { if (l.some((s) => s.id === id)) throw new Error('已经在追更这个搜索了'); return [...l, { id, host, name, state, last, newest: last, fresh: 0, thumbs: [], at: Date.now() }]; });
-    },
-    unfollow: (id) => store.update('subs', [], (l) => l.filter((s) => s.id !== id)),
-    async openSub(id) {
-      const s = (await store.get('subs', [])).find((x) => x.id === id), src = new BM.SiteSource(BM.siteOf(s.host), BM.http), state = BM.expand(s.state);
-      BM.openTab(src.url(state, await src.plan(state), 1));
-      store.update('subs', [], (l) => l.map((x) => (x.id === id ? { ...x, last: x.newest || x.last, fresh: 0, thumbs: [] } : x)));
-    },
-    async checkSubs() {
-      for (const s of await store.get('subs', [])) {
-        const site = BM.siteOf(s.host);
-        if (!site) continue;
-        let out;
-        try {
-          const state = { ...BM.expand(s.state), order: '' }, { plan, r } = await pageOf(site, state);
-          const test = BM.makeFilter(state, { localTags: plan.local, blacklist: BM.parseBlacklist(BM.settings.blacklist) });
-          const fresh = r.posts.filter((p) => +p.id > s.last && !test(p));
-          out = { fresh: fresh.length, newest: Math.max(s.last, ...r.posts.map((p) => +p.id)), thumbs: fresh.slice(0, 4).map((p) => p.thumbs[0]?.url).filter(Boolean), err: '', at: Date.now() };
-        } catch (e) { out = { err: e.message, at: Date.now() }; }
-        // 查一个存一个：中途关掉页面，前面的结果不丢。查的时候用户点开看过，就不把旧数字写回去。
-        store.update('subs', [], (l) => l.map((x) => (x.id === s.id && x.last === s.last ? { ...x, ...out } : x)));
+// ===== subs.js =====
+// 关注：画师、作品、角色或一组搜索条件，它们的作品在关注页合成一面图墙。
+// 名单存在 subs；每个关注最近的几张图存在 f:<id>，打开关注页时先用它们铺第一屏。
+(() => {
+  const BM = NS.BM, { store } = BM;
+  const KEEP = 20; // 每个关注存多少张：油猴每开一页都会载入全部存储，不能多放
+  const FOLLOWABLE = ['artist', 'copyright', 'character'];
+
+  // ---------- 名单 ----------
+  // 标签行要同步知道"关注了没有"，所以在内存里留一份，读写都走这里。
+  let list = null;
+  const fns = new Set(), emit = () => { for (const f of fns) f(list); };
+  BM.subList = () => (list ||= (typeof GM_getValue === 'function' && GM_getValue('subs')) || []);
+  BM.onSubs = (fn) => { fns.add(fn); fn(BM.subList()); };
+  store.on('subs', (v) => { list = v || []; emit(); });
+  // 只留用得着的几项；以前记的新图之类顺手清掉。
+  const slim = ({ id, host, name, type, state, at = 0, err = '' }) => ({ id, host, name, type, state, at, err });
+  const write = (fn) => { list = store.update('subs', [], (l) => fn(l).map(slim)); emit(); return list; };
+
+  // 把一组条件说成人话
+  BM.describe = (s) => {
+    const bits = s.tags.map((t) => { const n = t.replace(/^[-~]/, ''); return (t[0] === '-' ? '不要' : '') + (BM.tr(n) || n.replace(/_/g, ' ')); });
+    if (s.ratings.length) bits.push('分级 ' + s.ratings.join('').toUpperCase());
+    if (s.order) bits.push({ score: '按评分', fav: '按收藏', rank: '热度', random: '随机', comment: '按评论', updated: '按更新', mpixels: '按像素', filesize: '按大小' }[s.order]);
+    if (s.score) bits.push('评分 ' + s.score); if (s.fav) bits.push('收藏 ' + s.fav);
+    if (s.ageN) bits.push(`近 ${s.ageN}${{ d: '天', w: '周', m: '月', y: '年' }[s.ageU]}`);
+    if (s.orient) bits.push({ land: '横图', port: '竖图', square: '方图' }[s.orient]);
+    if (s.hires) bits.push('大图');
+    if (s.media.length) bits.push('只看' + s.media.map((k) => ({ still: '静图', gif: '动图', video: '视频' }[k])).join('、'));
+    if (s.minW) bits.push(`宽 ≥ ${s.minW}`); if (s.minH) bits.push(`高 ≥ ${s.minH}`);
+    if (s.excl.length) bits.push('不看' + s.excl.map((k) => BM.EXCL[k]?.name).join('、'));
+    return bits.join('，') || '全部图片';
+  };
+
+  // 关注页按时间排，搜索里的排序和时间范围用不上，去掉。
+  BM.subState = (state) => { const { order, ageN, ageU, dedupe, ...rest } = BM.compact(state); return rest; };
+  BM.canFollow = (type) => FOLLOWABLE.includes(type);
+  BM.subType = (s) => s.type || (s.state.tags?.length === 1 && BM.canFollow(BM.typeOf(s.state.tags[0])) ? BM.typeOf(s.state.tags[0]) : 'search');
+  // 名单和图上显示的名字；关注单个标签时，附带的筛选另外写。
+  const tagOf = (s) => (BM.subType(s) !== 'search' && s.state.tags.length === 1 ? s.state.tags[0] : '');
+  BM.subName = (s) => { const t = tagOf(s); return t ? BM.tr(t) || t.replace(/_/g, ' ') : s.name; };
+  BM.subExtra = (s) => (tagOf(s) && Object.keys(s.state).length > 1 ? BM.describe(BM.expand({ ...s.state, tags: [] })) : '');
+  BM.subOf = (host, tag) => BM.subList().find((s) => s.host === host && s.state.tags?.length === 1 && s.state.tags[0] === tag);
+
+  // ---------- 关注页的图源 ----------
+  // 上传时间。Gelbooru 的列表不给日期，但编号是按时间递增的，照这张表推算（只用来排序，不显示）。
+  const GEL = [[0, '2007-06-01'], [1e6, '2010-12-11'], [2e6, '2013-09-14'], [3e6, '2016-01-04'], [4e6, '2017-12-04'], [5e6, '2019-11-15'], [6e6, '2021-04-02'], [7e6, '2022-03-04'], [8e6, '2022-12-06'], [9e6, '2023-09-13'], [10e6, '2024-05-04'], [11e6, '2024-11-15'], [12e6, '2025-05-26'], [13e6, '2025-11-22'], [14e6, '2026-05-04'], [15e6, '2026-09-30'], [15540842, '2026-12-23']].map(([id, d]) => [id, Date.parse(d)]);
+  BM.whenOf = (p) => {
+    if (p.created) return p.created;
+    if (p.site !== 'gelbooru.com' || !+p.id) return p.savedAt || 0;
+    let k = GEL.findIndex(([id]) => id > +p.id);
+    if (k < 1) k = GEL.length - 1; // 比表里最新的还新：按最后一段的速度往后推
+    const [a, x] = GEL[k - 1], [b, y] = GEL[k];
+    return Math.min(Date.now(), x + ((+p.id - a) / (b - a)) * (y - x));
+  };
+  const keyOf = (p) => p.md5 || `${p.site}:${p.id}`;
+
+  // 平时显示所有关注的全部作品，按时间排，新的在前。每个关注是一条流，先出存下的，出完了再去原站一页一页接着翻，所以打开时不用等。
+  // 只看一个时直接翻原站，筛选也交给原站。live() 返回正在看的那些关注。
+  const SIZE = 40;
+  BM.FeedSource = class extends BM.LocalSource {
+    constructor(live, get) { super(async () => [], get); this.live = live; }
+    kept(s) { const k = `f:${s.id}`; return (BM.kv.get([k])[k] || []).map((p) => Object.assign(BM.makePost({ ...p }), { from: BM.subName(s) })); }
+    site(s) { return new BM.SiteSource(BM.siteOf(s.host), this.get); }
+    supports() {
+      const l = this.live();
+      return l.length === 1 ? this.site(l[0]).supports() : l.length ? { ...super.supports(), orders: {} } : super.supports(); // 几条流合在一起，只能按时间排
+    }
+    async plan(state) {
+      const l = this.live();
+      if (l.length === 1) return this.planOne(l[0], state);
+      const p = await super.plan(state);
+      return l.length ? { ...p, key: 'all', subs: l } : p;
+    }
+    page(plan, n, signal) { return plan.src ? this.pageOne(plan, n, signal) : plan.subs ? this.pageAll(plan, n, signal) : super.page(plan, n); }
+
+    async planOne(s, state) {
+      const src = this.site(s), own = BM.expand(s.state), more = BM.compact(state), both = (k) => [...new Set([...own[k], ...(more[k] || [])])];
+      const plan = await src.plan(BM.expand({ ...s.state, ...more, tags: both('tags'), excl: both('excl') }));
+      return { ...plan, key: `${s.id}|${plan.key}`, src, sub: s, test: BM.makeFilter({ ...own, tags: [] }, { localTags: [], blacklist: [] }) };
+    }
+    async pageOne(plan, n, signal) {
+      const { sub } = plan, from = BM.subName(sub);
+      try {
+        const r = await plan.src.page(plan, n, signal);
+        return { ...r, posts: r.posts.filter((p) => !plan.test(p)).map((p) => Object.assign(p, { from })) };
+      } catch (e) {
+        const kept = n === 1 && e.name !== 'AbortError' ? this.kept(sub) : [];
+        if (!kept.length) throw e;
+        return { posts: kept, more: false, errors: [`${e.message}。先显示存下的 ${kept.length} 张`] };
       }
+    }
+
+    async pageAll(plan, n, signal) {
+      if (!plan.flows || n <= plan.at) {
+        plan.at = 0; plan.seen = new Map();
+        plan.flows = plan.subs.map((sub) => { const f = { sub, src: this.site(sub), n: 0, done: false, last: Date.now(), ids: new Set(), buf: [] }; this.put(f, this.kept(sub)); return f; });
+      }
+      let r;
+      do { r = await this.next(plan, signal); plan.at++; } while (plan.at < n && r.more); // 直接跳到第 n 页时，前面的也得排一遍
+      return r;
+    }
+    // 把一批图排进这条流
+    put(f, posts) {
+      const from = BM.subName(f.sub);
+      for (const p of posts) {
+        if (f.ids.has(p.id)) continue;
+        f.ids.add(p.id);
+        f.last = BM.whenOf(p) || f.last - 6e4; // 没有日期就紧跟在前一张后面
+        f.buf.push([f.last, Object.assign(p, { from })]);
+      }
+      f.buf.sort((a, b) => b[0] - a[0]);
+    }
+    async fill(f, plan, signal, errors) {
+      try {
+        f.plan ||= await f.src.plan(BM.expand(f.sub.state));
+        const r = await f.src.page(f.plan, f.n + 1, signal), test = BM.makeFilter(BM.expand(f.sub.state), { localTags: f.plan.local, blacklist: [] });
+        f.n++;
+        f.done = !r.more;
+        this.put(f, r.posts.filter((p) => !test(p)));
+      } catch (e) {
+        if (signal?.aborted || e.name === 'AbortError') throw e;
+        f.done = true;
+        errors.add(`${BM.siteOf(f.sub.host).short}：${e.message}`); // 同一个站的几个关注一起出错，只说一次
+      }
+    }
+    async next(plan, signal) {
+      const posts = [], errors = new Set(), { flows, seen } = plan;
+      while (posts.length < SIZE) {
+        // 有一条流空了，就不知道下一张该轮到谁，得先补上。手里已经有一些图时先交出去，下次再补。
+        const dry = flows.filter((f) => !f.buf.length && !f.done);
+        if (dry.length) { if (posts.length >= 8) break; await Promise.all(dry.map((f) => this.fill(f, plan, signal, errors))); continue; }
+        const f = flows.reduce((a, b) => (b.buf.length && (!a || b.buf[0][0] > a.buf[0][0]) ? b : a), null);
+        if (!f) break;
+        const p = f.buf.shift()[1], twin = seen.get(keyOf(p));
+        if (!twin) { seen.set(keyOf(p), p); posts.push(p); continue; }
+        if (twin.site !== p.site) (twin.twins ||= []).push(p);
+      }
+      return { posts, more: flows.some((f) => f.buf.length || !f.done), errors: [...errors] };
+    }
+  };
+
+  // ---------- 动作 ----------
+  Object.assign(BM.act, {
+    follow({ host, name, state, type }) {
+      const clean = BM.subState(state), id = `${host}|${JSON.stringify(clean)}`;
+      if (BM.subList().some((s) => s.id === id)) throw new Error('已经关注过了');
+      const s = { id, host, name, type, state: clean };
+      write((l) => [...l, s]);
+      return BM.act.refreshSub(s); // 先存下最近的几张，打开关注页时马上能看到
     },
-  };
-  BM.freshCount = (subs) => (subs || []).reduce((a, s) => a + (s.fresh || 0), 0);
-
-  // 油猴没有后台，只能趁图站页面开着的时候查。几个标签页同时开着也只查一次。
-  BM.watchSubs = () => {
-    const due = async () => {
-      if (!(await store.get('subs', [])).length) return;
-      if (Date.now() - (await store.get('subsAt', 0)) < Math.max(15, BM.settings.subsMinutes || 60) * 60e3) return;
-      store.set('subsAt', Date.now());
-      await BM.act.checkSubs();
-    };
-    setTimeout(due, 5000);
-    setInterval(due, 60e3);
-  };
-
-  BM.renderSubs = async (box) => {
-    const subs = [...(await store.get('subs', []))].sort((a, b) => (b.fresh || 0) - (a.fresh || 0));
-    const { h } = BM, ago = (t) => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? '刚查过' : m < 60 ? `${m} 分钟前查过` : m < 2880 ? `${Math.round(m / 60)} 小时前查过` : `${Math.round(m / 1440)} 天前查过`; };
-    box.replaceChildren(...(subs.length ? subs.map((s) => h('div', { class: 'sub' },
-      h('button', { class: 'nm', type: 'button', title: '打开并标为已看', onclick: () => BM.act.openSub(s.id) }, s.name),
-      s.fresh ? h('span', { class: 'n' }, `${s.fresh}${s.fresh >= (BM.settings.limit || 40) ? '+' : ''} 张新图`) : h('span'),
-      h('button', { class: 'rm', type: 'button', title: '不再追更', 'aria-label': `不再追更 ${s.name}`, onclick: () => { BM.act.unfollow(s.id); BM.renderSubs(box); } }, '×'),
-      s.thumbs?.length ? h('div', { class: 'th' }, s.thumbs.map((u) => h('img', { src: u, alt: '', referrerPolicy: 'no-referrer' }))) : null,
-      h('div', { class: 'm dim small' }, `${BM.siteOf(s.host)?.short || s.host}，${s.err ? s.err : ago(s.at)}`)))
-      : [h('div', { class: 'dim small' }, '还没有追更。在图站搜好标签后，点图墙上方的「追更」。')]));
-  };
+    unfollow(id) { write((l) => l.filter((s) => s.id !== id)); BM.kv.remove(`f:${id}`); },
+    async openSub(id) {
+      const s = BM.subList().find((x) => x.id === id), src = new BM.SiteSource(BM.siteOf(s.host), BM.http), state = BM.expand(s.state);
+      BM.openTab(src.url(state, await src.plan(state), 1));
+    },
+    // 重新存一遍最近的几张。返回和原来的一不一样。
+    async refreshSub(s) {
+      const site = BM.siteOf(s.host), key = `f:${s.id}`, at = Date.now();
+      if (!site) return false;
+      let err = '', changed = false;
+      try {
+        const state = BM.expand(s.state), src = new BM.SiteSource(site, BM.http), plan = await src.plan(state), r = await src.page(plan, 1);
+        if (!BM.subList().some((x) => x.id === s.id)) return false; // 取的时候已经取消关注了
+        const test = BM.makeFilter(state, { localTags: plan.local, blacklist: BM.parseBlacklist(BM.settings.blacklist) });
+        const posts = r.posts.filter((p) => !test(p)).slice(0, KEEP), old = BM.kv.get([key])[key] || [], ids = (l) => l.map((p) => p.id).join();
+        // 之前有图、这次一张都没有，多半是站点抽风，留着旧的。
+        if (posts.length || !old.length) { changed = ids(posts) !== ids(old); BM.kv.set({ [key]: posts.map((p, i) => ({ ...BM.packPost(p), partial: p.partial, guess: p.guess, savedAt: BM.whenOf(p) || at - i * 6e4 })) }); }
+      } catch (e) { err = e.message; }
+      write((l) => l.map((x) => (x.id === s.id ? { ...x, at, err } : x)));
+      return changed;
+    },
+    // 同一个站一个一个来，不同的站同时进行。返回有没有哪个变了。
+    async refreshSubs(subs, onStep) {
+      const by = new Map();
+      let n = 0, changed = false;
+      for (const s of subs) by.has(s.host) ? by.get(s.host).push(s) : by.set(s.host, [s]);
+      await Promise.all([...by.values()].map(async (l) => { for (const s of l) {
+        if (BM.subList().some((x) => x.id === s.id) && (await BM.act.refreshSub(s))) changed = true;
+        onStep?.(++n, subs.length);
+      } }));
+      return changed;
+    },
+  });
 })();
 
 // ===== download.js =====
@@ -1648,7 +1811,8 @@ summary:hover{color:var(--fg)}
       it.job.files.push({ name: it.filename.replace(/^booru\//, ''), blob: await BM.blob(it.url) });
       if (it.tags) it.job.files.push({ name: txtName(it.filename).replace(/^booru\//, ''), blob: new Blob([it.tags]) });
     } else if (BM.dlFolders()) {
-      await viaBrowser(it.url, it.filename);
+      if (BM.refOf(it.url)) { const b = await BM.blob(it.url); await viaBrowser(b, it.filename).catch(() => BM.saveBlob(b, BM.flatName(it.filename))); } // 浏览器自己去下会被转走
+      else await viaBrowser(it.url, it.filename);
       // 油猴默认只放行图片和视频的扩展名，.txt 存不进子文件夹时就直接存。
       if (it.tags) await viaBrowser('data:text/plain;charset=utf-8,' + encodeURIComponent(it.tags), txtName(it.filename)).catch(() => BM.saveBlob(new Blob([it.tags], { type: 'text/plain' }), BM.flatName(txtName(it.filename))));
     } else {
@@ -1855,13 +2019,10 @@ summary:hover{color:var(--fg)}
       if (site) {
         const others = BM.allSites().filter((s) => s.host !== site.host && !BM.settings.disabled[s.host]);
         const go = (view, label, title) => h('button', { type: 'button', title, onclick: () => BM.openTab(BM.hubUrl(view, view === 'search' ? app.state : null)) }, label);
-        const fresh = h('i', { class: 'fresh', hidden: true }), subs = go('subs', ['追更', fresh], '查看追更的搜索');
-        const count = (l) => { const n = BM.freshCount(l); fresh.textContent = n > 99 ? '99+' : n; fresh.hidden = !n; };
-        BM.store.get('subs', []).then(count);
-        BM.store.on('subs', count);
-        el.append(h('div', { class: 'hubs' },
+        const subs = go('subs', '关注', '看关注的画师、作品');
+        el.append(h('div', { class: 'hubs' }, subs,
           h('button', { type: 'button', title: '带着同样的条件去别的站', onclick: (e) => app.menu(e.currentTarget, others.map((s) => ({ label: s.short, run: () => app.jump(s) }))) }, '去别站搜'),
-          go('search', '多站搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), subs, go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
+          go('search', '多站搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
       }
 
       this.tagBody = h('div', {});
@@ -1965,15 +2126,18 @@ summary:hover{color:var(--fg)}
     sync() { for (const f of this.syncs) f(); }
   };
 
-  // 一行标签：＋加入 －排除 图钉常用，点名字则换成只搜它。
-  BM.tagRow = (app, t, type, n) => {
+  // 一行标签：＋加入 －排除 人像关注 图钉常用，点名字则换成只搜它。
+  BM.tagRow = (app, t, type, n, post) => {
     const zh = BM.tr(t), has = app.state.tags;
+    // 画师、作品、角色旁边的关注按钮
+    const host = BM.canFollow(type) && app.subHost(t, post), on = host && !!BM.subOf(host, t);
+    const fol = host && h('button', { type: 'button', class: 'fol', 'aria-pressed': String(on), title: on ? '已关注，点击取消' : '关注', 'aria-label': `${on ? '取消关注' : '关注'} ${t}`, onclick: (e) => app.followTag(e.currentTarget, t, type, post) }, icon(on ? 'followed' : 'follow', 14));
     return h('div', { class: 'tg' },
       h('button', { type: 'button', title: '加进搜索', 'aria-label': `加进搜索 ${t}`, onclick: () => app.addTag(t) }, '+'),
       h('button', { type: 'button', title: '排除', 'aria-label': `排除 ${t}`, onclick: () => app.addTag('-' + t) }, '−'),
-      h('span', { class: `n t-${type}`, title: `${t}\n点击只搜它`, style: has.includes(t) ? { fontWeight: '700' } : {}, onclick: (e) => (e.ctrlKey || e.metaKey ? app.openTag(t) : app.setState({ tags: [t] }, { from: 'tag' })) }, t.replace(/_/g, ' '), zh && zh !== t && h('i', {}, zh)),
+      h('span', { class: `n t-${type}`, title: `${t}\n点击只搜它`, style: has.includes(t) ? { fontWeight: '700' } : {}, onclick: (e) => (e.ctrlKey || e.metaKey ? app.openTag(t) : app.setState({ tags: [t] }, { from: 'tag' })) }, t.replace(/_/g, ' '), zh && zh !== t && h('i', {}, zh)), fol,
       h('button', { type: 'button', class: 'pin', title: '放进常用', 'aria-label': `放进常用 ${t}`, onclick: () => { if (!BM.settings.pinned.includes(t)) app.savePref({ pinned: [...BM.settings.pinned, t] }); } }, icon('pin', 12)),
-      n && h('span', { class: 'c' }, n));
+      n ? h('span', { class: 'c' }, n) : null);
   };
 
   // ---------- 搜索框 ----------
@@ -2114,7 +2278,7 @@ summary:hover{color:var(--fg)}
       this.pickBtn = b('check', '多选', () => app.setPicking(!app.picking), '点选多张后批量下载或收藏。也可以直接 Shift 点图');
       this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat,
         b('play', '放映', () => app.slideshow(), '全屏自动播放'),
-        app.canFollow && b('bell', '追更', () => app.follow(), '定时检查这个搜索有没有新图'),
+        app.canFollow && b('follow', '关注', () => app.follow(), '关注这个搜索，作品会放进关注页'),
         this.pickBtn);
       this.wall = h('div', { class: 'wall' });
       this.tail = h('div', { class: 'tail' });
@@ -2179,12 +2343,12 @@ summary:hover{color:var(--fg)}
       if (src) {
         media = h('img', { alt: p.tags.slice(0, 8).join(' '), loading: 'lazy', decoding: 'async', style: box, draggable: 'false' });
         const big = p.guess && BM.settings.quality !== 'low' && this.px > 320 ? p.guess : '';
-        media.addEventListener('error', () => { if (big && media.src !== src) media.src = src; else media.replaceWith(h('div', { class: 'missing' }, '缩略图加载失败')); });
+        const missing = () => media.replaceWith(h('div', { class: 'missing' }, '缩略图加载失败'));
         media.addEventListener('load', () => {
           // Gelbooru 网页不给尺寸，用缩略图的比例补上，横竖筛选才能用。
           if (!p.ratio && media.naturalWidth) { p.ratio = media.naturalWidth / media.naturalHeight; app.learnedRatio(); }
         });
-        media.src = big || src;
+        BM.setImg(media, big || src, big ? () => BM.setImg(media, src, missing) : missing);
       } else media = h('div', { class: 'missing' }, p.file ? '没有缩略图' : '这张要登录或更高会员等级才能看');
       const a = h('a', { href: p.url, target: app.site ? null : '_blank', rel: 'noreferrer' }, media);
       const c = h('div', { class: 'card', dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
@@ -2206,7 +2370,7 @@ summary:hover{color:var(--fg)}
       const from = `${p.source || ''}|${!!p.partial}`;
       if (c._from !== from) { c._from = from; c.querySelector('.src').replaceChildren(...this.srcLink(p)); }
       const tags = [];
-      if (!app.site) tags.push(h('span', { class: 'badge' }, BM.siteOf(p.site)?.short || p.site));
+      if (!app.site) tags.push(h('span', { class: 'badge' }, p.from || BM.siteOf(p.site)?.short || p.site));
       if (p.kind === 'video') tags.push(h('span', { class: 'badge' }, '▶ ' + (BM.fmtDur(p.duration) || '视频')));
       else if (p.kind === 'gif') tags.push(h('span', { class: 'badge' }, '动图'));
       if (c._long) tags.push(h('span', { class: 'badge' }, '长图'));
@@ -2372,7 +2536,7 @@ summary:hover{color:var(--fg)}
       else if (!post.file && !post.sample) this.setHud('原图不可用：要登录或更高会员等级');
       else this.load(post);
       const i = this.list.indexOf(post);
-      for (const p of this.list.slice(i + 1, i + 3)) if (p.kind === 'still' && (p.sample || p.file)) new Image().src = p.sample || p.file;
+      for (const p of this.list.slice(i + 1, i + 3)) if (p.kind === 'still' && (p.sample || p.file) && BM.canShow(p.sample || p.file)) new Image().src = p.sample || p.file;
       if (!this.fixed && i > this.list.length - 6) app.onTail();
     }
     load(post) {
@@ -2381,8 +2545,8 @@ summary:hover{color:var(--fg)}
         if (!chain[k]) return;
         const im = new Image();
         im.onload = () => { if (this.post === post && this.el) { this.setImage(im.src, false, im); this.setHud(k + 1 < chain.length ? '正在载入原图…' : ''); step(k + 1); } };
-        im.onerror = () => { if (this.post !== post) return; if (chain[k + 1]) step(k + 1); else this.setHud('原图载入失败，按 O 去原站看'); };
-        im.src = chain[k];
+        const fail = () => { if (this.post !== post) return; if (chain[k + 1]) step(k + 1); else this.setHud('原图载入失败，按 O 去原站看'); };
+        BM.setImg(im, chain[k], fail);
       };
       this.setHud('载入中…');
       step(0);
@@ -2395,7 +2559,8 @@ summary:hover{color:var(--fg)}
     // 尺寸以原图为准，这样换图时画面不跳。
     base() { const p = this.post, m = this.media; return p.w ? [p.w, p.h] : [m?.naturalWidth || m?.videoWidth || 1, m?.naturalHeight || m?.videoHeight || 1]; }
     setImage(src, first, ready) {
-      const im = ready || h('img', { src });
+      const im = ready || h('img', {});
+      if (!ready) BM.setImg(im, src);
       im.className = 'pic'; im.draggable = false; im.alt = '';
       this.media?.isConnected && BM.drop(this.media);
       this.media = im;
@@ -2405,11 +2570,19 @@ summary:hover{color:var(--fg)}
     setPoster(src) { BM.drop(this.media); this.media = null; if (src) this.setImage(src, true); }
     setVideo(src, mute) {
       if (!src) return this.setHud('视频不可用');
+      if (BM.isDan(location.host) && !BM.canShow(src)) return this.setHud('Danbooru 的页面放不了别的站的视频，按 O 去原站看');
+      if (this.clip) this.clip = URL.revokeObjectURL(this.clip);
       const v = h('video', { src, controls: true, loop: !this.sliding, autoplay: true, playsInline: true, class: 'pic' });
       v.volume = this.volume; v.muted = !!mute;
       v.addEventListener('volumechange', () => (this.volume = v.volume));
       v.addEventListener('loadedmetadata', () => { if (!this.touched) this.fit(); });
-      v.addEventListener('error', () => this.setHud('视频载入失败，按 O 去原站看'));
+      const fail = () => this.media === v && this.setHud('视频载入失败，按 O 去原站看');
+      v.onerror = () => {
+        v.onerror = fail;
+        if (!BM.isHub()) return fail();
+        this.setHud('载入中…'); // 只能整个取回来再放
+        BM.blob(src).then((b) => { if (this.media !== v) return; v.src = this.clip = URL.createObjectURL(b); this.setHud(''); v.play().catch(() => {}); }, fail);
+      };
       v.addEventListener('ended', () => this.sliding && this.go(1));
       BM.drop(this.media);
       this.media = v; this.touched = false;
@@ -2569,7 +2742,7 @@ summary:hover{color:var(--fg)}
           kv('上传', [BM.fmtDate(p.created), p.uploader].filter(Boolean).join('，')), kv('来源', srcLink || p.source),
           kv('同组', p.parent || p.hasChildren ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.jumpTag(`parent:${p.parent || p.id}`); } }, '看这一组') : ''),
           kv('同图', p.twins ? p.twins.map((t) => h('a', { href: t.url, target: '_blank', rel: 'noopener', style: { marginRight: '8px' } }, BM.siteOf(t.site)?.short)) : '')),
-        h('div', { class: 'tags' }, BM.TYPES.filter((t) => groups[t]).flatMap((ty) => [h('h4', {}, BM.TYPE_NAMES[ty]), ...groups[ty].map((t) => BM.tagRow({ ...app.tagApi, setState: () => this.jumpTag(t) }, t, ty))])),
+        h('div', { class: 'tags' }, BM.TYPES.filter((t) => groups[t]).flatMap((ty) => [h('h4', {}, BM.TYPE_NAMES[ty]), ...groups[ty].map((t) => BM.tagRow({ ...app.tagApi, setState: () => this.jumpTag(t) }, t, ty, 0, p))])),
         h('details', {}, h('summary', {}, '快捷键'), h('dl', { class: 'kv' }, HELP.map(([k, v]) => kv(k, v)))));
       this.side.scrollTop = keep;
     }
@@ -2618,6 +2791,7 @@ summary:hover{color:var(--fg)}
       this.searchSoon = BM.debounce(() => this.search(), 260);
       const retr = BM.debounce(() => { this.panel.sync(); this.panel.renderTags(this.visible); if (this.viewer.isOpen) this.viewer.renderSide(); }, 150);
       BM.onTr(retr);
+      BM.onSubs(retr);
       BM.store.on('settings', (v) => { // 别的标签页改了设置
         const old = { ...BM.settings };
         Object.assign(BM.settings, v);
@@ -2627,7 +2801,7 @@ summary:hover{color:var(--fg)}
       BM.store.on('presets', () => this.panel.renderPresets());
       BM.dl.onChange((ev) => this.dlPill(ev));
       // 给看图器里的标签行用，排除"只搜它"以外的行为差异
-      this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加进搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p) };
+      this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加进搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
     }
     get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
     canFav(p) { return !!(this.canFavSite && p.site === this.site.host); }
@@ -2661,17 +2835,7 @@ summary:hover{color:var(--fg)}
       const src = new BM.SiteSource(site, BM.http);
       BM.openTab(BM.buildListUrl(site, this.state, await src.plan(this.state)));
     }
-    describe(s) {
-      const bits = s.tags.map((t) => { const n = t.replace(/^[-~]/, ''); return (t[0] === '-' ? '不要' : '') + (BM.tr(n) || n.replace(/_/g, ' ')); });
-      if (s.ratings.length) bits.push('分级 ' + s.ratings.join('').toUpperCase());
-      if (s.order) bits.push({ score: '按评分', fav: '按收藏', rank: '热度', random: '随机', comment: '按评论', updated: '按更新', mpixels: '按像素', filesize: '按大小' }[s.order]);
-      if (s.score) bits.push('评分 ' + s.score); if (s.fav) bits.push('收藏 ' + s.fav);
-      if (s.ageN) bits.push(`近 ${s.ageN}${{ d: '天', w: '周', m: '月', y: '年' }[s.ageU]}`);
-      if (s.orient) bits.push({ land: '横图', port: '竖图', square: '方图' }[s.orient]);
-      if (s.hires) bits.push('大图');
-      if (s.excl.length) bits.push('不看' + s.excl.map((k) => BM.EXCL[k]?.name).join('、'));
-      return bits.join('，') || '全部图片';
-    }
+    describe(s) { return BM.describe(s); }
 
     // ---------- 设置 ----------
     async savePref(p, quiet) {
@@ -2915,12 +3079,28 @@ summary:hover{color:var(--fg)}
       this.grid.refreshAll();
       if (c?.isConnected) { const r = c.getBoundingClientRect(); if (r.bottom < 60 || r.top > innerHeight - 60) c.scrollIntoView({ block: 'center' }); }
     }
-    async follow() {
-      try {
-        const name = this.describe(this.state);
-        BM.act.follow({ host: this.site.host, name, state: BM.compact(this.state), last: Math.max(0, ...this.posts.map((p) => +p.id)) });
-        this.toast(`已追更「${name}」，有新图时面板的「追更」会显示数字`);
-      } catch (e) { this.toast(e.message, true); }
+    // ---------- 关注 ----------
+    // 关注图墙上方的整个搜索
+    follow() {
+      const state = BM.subState(this.state);
+      if (!Object.keys(state).length) return this.toast('先搜一个画师、作品或标签，再关注', true);
+      const t = state.tags?.length === 1 ? state.tags[0] : '', type = t && BM.canFollow(BM.typeOf(t)) ? BM.typeOf(t) : 'search';
+      this.subscribe({ host: this.site.host, name: this.describe(BM.expand(state)), type, state });
+    }
+    subscribe(o) {
+      try { BM.act.follow(o); } catch (e) { return this.toast(e.message, true); }
+      this.toast(`已关注「${o.name}」，作品都在「关注」里`);
+    }
+    // 聚合页没有单一站点，就用图所在的站。
+    subHost(t, post) { return post?.site || this.site?.host || this.visible.find((p) => p.tagSet.has(t))?.site; }
+    // 标签旁的关注按钮：没订就订，订了就取消。正开着筛选时，问一下要不要一起带上。
+    followTag(anchor, t, type, post) {
+      const host = this.subHost(t, post), old = BM.subOf(host, t), name = BM.tr(t) || t.replace(/_/g, ' ');
+      if (!host) return;
+      if (old) { BM.act.unfollow(old.id); return this.toast(`已取消关注「${name}」`); }
+      const f = BM.subState(this.filtersOnly()), go = (extra) => this.subscribe({ host, name: Object.keys(extra).length ? this.describe(BM.expand({ ...extra, tags: [t] })) : name, type, state: { ...extra, tags: [t] } });
+      if (!Object.keys(f).length) return go({});
+      this.menu(anchor, [{ label: `关注「${name}」的全部作品`, run: () => go({}) }, { label: `只要符合筛选的：${this.describe(BM.expand(f))}`, run: () => go(f) }]);
     }
     askPage(anchor) {
       const i = h('input', { type: 'text', inputmode: 'numeric', placeholder: '页码，回车跳转' });
@@ -2996,11 +3176,13 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);margin:0;fle
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 a{color:var(--acc)}
 .dim{color:var(--dim)}.small{font-size:12px}
-.sub{display:grid;grid-template-columns:1fr auto auto;gap:2px 6px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
-.sub .nm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:none;padding:0;height:auto;font-weight:500}.sub .nm:hover{text-decoration:underline;background:none}
-.sub .n{background:#d9443f;color:#fff;border-radius:9px;padding:0 7px;font-size:12px;line-height:18px}
-.sub .m{grid-column:1/-1}.sub .th{grid-column:1/-1;display:flex;gap:4px}.sub .th img{height:64px;border-radius:4px;background:var(--ctl)}
-.sub .rm{background:none;padding:0 6px;height:24px;color:var(--dim)}
+.subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
+.sub{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;margin:0 -7px}
+.sub .nm{flex:1;min-width:0;justify-content:flex-start;gap:7px;height:28px;padding:0 7px;background:none}.sub .nm span{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}.sub .nm small{flex:0 9 auto;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--dim)}.sub .nm[aria-pressed=true] small{color:inherit}
+.sub:hover .nm{background:var(--ctl)}.sub .nm[aria-pressed=true]{background:var(--acc);color:var(--on)}.sub .nm[aria-pressed=true] span{color:inherit}
+.sub .ic{width:26px;height:28px;padding:0;background:none;color:var(--dim);opacity:0}.sub:hover .ic,.sub .ic:focus-visible{opacity:1}.sub .ic:hover{color:var(--fg);background:var(--ctl2)}
+.sub .why{flex-basis:100%;font-size:12px;color:#d9443f;padding:0 7px 4px}
+.feedbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px}.feedbar .dim{margin:0 auto 0 6px}
 
 .sw{display:flex;align-items:center;gap:8px;cursor:pointer}
 
@@ -3020,29 +3202,102 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 .bars button{display:block;background:none;padding:0;height:24px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bars button:hover{text-decoration:underline;background:none}
 .bars i{display:block;height:10px;border-radius:0 3px 3px 0;background:var(--acc)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
-@media(max-width:820px){.cols{grid-template-columns:1fr}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
+@media(hover:none){.sub .ic{opacity:1;width:34px}}
+@media(max-width:820px){.subs{max-height:210px;overflow:auto;padding:0 7px}.cols{grid-template-columns:1fr}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
 `;
 })();
 
+// ===== feed.js =====
+// 关注页：左边是关注名单，右边是所有关注的作品合成的一面图墙。图墙本身由聚合页的 App 负责，这里只管名单和顶栏。
+(() => {
+  const BM = NS.BM, { h, icon } = BM;
+  const GROUPS = [['artist', '画师'], ['copyright', '作品'], ['character', '角色'], ['search', '搜索']];
+  const ago = (t) => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? '刚更新过' : m < 60 ? `${m} 分钟前更新` : m < 2880 ? `${Math.round(m / 60)} 小时前更新` : `${Math.round(m / 1440)} 天前更新`; };
+
+  // reload：重新铺图墙；toast：弹提示。
+  BM.makeFeed = ({ reload, toast }) => {
+    const side = h('div', { class: 'subs' }), bar = h('div', { class: 'feedbar' });
+    let sel = null, busy = '';
+    const nameOf = BM.subName, siteOf = (s) => BM.siteOf(s.host)?.short || s.host;
+    // 名字后面的小字：有重名时写上是哪个站，再写附带的筛选。
+    const noteOf = (s) => [BM.subList().some((x) => x.id !== s.id && nameOf(x) === nameOf(s)) && siteOf(s), BM.subExtra(s)].filter(Boolean).join('，');
+    // 正在看的那一个；总共只关注了一个时，不用点就是它。
+    const picked = () => { const l = BM.subList(); return l.find((s) => s.id === sel) || (l.length === 1 ? l[0] : null); };
+    const show = (id) => { sel = id; draw(); scrollTo({ top: 0 }); reload(); };
+
+    const name = (kids, on, fn, title) => h('button', { type: 'button', class: 'nm', 'aria-pressed': String(on), onclick: fn, title }, kids);
+    const row = (s) => h('div', { class: 'sub' },
+      name([h('span', { class: `t-${BM.subType(s)}` }, nameOf(s)), noteOf(s) && h('small', {}, noteOf(s))], picked()?.id === s.id, () => show(s.id), `${s.state.tags?.join(' ') || s.name}\n${siteOf(s)}\n点击只看它`),
+      h('button', { type: 'button', class: 'ic', title: `去 ${siteOf(s)} 看`, 'aria-label': `在原站看 ${s.name}`, onclick: () => BM.act.openSub(s.id) }, icon('open', 14)),
+      h('button', { type: 'button', class: 'ic', title: '取消关注', 'aria-label': `取消关注 ${s.name}`, onclick: () => { if (sel === s.id) sel = null; BM.act.unfollow(s.id); toast(`已取消关注「${nameOf(s)}」`); reload(); } }, icon('close', 14)),
+      s.err && h('div', { class: 'why' }, `没取到：${s.err}`));
+
+    function draw() {
+      const subs = BM.subList();
+      if (!subs.length) {
+        side.replaceChildren(h('p', { class: 'dim' }, '还没有关注。打开任意图站，在左侧「图中标签」里点画师或作品名旁边的人像图标就行。看图器的信息栏里也有。'));
+        return bar.replaceChildren();
+      }
+      side.replaceChildren(...[
+        subs.length > 1 && h('div', { class: 'sub' }, name('全部关注', !picked(), () => show(null), '所有关注的作品合在一起，新的在前')),
+        ...GROUPS.flatMap(([k, label]) => {
+          const l = subs.filter((s) => BM.subType(s) === k).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+          return l.length ? [h('h3', {}, label), ...l.map(row)] : [];
+        })].filter(Boolean));
+      const one = picked(), last = one ? one.at : Math.max(...subs.map((s) => s.at || 0));
+      bar.replaceChildren(h('span', { class: 'dim small' }, busy || (last ? ago(last) : '')),
+        h('button', { type: 'button', disabled: !!busy, onclick: () => refresh(one ? [one] : BM.subList(), true) }, '刷新'));
+    }
+
+    async function refresh(subs, manual) {
+      if (busy || !subs.length) return;
+      let changed = false;
+      busy = `正在更新 0 / ${subs.length}`; draw();
+      try { changed = await BM.act.refreshSubs(subs, (i, n) => { busy = `正在更新 ${i} / ${n}`; draw(); }); } finally { busy = ''; draw(); }
+      if (manual) return changed || picked() ? reload() : toast('已经是最新的了');
+      // 只看一个时本来就是现取的；已经往下翻了就不打断，免得图突然全换掉。
+      if (changed && !picked() && scrollY < 300) reload();
+    }
+
+    return {
+      side, bar, draw, source: new BM.FeedSource(() => (picked() ? [picked()] : BM.subList()), BM.http),
+      // 打开关注页：先铺已经存下的，再去更新超过 5 分钟没更新、上次没取到、或者还没存过图的。
+      start() {
+        sel = null; draw();
+        const subs = BM.subList(), got = BM.kv.get(subs.map((s) => `f:${s.id}`));
+        refresh(subs.filter((s) => s.err || !got[`f:${s.id}`] || Date.now() - (s.at || 0) >= 5 * 60e3));
+      },
+    };
+  };
+})();
+
 // ===== hub.js =====
-// 聚合页：多站一起搜、本地收藏、追更、口味、设置。
+// 聚合页：多站一起搜、本地收藏、关注、口味、设置。
 // 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
 (() => {
   const BM = NS.BM, { h } = BM;
   const HASH = '#bmhub=';
   BM.isHub = () => location.hash.startsWith(HASH);
-  // Danbooru、e621 的安全策略不让页面显示别站的图，这时借用 Safebooru.org。
+  // 借哪个站的页面：
+  // Danbooru 的图片服务器要过人机验证，只有在它自己的页面上，浏览器才会带上验证记录。所以名单里有它的图，就借它的页面。
+  // 其他情况借当前这个站的；e621、AIBooru 的页面不让显示别的站的图，改借 Safebooru.org。
+  const PAGES = { moebooru: '/static/more', danbooru: '/static/keyboard_shortcuts' };
+  const danOf = (view) => (view === 'subs' ? BM.subList().map((s) => s.host) : view === 'stars' ? GM_listValues().filter((k) => k.startsWith('c:')).map((k) => k.split(':')[1]) : []).filter(BM.isDan);
   BM.hubUrl = (view, state) => {
-    const here = BM.siteOf(location.host), ok = here && !here.custom && /^(moebooru|gelbooru|gelbooru02|safebooru)$/.test(here.engine), site = ok ? here : BM.siteOf('safebooru.org');
+    const here = BM.siteOf(location.host), dan = danOf(view);
+    let site = here && !here.custom && (BM.isDan(here.host) || /^(moebooru|gelbooru|gelbooru02|safebooru)$/.test(here.engine)) ? here : BM.siteOf('safebooru.org');
+    if (dan.length && !dan.includes(site.host)) site = BM.siteOf(dan.includes('danbooru.donmai.us') ? 'danbooru.donmai.us' : dan[0]);
     const q = state && BM.compact(state);
-    return site.base + (site.engine === 'moebooru' ? '/static/more' : '/index.php?page=help&topic=cheatsheet') + HASH + view + (q && Object.keys(q).length ? '=' + encodeURIComponent(JSON.stringify(q)) : '');
+    return site.base + (PAGES[site.engine] || '/index.php?page=help&topic=cheatsheet') + HASH + view + (q && Object.keys(q).length ? '=' + encodeURIComponent(JSON.stringify(q)) : '');
   };
+  // 借来的页面是不是真的打开了。人机验证页、维护页不能盖住，否则验证永远过不去。
+  BM.hubReady = () => !/^just a moment/i.test(document.title) && (!BM.isDan(location.host) || !!document.querySelector('meta[name="csrf-token"]'));
 
   BM.runHub = async () => {
   const css = () => { const dark = matchMedia('(prefers-color-scheme: dark)').matches; BM.setTheme(dark ? { bg: '#1e1f2b', fg: '#d9dbe6', acc: '#3b9ce8', on: '#fff', dark } : { bg: '#fbfbfd', fg: '#262832', acc: '#0b6bc2', on: '#fff', dark }); };
   css();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', css);
-  document.head.append(h('meta', { name: 'referrer', content: 'no-referrer' })); // 有的站看到别站来源就不给图
+  if (!BM.isDan(location.host)) document.head.append(h('meta', { name: 'referrer', content: 'no-referrer' })); // 有的站看到别站来源就不给图
   document.querySelectorAll('link[rel~=icon]').forEach((l) => BM.drop(l));
   document.head.append(h('link', { rel: 'icon', href: BM.ICON }));
 
@@ -3054,15 +3309,16 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
 
-  const VIEWS = { search: '多站一起搜', stars: '本地收藏', subs: '追更', taste: '我的口味', settings: '设置' };
-  const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => (location.hash = HASH + k) }, v)]));
+  const VIEWS = { search: '多站一起搜', subs: '关注', stars: '本地收藏', taste: '我的口味', settings: '设置' };
+  const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
   nav.append(...Object.values(tabs));
 
   const allStars = async () => Object.entries(BM.kv.get(null)).filter(([k]) => k.startsWith('c:')).map(([, v]) => BM.makePost({ ...v }));
 
   // ---------- 图墙：搜索和收藏共用一个 App ----------
   let app, mode;
-  const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' });
+  const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' }), pbox = h('div', {});
+  const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), toast: (...a) => app.toast(...a) });
   wrap.append(left, right);
   const usable = BM.allSites().filter((s) => !BM.settings.disabled[s.host] && (!s.apiKey || BM.settings.creds[s.host]?.key));
   let picked = (await BM.store.get('hubSites', ['safebooru.donmai.us', 'yande.re', 'safebooru.org', 'gelbooru.com'])).filter((x) => usable.some((s) => s.host === x));
@@ -3085,19 +3341,24 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     if (!app) {
       app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: () => mode === 'stars' && app.search(true) });
       document.documentElement.append(app.ovHost);
-      left.append(srcs, app.panel.host);
-      right.append(app.grid.host);
+      pbox.append(app.panel.host);
+      left.append(srcs, feed.side, pbox);
+      right.append(feed.bar, app.grid.host);
       app.watchPanel();
     }
     srcs.hidden = m !== 'search';
+    // 关注页左边放名单，筛选面板收进图墙上方的「筛选」按钮里。
+    feed.side.hidden = feed.bar.hidden = m !== 'subs';
+    pbox.hidden = m === 'subs';
     if (mode === m && !state) return;
     mode = m;
-    app.source = m === 'search' ? multi() : new BM.LocalSource(allStars, BM.http);
+    app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : new BM.LocalSource(allStars, BM.http);
     app.state = state || BM.emptyState();
     app.tagApi.state = app.state;
     app.panel.sync();
     app.plan = null;
     app.search(true, 1, { silent: true });
+    if (m === 'subs') feed.start();
   }
 
   // ---------- 口味 ----------
@@ -3147,7 +3408,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       F('', h('div', { class: 'small dim' }, folders ? '油猴的下载模式是「浏览器 API」，会按斜杠存进子文件夹。' : '油猴现在的下载模式存不了子文件夹，斜杠会换成横杠。想分文件夹：批量下载时用「打包 zip」，或到油猴的设置里（配置模式选「高级」）把下载模式改成「浏览器 API」。')),
       F('', ck('sidecar', '同时存一个同名 .txt，写入全部标签')),
       h('p', { class: 'small dim' }, '逐张下载时，浏览器第一次会问能不能下载多个文件，选允许；如果每张都弹保存窗口，到浏览器的下载设置里关掉「下载前询问每个文件的保存位置」。'),
-      h('h2', {}, '看图和追更'), h('p', { class: 'small dim' }, '追更只在你开着任意一个图站页面时检查。'), F('放映间隔（秒）', num('slideSec', 1, 120)), F('追更检查间隔（分钟）', num('subsMinutes', 15, 1440)),
+      h('h2', {}, '看图'), F('放映间隔（秒）', num('slideSec', 1, 120)),
       F('联网查标签中文名', ck('onlineZh', '内置词典没有时，把标签名发给 Danbooru 百科查别名')));
 
     box.append(h('h2', {}, 'API 密钥'), h('p', {}, 'Gelbooru 填了以后能按时间和尺寸筛；Rule34 填了以后能拿到完整信息，也能加入多站一起搜。不填也能用网页方式浏览。密钥只存在这个浏览器里。'));
@@ -3175,7 +3436,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     box.append(h('h2', {}, '备份'), h('div', { class: 'acts' },
       h('button', { type: 'button', onclick: async () => {
         const all = BM.kv.get(null);
-        for (const k of ['trCache', 'trPause', 'subsAt']) delete all[k];
+        for (const k in all) if (/^(trCache|trPause|subsAt|f:.+)$/.test(k)) delete all[k]; // 能重新查到的不进备份
         if (all.settings) all.settings = { ...all.settings, creds: {} }; // 密钥不进备份文件
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
@@ -3186,25 +3447,20 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   // ---------- 切换 ----------
   async function route() {
     const [v, q] = location.hash.slice(HASH.length).split(/=(.*)/s), view = VIEWS[v] ? v : 'search';
+    const to = BM.hubUrl(view, null);
+    if (danOf(view).length && new URL(to).origin !== location.origin) return location.replace(to); // 直接打开了旧网址，换到能看图的那一页
     for (const k in tabs) tabs[k].setAttribute('aria-selected', String(k === view));
     document.title = `${VIEWS[view]} - Booru 伴侣`;
     let st = null;
     if (q) try { st = BM.expand(JSON.parse(decodeURIComponent(q))); } catch {}
-    if (view === 'search' || view === 'stars') return wall(view, st);
+    if (view === 'search' || view === 'stars' || view === 'subs') return wall(view, st);
     mode = null;
     const box = h('div', { class: 'pagebody' });
     main.replaceChildren(box);
     if (view === 'taste') await taste(box);
-    else if (view === 'settings') await settings(box);
-    else {
-      const l = h('div', {}), now = h('button', { type: 'button', onclick: async () => { now.disabled = true; now.textContent = '检查中…'; await BM.act.checkSubs(); now.disabled = false; now.textContent = '现在检查'; BM.renderSubs(l); } }, '现在检查');
-      box.append(h('h2', {}, '追更'), h('p', {}, `开着图站页面时，每 ${BM.settings.subsMinutes} 分钟检查一次。点名字打开搜索，并标为已看。`), h('div', { class: 'acts' }, now), l);
-      BM.renderSubs(l);
-      redrawSubs = () => l.isConnected && BM.renderSubs(l);
-    }
+    else await settings(box);
   }
-  let redrawSubs = () => {};
-  BM.store.on('subs', () => redrawSubs());
+  BM.onSubs(() => mode === 'subs' && feed.draw());
   addEventListener('hashchange', () => (BM.isHub() ? route() : location.reload()));
   route();
   };
@@ -3217,9 +3473,16 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   if (window.top !== window.self || !root || root.dataset.booruMate) return;
   const hub = BM.isHub();
   // 聚合页借用图站的页面：尽早把原内容藏掉，不闪。
-  if (hub) BM.addCss(document, 'html{margin:0!important;padding:0!important;height:auto!important;overflow:auto!important;background:none!important}body{display:none!important}');
-  if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
-  if (!document.body) return;
+  if (hub) BM.addCss(document, 'html:not([data-bm-off]){margin:0!important;padding:0!important;height:auto!important;overflow:auto!important;background:none!important}html:not([data-bm-off]) body{display:none!important}');
+  // 借来的页面用不上：叫停它，不等脚本、样式和广告（慢的时候要十几秒）。
+  // 必须等 body 出现再停，停早了浏览器会一直不画，整页空白。
+  if (hub) {
+    if (!document.body) await new Promise((r) => { const m = new MutationObserver(() => { if (document.body) { m.disconnect(); r(); } }); m.observe(root, { childList: true }); });
+    if (!BM.hubReady()) return void (root.dataset.bmOff = ''); // 过完验证，页面会自己带着原来的网址重新打开
+    stop();
+  }
+  else if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
+  if (!hub && !document.body) return;
   await BM.loadSettings();
 
   let site = BM.siteOf(location.host), isNew = false;
@@ -3233,10 +3496,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 
   // ---------- 油猴菜单 ----------
   const menu = (label, fn, id) => { if (typeof GM_registerMenuCommand === 'function') return GM_registerMenuCommand(label, fn, { id, autoClose: true }); };
-  for (const [v, t] of [['search', '多站一起搜'], ['stars', '本地收藏'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
-  const subsMenu = (l) => { const n = BM.freshCount(l); menu(n ? `追更（${n} 张新图）` : '追更', () => BM.openTab(BM.hubUrl('subs')), 'subs'); };
-  subsMenu(await BM.store.get('subs', []));
-  BM.store.on('subs', subsMenu);
+  for (const [v, t] of [['search', '多站一起搜'], ['subs', '关注'], ['stars', '本地收藏'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
   const off = site && BM.settings.disabled[site.host];
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
 
@@ -3248,7 +3508,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     for (let i = 0; i < 10 && innerWidth > 760; i++) await BM.sleep(30);
   };
   if (narrow && hub) await fitPhone();
-  if (hub) { root.dataset.booruMate = '1'; BM.watchSubs(); return BM.runHub(); }
+  if (hub) { root.dataset.booruMate = '1'; return BM.runHub(); }
   addEventListener('hashchange', () => BM.isHub() && location.reload());
   if (off) return;
   site.base = location.origin;
@@ -3263,7 +3523,6 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   if (list && !anchor) return;
   root.dataset.booruMate = '1';
   if (narrow && list && BM.settings.layout !== 'native') await fitPhone();
-  BM.watchSubs();
   const get = BM.http, source = new BM.SiteSource(site, get);
   BM.setTheme(BM.readTheme(document));
   const retheme = BM.debounce(() => BM.setTheme(BM.readTheme(document)), 200);

@@ -1,21 +1,29 @@
-// 聚合页：多站一起搜、本地收藏、追更、口味、设置。
+// 聚合页：多站一起搜、本地收藏、关注、口味、设置。
 // 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
 (() => {
   const BM = globalThis.BM, { h } = BM;
   const HASH = '#bmhub=';
   BM.isHub = () => location.hash.startsWith(HASH);
-  // Danbooru、e621 的安全策略不让页面显示别站的图，这时借用 Safebooru.org。
+  // 借哪个站的页面：
+  // Danbooru 的图片服务器要过人机验证，只有在它自己的页面上，浏览器才会带上验证记录。所以名单里有它的图，就借它的页面。
+  // 其他情况借当前这个站的；e621、AIBooru 的页面不让显示别的站的图，改借 Safebooru.org。
+  const PAGES = { moebooru: '/static/more', danbooru: '/static/keyboard_shortcuts' };
+  const danOf = (view) => (view === 'subs' ? BM.subList().map((s) => s.host) : view === 'stars' ? GM_listValues().filter((k) => k.startsWith('c:')).map((k) => k.split(':')[1]) : []).filter(BM.isDan);
   BM.hubUrl = (view, state) => {
-    const here = BM.siteOf(location.host), ok = here && !here.custom && /^(moebooru|gelbooru|gelbooru02|safebooru)$/.test(here.engine), site = ok ? here : BM.siteOf('safebooru.org');
+    const here = BM.siteOf(location.host), dan = danOf(view);
+    let site = here && !here.custom && (BM.isDan(here.host) || /^(moebooru|gelbooru|gelbooru02|safebooru)$/.test(here.engine)) ? here : BM.siteOf('safebooru.org');
+    if (dan.length && !dan.includes(site.host)) site = BM.siteOf(dan.includes('danbooru.donmai.us') ? 'danbooru.donmai.us' : dan[0]);
     const q = state && BM.compact(state);
-    return site.base + (site.engine === 'moebooru' ? '/static/more' : '/index.php?page=help&topic=cheatsheet') + HASH + view + (q && Object.keys(q).length ? '=' + encodeURIComponent(JSON.stringify(q)) : '');
+    return site.base + (PAGES[site.engine] || '/index.php?page=help&topic=cheatsheet') + HASH + view + (q && Object.keys(q).length ? '=' + encodeURIComponent(JSON.stringify(q)) : '');
   };
+  // 借来的页面是不是真的打开了。人机验证页、维护页不能盖住，否则验证永远过不去。
+  BM.hubReady = () => !/^just a moment/i.test(document.title) && (!BM.isDan(location.host) || !!document.querySelector('meta[name="csrf-token"]'));
 
   BM.runHub = async () => {
   const css = () => { const dark = matchMedia('(prefers-color-scheme: dark)').matches; BM.setTheme(dark ? { bg: '#1e1f2b', fg: '#d9dbe6', acc: '#3b9ce8', on: '#fff', dark } : { bg: '#fbfbfd', fg: '#262832', acc: '#0b6bc2', on: '#fff', dark }); };
   css();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', css);
-  document.head.append(h('meta', { name: 'referrer', content: 'no-referrer' })); // 有的站看到别站来源就不给图
+  if (!BM.isDan(location.host)) document.head.append(h('meta', { name: 'referrer', content: 'no-referrer' })); // 有的站看到别站来源就不给图
   document.querySelectorAll('link[rel~=icon]').forEach((l) => BM.drop(l));
   document.head.append(h('link', { rel: 'icon', href: BM.ICON }));
 
@@ -27,15 +35,16 @@
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
 
-  const VIEWS = { search: '多站一起搜', stars: '本地收藏', subs: '追更', taste: '我的口味', settings: '设置' };
-  const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => (location.hash = HASH + k) }, v)]));
+  const VIEWS = { search: '多站一起搜', subs: '关注', stars: '本地收藏', taste: '我的口味', settings: '设置' };
+  const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
   nav.append(...Object.values(tabs));
 
   const allStars = async () => Object.entries(BM.kv.get(null)).filter(([k]) => k.startsWith('c:')).map(([, v]) => BM.makePost({ ...v }));
 
   // ---------- 图墙：搜索和收藏共用一个 App ----------
   let app, mode;
-  const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' });
+  const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' }), pbox = h('div', {});
+  const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), toast: (...a) => app.toast(...a) });
   wrap.append(left, right);
   const usable = BM.allSites().filter((s) => !BM.settings.disabled[s.host] && (!s.apiKey || BM.settings.creds[s.host]?.key));
   let picked = (await BM.store.get('hubSites', ['safebooru.donmai.us', 'yande.re', 'safebooru.org', 'gelbooru.com'])).filter((x) => usable.some((s) => s.host === x));
@@ -58,19 +67,24 @@
     if (!app) {
       app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: () => mode === 'stars' && app.search(true) });
       document.documentElement.append(app.ovHost);
-      left.append(srcs, app.panel.host);
-      right.append(app.grid.host);
+      pbox.append(app.panel.host);
+      left.append(srcs, feed.side, pbox);
+      right.append(feed.bar, app.grid.host);
       app.watchPanel();
     }
     srcs.hidden = m !== 'search';
+    // 关注页左边放名单，筛选面板收进图墙上方的「筛选」按钮里。
+    feed.side.hidden = feed.bar.hidden = m !== 'subs';
+    pbox.hidden = m === 'subs';
     if (mode === m && !state) return;
     mode = m;
-    app.source = m === 'search' ? multi() : new BM.LocalSource(allStars, BM.http);
+    app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : new BM.LocalSource(allStars, BM.http);
     app.state = state || BM.emptyState();
     app.tagApi.state = app.state;
     app.panel.sync();
     app.plan = null;
     app.search(true, 1, { silent: true });
+    if (m === 'subs') feed.start();
   }
 
   // ---------- 口味 ----------
@@ -120,7 +134,7 @@
       F('', h('div', { class: 'small dim' }, folders ? '油猴的下载模式是「浏览器 API」，会按斜杠存进子文件夹。' : '油猴现在的下载模式存不了子文件夹，斜杠会换成横杠。想分文件夹：批量下载时用「打包 zip」，或到油猴的设置里（配置模式选「高级」）把下载模式改成「浏览器 API」。')),
       F('', ck('sidecar', '同时存一个同名 .txt，写入全部标签')),
       h('p', { class: 'small dim' }, '逐张下载时，浏览器第一次会问能不能下载多个文件，选允许；如果每张都弹保存窗口，到浏览器的下载设置里关掉「下载前询问每个文件的保存位置」。'),
-      h('h2', {}, '看图和追更'), h('p', { class: 'small dim' }, '追更只在你开着任意一个图站页面时检查。'), F('放映间隔（秒）', num('slideSec', 1, 120)), F('追更检查间隔（分钟）', num('subsMinutes', 15, 1440)),
+      h('h2', {}, '看图'), F('放映间隔（秒）', num('slideSec', 1, 120)),
       F('联网查标签中文名', ck('onlineZh', '内置词典没有时，把标签名发给 Danbooru 百科查别名')));
 
     box.append(h('h2', {}, 'API 密钥'), h('p', {}, 'Gelbooru 填了以后能按时间和尺寸筛；Rule34 填了以后能拿到完整信息，也能加入多站一起搜。不填也能用网页方式浏览。密钥只存在这个浏览器里。'));
@@ -148,7 +162,7 @@
     box.append(h('h2', {}, '备份'), h('div', { class: 'acts' },
       h('button', { type: 'button', onclick: async () => {
         const all = BM.kv.get(null);
-        for (const k of ['trCache', 'trPause', 'subsAt']) delete all[k];
+        for (const k in all) if (/^(trCache|trPause|subsAt|f:.+)$/.test(k)) delete all[k]; // 能重新查到的不进备份
         if (all.settings) all.settings = { ...all.settings, creds: {} }; // 密钥不进备份文件
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
@@ -159,25 +173,20 @@
   // ---------- 切换 ----------
   async function route() {
     const [v, q] = location.hash.slice(HASH.length).split(/=(.*)/s), view = VIEWS[v] ? v : 'search';
+    const to = BM.hubUrl(view, null);
+    if (danOf(view).length && new URL(to).origin !== location.origin) return location.replace(to); // 直接打开了旧网址，换到能看图的那一页
     for (const k in tabs) tabs[k].setAttribute('aria-selected', String(k === view));
     document.title = `${VIEWS[view]} - Booru 伴侣`;
     let st = null;
     if (q) try { st = BM.expand(JSON.parse(decodeURIComponent(q))); } catch {}
-    if (view === 'search' || view === 'stars') return wall(view, st);
+    if (view === 'search' || view === 'stars' || view === 'subs') return wall(view, st);
     mode = null;
     const box = h('div', { class: 'pagebody' });
     main.replaceChildren(box);
     if (view === 'taste') await taste(box);
-    else if (view === 'settings') await settings(box);
-    else {
-      const l = h('div', {}), now = h('button', { type: 'button', onclick: async () => { now.disabled = true; now.textContent = '检查中…'; await BM.act.checkSubs(); now.disabled = false; now.textContent = '现在检查'; BM.renderSubs(l); } }, '现在检查');
-      box.append(h('h2', {}, '追更'), h('p', {}, `开着图站页面时，每 ${BM.settings.subsMinutes} 分钟检查一次。点名字打开搜索，并标为已看。`), h('div', { class: 'acts' }, now), l);
-      BM.renderSubs(l);
-      redrawSubs = () => l.isConnected && BM.renderSubs(l);
-    }
+    else await settings(box);
   }
-  let redrawSubs = () => {};
-  BM.store.on('subs', () => redrawSubs());
+  BM.onSubs(() => mode === 'subs' && feed.draw());
   addEventListener('hashchange', () => (BM.isHub() ? route() : location.reload()));
   route();
   };

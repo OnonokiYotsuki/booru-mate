@@ -87,7 +87,7 @@
       else if (!post.file && !post.sample) this.setHud('原图不可用：要登录或更高会员等级');
       else this.load(post);
       const i = this.list.indexOf(post);
-      for (const p of this.list.slice(i + 1, i + 3)) if (p.kind === 'still' && (p.sample || p.file)) new Image().src = p.sample || p.file;
+      for (const p of this.list.slice(i + 1, i + 3)) if (p.kind === 'still' && (p.sample || p.file) && BM.canShow(p.sample || p.file)) new Image().src = p.sample || p.file;
       if (!this.fixed && i > this.list.length - 6) app.onTail();
     }
     load(post) {
@@ -96,8 +96,8 @@
         if (!chain[k]) return;
         const im = new Image();
         im.onload = () => { if (this.post === post && this.el) { this.setImage(im.src, false, im); this.setHud(k + 1 < chain.length ? '正在载入原图…' : ''); step(k + 1); } };
-        im.onerror = () => { if (this.post !== post) return; if (chain[k + 1]) step(k + 1); else this.setHud('原图载入失败，按 O 去原站看'); };
-        im.src = chain[k];
+        const fail = () => { if (this.post !== post) return; if (chain[k + 1]) step(k + 1); else this.setHud('原图载入失败，按 O 去原站看'); };
+        BM.setImg(im, chain[k], fail);
       };
       this.setHud('载入中…');
       step(0);
@@ -110,7 +110,8 @@
     // 尺寸以原图为准，这样换图时画面不跳。
     base() { const p = this.post, m = this.media; return p.w ? [p.w, p.h] : [m?.naturalWidth || m?.videoWidth || 1, m?.naturalHeight || m?.videoHeight || 1]; }
     setImage(src, first, ready) {
-      const im = ready || h('img', { src });
+      const im = ready || h('img', {});
+      if (!ready) BM.setImg(im, src);
       im.className = 'pic'; im.draggable = false; im.alt = '';
       this.media?.isConnected && BM.drop(this.media);
       this.media = im;
@@ -120,11 +121,19 @@
     setPoster(src) { BM.drop(this.media); this.media = null; if (src) this.setImage(src, true); }
     setVideo(src, mute) {
       if (!src) return this.setHud('视频不可用');
+      if (BM.isDan(location.host) && !BM.canShow(src)) return this.setHud('Danbooru 的页面放不了别的站的视频，按 O 去原站看');
+      if (this.clip) this.clip = URL.revokeObjectURL(this.clip);
       const v = h('video', { src, controls: true, loop: !this.sliding, autoplay: true, playsInline: true, class: 'pic' });
       v.volume = this.volume; v.muted = !!mute;
       v.addEventListener('volumechange', () => (this.volume = v.volume));
       v.addEventListener('loadedmetadata', () => { if (!this.touched) this.fit(); });
-      v.addEventListener('error', () => this.setHud('视频载入失败，按 O 去原站看'));
+      const fail = () => this.media === v && this.setHud('视频载入失败，按 O 去原站看');
+      v.onerror = () => {
+        v.onerror = fail;
+        if (!BM.isHub()) return fail();
+        this.setHud('载入中…'); // 只能整个取回来再放
+        BM.blob(src).then((b) => { if (this.media !== v) return; v.src = this.clip = URL.createObjectURL(b); this.setHud(''); v.play().catch(() => {}); }, fail);
+      };
       v.addEventListener('ended', () => this.sliding && this.go(1));
       BM.drop(this.media);
       this.media = v; this.touched = false;
@@ -284,7 +293,7 @@
           kv('上传', [BM.fmtDate(p.created), p.uploader].filter(Boolean).join('，')), kv('来源', srcLink || p.source),
           kv('同组', p.parent || p.hasChildren ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.jumpTag(`parent:${p.parent || p.id}`); } }, '看这一组') : ''),
           kv('同图', p.twins ? p.twins.map((t) => h('a', { href: t.url, target: '_blank', rel: 'noopener', style: { marginRight: '8px' } }, BM.siteOf(t.site)?.short)) : '')),
-        h('div', { class: 'tags' }, BM.TYPES.filter((t) => groups[t]).flatMap((ty) => [h('h4', {}, BM.TYPE_NAMES[ty]), ...groups[ty].map((t) => BM.tagRow({ ...app.tagApi, setState: () => this.jumpTag(t) }, t, ty))])),
+        h('div', { class: 'tags' }, BM.TYPES.filter((t) => groups[t]).flatMap((ty) => [h('h4', {}, BM.TYPE_NAMES[ty]), ...groups[ty].map((t) => BM.tagRow({ ...app.tagApi, setState: () => this.jumpTag(t) }, t, ty, 0, p))])),
         h('details', {}, h('summary', {}, '快捷键'), h('dl', { class: 'kv' }, HELP.map(([k, v]) => kv(k, v)))));
       this.side.scrollTop = keep;
     }
