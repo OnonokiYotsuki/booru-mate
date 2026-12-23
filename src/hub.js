@@ -31,7 +31,7 @@
   const host = h('div'), root = BM.shadow(host), main = h('main'), nav = h('nav', { role: 'tablist' });
   BM.addCss(root, BM.HUB_CSS);
   // 图站自己的样式会盖过影子根外壳，所以背景画在里面这一层上。
-  root.append(h('div', { class: 'page' }, h('header', {}, h('h1', {}, 'Booru 伴侣'), nav), main));
+  root.append(h('div', { class: 'page' }, h('header', {}, h('h1', {}, 'Booru Mate'), nav), main));
   host.style.setProperty('margin', '0', 'important');
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
@@ -166,7 +166,7 @@
     const file = h('input', { type: 'file', accept: '.json', hidden: true, onchange: async () => {
       try {
         const d = JSON.parse(await file.files[0].text());
-        if (d.app !== 'booru-mate') throw new Error('不是 Booru 伴侣导出的文件');
+        if (d.app !== 'booru-mate') throw new Error('不是 Booru Mate 导出的文件');
         const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|subGroups|starGroups|c:.+|v:.+)$/.test(k)));
         BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
         if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
@@ -194,7 +194,7 @@
     const to = BM.hubUrl(view, null);
     if (danOf(view).length && new URL(to).origin !== location.origin) return location.replace(to); // 直接打开了旧网址，换到能看图的那一页
     for (const k in tabs) tabs[k].setAttribute('aria-selected', String(k === view));
-    document.title = `${VIEWS[view]} - Booru 伴侣`;
+    document.title = `${VIEWS[view]} - Booru Mate`;
     let st = null;
     if (q) try { st = BM.expand(JSON.parse(decodeURIComponent(q))); } catch {}
     if (view === 'search' || view === 'stars' || view === 'subs' || view === 'views') return wall(view, st);

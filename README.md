@@ -1,4 +1,4 @@
-# Booru 伴侣（油猴脚本）
+# Booru Mate（油猴脚本）
 
 为 booru 类图站提供筛选面板、图墙、看图器和中文标签。安装文件为 `booru-mate.user.js`。
 
@@ -17,7 +17,7 @@
 
 Danbooru、Safebooru（Danbooru 版）、AIBooru、Gelbooru、Safebooru.org、yande.re、Konachan（.com / .net）、Rule34、TBIB、Xbooru、Hypnohub、e621、e926。
 
-**添加其他站点**（基于 Danbooru、Moebooru 或 Gelbooru 程序）：油猴管理面板 → "Booru 伴侣" → 设置 → "用户匹配"中加入 `https://网址/*`，然后打开该站的图片列表页。
+**添加其他站点**（基于 Danbooru、Moebooru 或 Gelbooru 程序）：油猴管理面板 → "Booru Mate" → 设置 → "用户匹配"中加入 `https://网址/*`，然后打开该站的图片列表页。
 
 ## 功能
 

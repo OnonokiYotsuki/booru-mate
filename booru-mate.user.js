@@ -1,7 +1,11 @@
 // ==UserScript==
 // @name         Booru 伴侣
+// @name:en      Booru Mate
+// @name:zh      Booru Mate
+// @name:zh-CN   Booru Mate
+// @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.9
+// @version      0.3.10
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -4452,7 +4456,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   const host = h('div'), root = BM.shadow(host), main = h('main'), nav = h('nav', { role: 'tablist' });
   BM.addCss(root, BM.HUB_CSS);
   // 图站自己的样式会盖过影子根外壳，所以背景画在里面这一层上。
-  root.append(h('div', { class: 'page' }, h('header', {}, h('h1', {}, 'Booru 伴侣'), nav), main));
+  root.append(h('div', { class: 'page' }, h('header', {}, h('h1', {}, 'Booru Mate'), nav), main));
   host.style.setProperty('margin', '0', 'important');
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
@@ -4587,7 +4591,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const file = h('input', { type: 'file', accept: '.json', hidden: true, onchange: async () => {
       try {
         const d = JSON.parse(await file.files[0].text());
-        if (d.app !== 'booru-mate') throw new Error('不是 Booru 伴侣导出的文件');
+        if (d.app !== 'booru-mate') throw new Error('不是 Booru Mate 导出的文件');
         const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|subGroups|starGroups|c:.+|v:.+)$/.test(k)));
         BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
         if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
@@ -4615,7 +4619,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const to = BM.hubUrl(view, null);
     if (danOf(view).length && new URL(to).origin !== location.origin) return location.replace(to); // 直接打开了旧网址，换到能看图的那一页
     for (const k in tabs) tabs[k].setAttribute('aria-selected', String(k === view));
-    document.title = `${VIEWS[view]} - Booru 伴侣`;
+    document.title = `${VIEWS[view]} - Booru Mate`;
     let st = null;
     if (q) try { st = BM.expand(JSON.parse(decodeURIComponent(q))); } catch {}
     if (view === 'search' || view === 'stars' || view === 'subs' || view === 'views') return wall(view, st);
@@ -4870,5 +4874,5 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       btn('search', '以图搜图', (ev) => app.menu(ev.currentTarget, BM.reverseLinks(post))),
       btn('copy', '复制标签', (ev) => app.menu(ev.currentTarget, [{ label: '原样标签', run: () => app.copy(post.tags.join(' ')) }, { label: 'AI 提示词', run: () => app.copy(BM.toPrompt(post)) }]))));
   }
-})().catch((err) => { document.documentElement?.removeAttribute('data-bm-wait'); console.error('[Booru 伴侣]', err); });
+})().catch((err) => { document.documentElement?.removeAttribute('data-bm-wait'); console.error('[Booru Mate]', err); });
 })();

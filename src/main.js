@@ -234,4 +234,4 @@
       btn('search', '以图搜图', (ev) => app.menu(ev.currentTarget, BM.reverseLinks(post))),
       btn('copy', '复制标签', (ev) => app.menu(ev.currentTarget, [{ label: '原样标签', run: () => app.copy(post.tags.join(' ')) }, { label: 'AI 提示词', run: () => app.copy(BM.toPrompt(post)) }]))));
   }
-})().catch((err) => { document.documentElement?.removeAttribute('data-bm-wait'); console.error('[Booru 伴侣]', err); });
+})().catch((err) => { document.documentElement?.removeAttribute('data-bm-wait'); console.error('[Booru Mate]', err); });
