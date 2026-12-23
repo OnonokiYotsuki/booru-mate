@@ -1,0 +1,210 @@
+// 公共底座：命名空间、DOM 助手、设置存储、限速请求。各文件共用 globalThis.BM，build.js 把它们合成一个脚本。
+(() => {
+  const BM = (globalThis.BM = globalThis.BM || {});
+
+  // ---------- DOM ----------
+  // h('button', {class:'x', onclick:fn, title:'..'}, '文字', childNode)
+  // 站点数据一律走 textContent / 属性，不碰 innerHTML。
+  BM.h = (tag, props, ...kids) => {
+    const svg = tag === 'svg' || tag === 'path';
+    const el = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || v === false) continue;
+      if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'class') el.setAttribute('class', v);
+      else if (k === 'style' && typeof v === 'object') {
+        for (const [p, x] of Object.entries(v)) p.startsWith('--') ? el.style.setProperty(p, x) : (el.style[p] = x);
+      } else if (k === 'dataset') Object.assign(el.dataset, v);
+      else if (!svg && k in el && typeof v !== 'string') el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    el.append(...kids.flat(Infinity).filter((k) => k != null && k !== false));
+    return el;
+  };
+
+  const ICONS = {
+    search: 'M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4Zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z',
+    down: 'M11 4h2v8.2l3-3 1.4 1.4L12 16l-5.4-5.4L8 9.2l3 3V4ZM5 18h14v2H5z',
+    star: 'm12 3 2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2l-5.6 3.1L7.6 14 3 9.6l6.3-.8L12 3Z',
+    heart: 'M12 20.5 4.6 13a4.9 4.9 0 0 1 7-6.9l.4.5.4-.5a4.9 4.9 0 0 1 7 6.9L12 20.5Z',
+    close: 'm6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z',
+    left: 'M15.4 5 17 6.6 11.5 12l5.5 5.4-1.6 1.6L8.4 12l7-7Z',
+    right: 'M8.6 5 7 6.6l5.5 5.4L7 17.4 8.6 19l7-7-7-7Z',
+    open: 'M5 5h6v2H7v10h10v-4h2v6H5V5Zm8 0h6v6h-2V8.4l-6.3 6.3-1.4-1.4L15.6 7H13V5Z',
+    play: 'M8 5v14l11-7L8 5Z',
+    pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
+    copy: 'M8 4h11v13H8V4Zm2 2v9h7V6h-7ZM5 8h1.5v10.5H15V20H5V8Z',
+    bell: 'M12 3a6 6 0 0 0-6 6v4l-2 3v1h16v-1l-2-3V9a6 6 0 0 0-6-6Zm-2.5 15a2.5 2.5 0 0 0 5 0h-5Z',
+    filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
+    check: 'm9.5 17.4-5-5L6 11l3.5 3.5L18 6l1.5 1.4-10 10Z',
+    pin: 'M9 3h6v2l-1 1v5l3 3v2h-4v5l-1 1-1-1v-5H7v-2l3-3V6L9 5V3Z',
+    dice: 'M5 5h14v14H5V5Zm3 2a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 8 7Zm8 0a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 16 7Zm-4 3.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM8 14a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 8 14Zm8 0a1.4 1.4 0 1 0 0 2.9 1.4 1.4 0 0 0 0-2.9Z',
+    info: 'M11 10h2v8h-2zM11 6h2v2h-2zM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16Z',
+    grid: 'M4 4h7v9H4zM13 4h7v5h-7zM4 15h7v5H4zM13 11h7v9h-7z',
+    globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm6.7 8h-3a14 14 0 0 0-1.2-5A7 7 0 0 1 18.7 11ZM12 5c.7 0 1.6 2 1.8 6h-3.6c.2-4 1.1-6 1.8-6ZM9.5 6a14 14 0 0 0-1.2 5h-3A7 7 0 0 1 9.5 6Zm-4.2 7h3a14 14 0 0 0 1.2 5 7 7 0 0 1-4.2-5ZM12 19c-.7 0-1.6-2-1.8-6h3.6c-.2 4-1.1 6-1.8 6Zm2.5-1a14 14 0 0 0 1.2-5h3a7 7 0 0 1-4.2 5Z',
+  };
+  BM.icon = (name, size = 16) =>
+    BM.h('svg', { viewBox: '0 0 24 24', width: String(size), height: String(size), fill: 'currentColor', 'aria-hidden': 'true' }, BM.h('path', { d: ICONS[name] }));
+
+  // ---------- 小工具 ----------
+  // yande.re、Konachan 自带的 Prototype.js 会改掉内置方法：Array.from 不认第二个参数，
+  // 元素的 remove() 在已经移除时会报错。油猴默认和页面共用一套内置方法，所以这两种写法一律用下面的代替。
+  BM.times = (n, fn) => { const out = []; for (let i = 0; i < n; i++) out.push(fn(i)); return out; };
+  BM.drop = (el) => { el?.parentNode?.removeChild(el); };
+  BM.sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  BM.debounce = (fn, ms) => {
+    let t;
+    return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  };
+  BM.fmtNum = (n) => (n == null ? '' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'm' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
+  BM.fmtSize = (b) => (!b ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB');
+  BM.fmtDate = (ms) => {
+    if (!ms) return '';
+    const d = new Date(ms), p = (x) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+  BM.fmtDur = (s) => (!s ? '' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`);
+  BM.hasCJK = (s) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(s);
+
+  // ---------- 设置 ----------
+  BM.DEFAULTS = {
+    layout: 'masonry', // masonry | square | native
+    cols: 0, // 0 = 按宽度自动
+    quality: 'auto', // auto | low | high
+    infinite: true,
+    limit: 40,
+    uiZh: true,
+    tagZh: true,
+    onlineZh: true,
+    seen: 'dim', // dim | hide | off
+    sticky: false,
+    stickyState: null,
+    openIn: 'viewer', // viewer | page
+    hoverPlay: true,
+    blacklist: 'guro\nscat\nloli -rating:g\nshota -rating:g',
+    blackMode: 'hide', // hide | blur
+    pinned: ['1girl', 'solo', 'scenery', 'highres'],
+    nameTpl: '{site}/{artist}/{id}_{character}_{md5}.{ext}',
+    sidecar: false,
+    slideSec: 5,
+    infoPane: true,
+    subsMinutes: 60,
+    creds: {}, // host -> {user, key}
+    disabled: {}, // host -> true
+  };
+  BM.settings = structuredClone(BM.DEFAULTS);
+
+  // 油猴的存储所有站点共用，每次打开页面都会整份载入，所以别往里塞大块数据。
+  BM.kv = {
+    get(keys) {
+      const out = {};
+      for (const k of keys === null ? GM_listValues() : [].concat(keys)) { const v = GM_getValue(k); if (v !== undefined) out[k] = v; }
+      return out;
+    },
+    set(obj) { for (const k in obj) GM_setValue(k, obj[k]); },
+    remove(keys) { for (const k of [].concat(keys)) GM_deleteValue(k); },
+  };
+  BM.store = {
+    async get(key, def) { const v = GM_getValue(key); return v === undefined ? def : v; },
+    async set(key, val) { GM_setValue(key, val); },
+    // 读和写之间不等待，别的标签页插不进来，不会互相盖掉。
+    update(key, def, fn) { const v = GM_getValue(key), n = fn(v === undefined ? def : v); GM_setValue(key, n); return n; },
+    on(key, fn) { if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(key, (k, old, val) => fn(val, old)); },
+  };
+  BM.loadSettings = async () => {
+    Object.assign(BM.settings, await BM.store.get('settings', {}));
+    BM.customSites = await BM.store.get('customSites', []);
+    return BM.settings;
+  };
+  // 只写入变化的键，避免多个标签页互相覆盖。
+  BM.saveSettings = async (patch) => {
+    Object.assign(BM.settings, patch);
+    BM.store.update('settings', {}, (cur) => ({ ...cur, ...patch }));
+  };
+  // 开新标签页走油猴接口：中间等过网络请求时，window.open 会被当成弹窗拦掉。
+  BM.openTab = (url) => { if (typeof GM_openInTab === 'function') GM_openInTab(url, { active: true, insert: true, setParent: true }); else open(url, '_blank', 'noopener'); };
+
+  // ---------- 网络 ----------
+  // 本站请求用 fetch（带登录状态）；别的站只能走油猴的跨域接口。两边返回同样的 {status, ok, body}。
+  const gmFetch = (url, { signal, headers, ms, blob, onprogress }) => new Promise((ok, no) => {
+    const host = new URL(url).host, stop = () => { req?.abort?.(); no(new DOMException('已取消', 'AbortError')); };
+    const fail = (e) => no(Object.assign(new Error(/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) ? `油猴没有放行 ${host}。弹出询问时选「总是允许」，再重试` : `连不上 ${host}，检查一下网络`), { net: !/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) }));
+    const req = GM_xmlhttpRequest({
+      method: 'GET', url, headers, timeout: ms, responseType: blob ? 'blob' : 'text', onprogress,
+      onload: (r) => ok({ status: r.status, ok: r.status >= 200 && r.status < 300, body: blob ? r.response : r.responseText ?? r.response ?? '' }),
+      onerror: fail, ontimeout: () => no(new Error(`${host} 等了 ${ms / 1000} 秒没有回应`)), onabort: () => no(new DOMException('已取消', 'AbortError')),
+    });
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+  const netFetch = async (url, { signal, headers, ms }) => {
+    const limit = AbortSignal.timeout(ms), host = new URL(url).host;
+    try {
+      const r = await fetch(url, { signal: signal ? AbortSignal.any([signal, limit]) : limit, headers, credentials: 'include' });
+      return { status: r.status, ok: r.ok, body: await r.text() };
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      throw Object.assign(new Error(limit.aborted ? `${host} 等了 ${ms / 1000} 秒没有回应` : `连不上 ${host}，检查一下网络`), { net: !limit.aborted });
+    }
+  };
+  // 连接偶尔会断一下：断线（不是超时，也不是站点拒绝）自动再试一次。
+  const again = async (fn, signal) => {
+    try { return await fn(); } catch (e) {
+      if (!e.net || signal?.aborted) throw e;
+      await BM.sleep(800);
+      signal?.throwIfAborted();
+      return fn();
+    }
+  };
+  // 图片文件放在各站的 CDN 上，一律走跨域接口。
+  BM.blob = async (url, opt = {}) => {
+    const r = await again(() => gmFetch(url, { ms: 180000, ...opt, blob: true }), opt.signal);
+    if (!r.ok) throw new Error(`${new URL(url).host} 返回 ${r.status}`);
+    return r.body;
+  };
+
+  // ---------- 限速请求 ----------
+  // 同一站点两次请求至少间隔 GAP 毫秒；429/503 退避重试两次。
+  const GAP = 400, last = new Map();
+  BM.http = async (url, kind = 'json', { signal, headers } = {}) => {
+    const host = new URL(url).host;
+    for (let attempt = 0; ; attempt++) {
+      const now = Date.now(), at = Math.max(now, (last.get(host) || 0) + GAP);
+      last.set(host, at);
+      if (at > now) await BM.sleep(at - now);
+      signal?.throwIfAborted();
+      const res = await again(() => (new URL(url).origin === location.origin ? netFetch : gmFetch)(url, { signal, headers, ms: 20000 }), signal);
+      if ((res.status === 429 || res.status === 503) && attempt < 2) {
+        await BM.sleep(1500 * (attempt + 1));
+        continue;
+      }
+      const text = res.body;
+      if (kind === 'text') {
+        if (!res.ok) throw new BM.HttpError(res.status, host, text);
+        return text;
+      }
+      let data = null;
+      if (text.trim()) {
+        try { data = JSON.parse(text); } catch { throw new BM.HttpError(res.status, host, text); }
+      }
+      if (!res.ok) throw new BM.HttpError(res.status, host, text, data);
+      return data;
+    }
+  };
+  BM.HttpError = class extends Error {
+    constructor(status, host, body, data) {
+      const msg = data?.message || '';
+      super(
+        /TagLimitError/.test(body) ? '超出这个站的标签数上限'
+          : /QueryCanceled|timed out running/.test(body) ? '站点数据库超时：范围太大，加个时间限制或换个更少见的标签'
+          : status === 401 ? `${host} 的接口需要 API 密钥`
+          : status === 403 || /just a moment|cf-chl|challenge-platform/i.test(body || '') ? `${host} 要求先过人机验证，打开该站一次再回来`
+          : status === 429 ? `${host} 嫌请求太快，等一会儿再继续`
+          : status === 200 ? `${host} 返回了看不懂的内容，可能改版了`
+          : `${host} 返回 ${status}${msg ? '：' + msg : ''}`
+      );
+      this.status = status;
+      this.timeout = /QueryCanceled|timed out running/.test(body || '');
+      this.tagLimit = /TagLimitError/.test(body || '');
+    }
+  };
+})();

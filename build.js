@@ -1,0 +1,23 @@
+// 把 src/ 合成一个可直接装进油猴的脚本：node build.js
+const fs = require('fs'), path = require('path'), at = (...p) => path.join(__dirname, ...p);
+const VERSION = '0.1.0';
+const FILES = ['core', 'query', 'engines', 'dict', 'source', 'styles', 'local', 'download', 'panel', 'grid', 'viewer', 'app', 'hub-css', 'hub', 'main'];
+globalThis.document = undefined;
+for (const f of ['core', 'query', 'engines']) require(at('src', f + '.js'));
+const hosts = globalThis.BM.SITES.map((s) => s.host);
+const icon = fs.readFileSync(at('src/styles.js'), 'utf8').match(/BM\.ICON = '([^']+)'/)[1];
+// 图片和接口所在的域名；写主域名就包含子域名。最后的 * 让油猴在遇到新站点时询问，而不是直接拒绝。
+const connect = [...new Set(hosts.map((h) => h.replace(/^(danbooru|safebooru)\.donmai/, 'donmai'))), 'aibooru.download', '*'];
+const head = [
+  ['name', 'Booru 伴侣'], ['namespace', 'booru-mate'], ['version', VERSION], ['author', 'booru-mate'],
+  ['description', '给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、追更和批量下载'],
+  ['icon', icon], ...hosts.map((h) => ['match', `https://${h}/*`]),
+  ['inject-into', 'content'], ['run-at', 'document-start'], ['noframes', ''],
+  ...['GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_listValues', 'GM_addValueChangeListener', 'GM_xmlhttpRequest', 'GM_download', 'GM_registerMenuCommand', 'GM_openInTab', 'GM_setClipboard', 'GM_info'].map((g) => ['grant', g]),
+  ...connect.map((c) => ['connect', c]),
+].map(([k, v]) => `// @${k.padEnd(13)}${v}`.trimEnd());
+const body = FILES.map((f) => `// ===== ${f}.js =====\n${fs.readFileSync(at('src', f + '.js'), 'utf8').trim()}`).join('\n\n').replace(/globalThis\.BM\b/g, 'NS.BM');
+const out = `// ==UserScript==\n${head.join('\n')}\n// ==/UserScript==\n\n(() => {\n'use strict';\nconst NS = {}; // 不往页面上挂任何全局变量\n\n${body}\n})();\n`;
+new Function(out); // 语法不对就在这里报错
+fs.writeFileSync(at('booru-mate.user.js'), out);
+console.log(`booru-mate.user.js  ${(out.length / 1024).toFixed(0)} KB`);

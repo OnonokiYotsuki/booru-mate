@@ -1,0 +1,3311 @@
+// ==UserScript==
+// @name         Booru 伴侣
+// @namespace    booru-mate
+// @version      0.1.0
+// @author       booru-mate
+// @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、追更和批量下载
+// @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
+// @match        https://danbooru.donmai.us/*
+// @match        https://safebooru.donmai.us/*
+// @match        https://aibooru.online/*
+// @match        https://gelbooru.com/*
+// @match        https://safebooru.org/*
+// @match        https://yande.re/*
+// @match        https://konachan.com/*
+// @match        https://konachan.net/*
+// @match        https://rule34.xxx/*
+// @match        https://tbib.org/*
+// @match        https://xbooru.com/*
+// @match        https://hypnohub.net/*
+// @match        https://e621.net/*
+// @match        https://e926.net/*
+// @inject-into  content
+// @run-at       document-start
+// @noframes
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_listValues
+// @grant        GM_addValueChangeListener
+// @grant        GM_xmlhttpRequest
+// @grant        GM_download
+// @grant        GM_registerMenuCommand
+// @grant        GM_openInTab
+// @grant        GM_setClipboard
+// @grant        GM_info
+// @connect      donmai.us
+// @connect      aibooru.online
+// @connect      gelbooru.com
+// @connect      safebooru.org
+// @connect      yande.re
+// @connect      konachan.com
+// @connect      konachan.net
+// @connect      rule34.xxx
+// @connect      tbib.org
+// @connect      xbooru.com
+// @connect      hypnohub.net
+// @connect      e621.net
+// @connect      e926.net
+// @connect      aibooru.download
+// @connect      *
+// ==/UserScript==
+
+(() => {
+'use strict';
+const NS = {}; // 不往页面上挂任何全局变量
+
+// ===== core.js =====
+// 公共底座：命名空间、DOM 助手、设置存储、限速请求。各文件共用 NS.BM，build.js 把它们合成一个脚本。
+(() => {
+  const BM = (NS.BM = NS.BM || {});
+
+  // ---------- DOM ----------
+  // h('button', {class:'x', onclick:fn, title:'..'}, '文字', childNode)
+  // 站点数据一律走 textContent / 属性，不碰 innerHTML。
+  BM.h = (tag, props, ...kids) => {
+    const svg = tag === 'svg' || tag === 'path';
+    const el = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || v === false) continue;
+      if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'class') el.setAttribute('class', v);
+      else if (k === 'style' && typeof v === 'object') {
+        for (const [p, x] of Object.entries(v)) p.startsWith('--') ? el.style.setProperty(p, x) : (el.style[p] = x);
+      } else if (k === 'dataset') Object.assign(el.dataset, v);
+      else if (!svg && k in el && typeof v !== 'string') el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    el.append(...kids.flat(Infinity).filter((k) => k != null && k !== false));
+    return el;
+  };
+
+  const ICONS = {
+    search: 'M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4Zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z',
+    down: 'M11 4h2v8.2l3-3 1.4 1.4L12 16l-5.4-5.4L8 9.2l3 3V4ZM5 18h14v2H5z',
+    star: 'm12 3 2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2l-5.6 3.1L7.6 14 3 9.6l6.3-.8L12 3Z',
+    heart: 'M12 20.5 4.6 13a4.9 4.9 0 0 1 7-6.9l.4.5.4-.5a4.9 4.9 0 0 1 7 6.9L12 20.5Z',
+    close: 'm6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z',
+    left: 'M15.4 5 17 6.6 11.5 12l5.5 5.4-1.6 1.6L8.4 12l7-7Z',
+    right: 'M8.6 5 7 6.6l5.5 5.4L7 17.4 8.6 19l7-7-7-7Z',
+    open: 'M5 5h6v2H7v10h10v-4h2v6H5V5Zm8 0h6v6h-2V8.4l-6.3 6.3-1.4-1.4L15.6 7H13V5Z',
+    play: 'M8 5v14l11-7L8 5Z',
+    pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
+    copy: 'M8 4h11v13H8V4Zm2 2v9h7V6h-7ZM5 8h1.5v10.5H15V20H5V8Z',
+    bell: 'M12 3a6 6 0 0 0-6 6v4l-2 3v1h16v-1l-2-3V9a6 6 0 0 0-6-6Zm-2.5 15a2.5 2.5 0 0 0 5 0h-5Z',
+    filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
+    check: 'm9.5 17.4-5-5L6 11l3.5 3.5L18 6l1.5 1.4-10 10Z',
+    pin: 'M9 3h6v2l-1 1v5l3 3v2h-4v5l-1 1-1-1v-5H7v-2l3-3V6L9 5V3Z',
+    dice: 'M5 5h14v14H5V5Zm3 2a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 8 7Zm8 0a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 16 7Zm-4 3.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM8 14a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 8 14Zm8 0a1.4 1.4 0 1 0 0 2.9 1.4 1.4 0 0 0 0-2.9Z',
+    info: 'M11 10h2v8h-2zM11 6h2v2h-2zM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16Z',
+    grid: 'M4 4h7v9H4zM13 4h7v5h-7zM4 15h7v5H4zM13 11h7v9h-7z',
+    globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm6.7 8h-3a14 14 0 0 0-1.2-5A7 7 0 0 1 18.7 11ZM12 5c.7 0 1.6 2 1.8 6h-3.6c.2-4 1.1-6 1.8-6ZM9.5 6a14 14 0 0 0-1.2 5h-3A7 7 0 0 1 9.5 6Zm-4.2 7h3a14 14 0 0 0 1.2 5 7 7 0 0 1-4.2-5ZM12 19c-.7 0-1.6-2-1.8-6h3.6c-.2 4-1.1 6-1.8 6Zm2.5-1a14 14 0 0 0 1.2-5h3a7 7 0 0 1-4.2 5Z',
+  };
+  BM.icon = (name, size = 16) =>
+    BM.h('svg', { viewBox: '0 0 24 24', width: String(size), height: String(size), fill: 'currentColor', 'aria-hidden': 'true' }, BM.h('path', { d: ICONS[name] }));
+
+  // ---------- 小工具 ----------
+  // yande.re、Konachan 自带的 Prototype.js 会改掉内置方法：Array.from 不认第二个参数，
+  // 元素的 remove() 在已经移除时会报错。油猴默认和页面共用一套内置方法，所以这两种写法一律用下面的代替。
+  BM.times = (n, fn) => { const out = []; for (let i = 0; i < n; i++) out.push(fn(i)); return out; };
+  BM.drop = (el) => { el?.parentNode?.removeChild(el); };
+  BM.sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  BM.debounce = (fn, ms) => {
+    let t;
+    return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  };
+  BM.fmtNum = (n) => (n == null ? '' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'm' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
+  BM.fmtSize = (b) => (!b ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB');
+  BM.fmtDate = (ms) => {
+    if (!ms) return '';
+    const d = new Date(ms), p = (x) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+  BM.fmtDur = (s) => (!s ? '' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`);
+  BM.hasCJK = (s) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(s);
+
+  // ---------- 设置 ----------
+  BM.DEFAULTS = {
+    layout: 'masonry', // masonry | square | native
+    cols: 0, // 0 = 按宽度自动
+    quality: 'auto', // auto | low | high
+    infinite: true,
+    limit: 40,
+    uiZh: true,
+    tagZh: true,
+    onlineZh: true,
+    seen: 'dim', // dim | hide | off
+    sticky: false,
+    stickyState: null,
+    openIn: 'viewer', // viewer | page
+    hoverPlay: true,
+    blacklist: 'guro\nscat\nloli -rating:g\nshota -rating:g',
+    blackMode: 'hide', // hide | blur
+    pinned: ['1girl', 'solo', 'scenery', 'highres'],
+    nameTpl: '{site}/{artist}/{id}_{character}_{md5}.{ext}',
+    sidecar: false,
+    slideSec: 5,
+    infoPane: true,
+    subsMinutes: 60,
+    creds: {}, // host -> {user, key}
+    disabled: {}, // host -> true
+  };
+  BM.settings = structuredClone(BM.DEFAULTS);
+
+  // 油猴的存储所有站点共用，每次打开页面都会整份载入，所以别往里塞大块数据。
+  BM.kv = {
+    get(keys) {
+      const out = {};
+      for (const k of keys === null ? GM_listValues() : [].concat(keys)) { const v = GM_getValue(k); if (v !== undefined) out[k] = v; }
+      return out;
+    },
+    set(obj) { for (const k in obj) GM_setValue(k, obj[k]); },
+    remove(keys) { for (const k of [].concat(keys)) GM_deleteValue(k); },
+  };
+  BM.store = {
+    async get(key, def) { const v = GM_getValue(key); return v === undefined ? def : v; },
+    async set(key, val) { GM_setValue(key, val); },
+    // 读和写之间不等待，别的标签页插不进来，不会互相盖掉。
+    update(key, def, fn) { const v = GM_getValue(key), n = fn(v === undefined ? def : v); GM_setValue(key, n); return n; },
+    on(key, fn) { if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(key, (k, old, val) => fn(val, old)); },
+  };
+  BM.loadSettings = async () => {
+    Object.assign(BM.settings, await BM.store.get('settings', {}));
+    BM.customSites = await BM.store.get('customSites', []);
+    return BM.settings;
+  };
+  // 只写入变化的键，避免多个标签页互相覆盖。
+  BM.saveSettings = async (patch) => {
+    Object.assign(BM.settings, patch);
+    BM.store.update('settings', {}, (cur) => ({ ...cur, ...patch }));
+  };
+  // 开新标签页走油猴接口：中间等过网络请求时，window.open 会被当成弹窗拦掉。
+  BM.openTab = (url) => { if (typeof GM_openInTab === 'function') GM_openInTab(url, { active: true, insert: true, setParent: true }); else open(url, '_blank', 'noopener'); };
+
+  // ---------- 网络 ----------
+  // 本站请求用 fetch（带登录状态）；别的站只能走油猴的跨域接口。两边返回同样的 {status, ok, body}。
+  const gmFetch = (url, { signal, headers, ms, blob, onprogress }) => new Promise((ok, no) => {
+    const host = new URL(url).host, stop = () => { req?.abort?.(); no(new DOMException('已取消', 'AbortError')); };
+    const fail = (e) => no(Object.assign(new Error(/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) ? `油猴没有放行 ${host}。弹出询问时选「总是允许」，再重试` : `连不上 ${host}，检查一下网络`), { net: !/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) }));
+    const req = GM_xmlhttpRequest({
+      method: 'GET', url, headers, timeout: ms, responseType: blob ? 'blob' : 'text', onprogress,
+      onload: (r) => ok({ status: r.status, ok: r.status >= 200 && r.status < 300, body: blob ? r.response : r.responseText ?? r.response ?? '' }),
+      onerror: fail, ontimeout: () => no(new Error(`${host} 等了 ${ms / 1000} 秒没有回应`)), onabort: () => no(new DOMException('已取消', 'AbortError')),
+    });
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+  const netFetch = async (url, { signal, headers, ms }) => {
+    const limit = AbortSignal.timeout(ms), host = new URL(url).host;
+    try {
+      const r = await fetch(url, { signal: signal ? AbortSignal.any([signal, limit]) : limit, headers, credentials: 'include' });
+      return { status: r.status, ok: r.ok, body: await r.text() };
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      throw Object.assign(new Error(limit.aborted ? `${host} 等了 ${ms / 1000} 秒没有回应` : `连不上 ${host}，检查一下网络`), { net: !limit.aborted });
+    }
+  };
+  // 连接偶尔会断一下：断线（不是超时，也不是站点拒绝）自动再试一次。
+  const again = async (fn, signal) => {
+    try { return await fn(); } catch (e) {
+      if (!e.net || signal?.aborted) throw e;
+      await BM.sleep(800);
+      signal?.throwIfAborted();
+      return fn();
+    }
+  };
+  // 图片文件放在各站的 CDN 上，一律走跨域接口。
+  BM.blob = async (url, opt = {}) => {
+    const r = await again(() => gmFetch(url, { ms: 180000, ...opt, blob: true }), opt.signal);
+    if (!r.ok) throw new Error(`${new URL(url).host} 返回 ${r.status}`);
+    return r.body;
+  };
+
+  // ---------- 限速请求 ----------
+  // 同一站点两次请求至少间隔 GAP 毫秒；429/503 退避重试两次。
+  const GAP = 400, last = new Map();
+  BM.http = async (url, kind = 'json', { signal, headers } = {}) => {
+    const host = new URL(url).host;
+    for (let attempt = 0; ; attempt++) {
+      const now = Date.now(), at = Math.max(now, (last.get(host) || 0) + GAP);
+      last.set(host, at);
+      if (at > now) await BM.sleep(at - now);
+      signal?.throwIfAborted();
+      const res = await again(() => (new URL(url).origin === location.origin ? netFetch : gmFetch)(url, { signal, headers, ms: 20000 }), signal);
+      if ((res.status === 429 || res.status === 503) && attempt < 2) {
+        await BM.sleep(1500 * (attempt + 1));
+        continue;
+      }
+      const text = res.body;
+      if (kind === 'text') {
+        if (!res.ok) throw new BM.HttpError(res.status, host, text);
+        return text;
+      }
+      let data = null;
+      if (text.trim()) {
+        try { data = JSON.parse(text); } catch { throw new BM.HttpError(res.status, host, text); }
+      }
+      if (!res.ok) throw new BM.HttpError(res.status, host, text, data);
+      return data;
+    }
+  };
+  BM.HttpError = class extends Error {
+    constructor(status, host, body, data) {
+      const msg = data?.message || '';
+      super(
+        /TagLimitError/.test(body) ? '超出这个站的标签数上限'
+          : /QueryCanceled|timed out running/.test(body) ? '站点数据库超时：范围太大，加个时间限制或换个更少见的标签'
+          : status === 401 ? `${host} 的接口需要 API 密钥`
+          : status === 403 || /just a moment|cf-chl|challenge-platform/i.test(body || '') ? `${host} 要求先过人机验证，打开该站一次再回来`
+          : status === 429 ? `${host} 嫌请求太快，等一会儿再继续`
+          : status === 200 ? `${host} 返回了看不懂的内容，可能改版了`
+          : `${host} 返回 ${status}${msg ? '：' + msg : ''}`
+      );
+      this.status = status;
+      this.timeout = /QueryCanceled|timed out running/.test(body || '');
+      this.tagLimit = /TagLimitError/.test(body || '');
+    }
+  };
+})();
+
+// ===== query.js =====
+// 与站点无关的搜索状态，以及在本地判断一张图是否符合条件。
+// 各站语法的翻译在 engines.js，这里只管"条件是什么"。
+(() => {
+  const BM = NS.BM;
+
+  BM.emptyState = () => ({
+    tags: [], // 原样标签，可带 - 或 ~ 前缀
+    ratings: [], // g s q e 的子集，空 = 全部
+    order: '', // '' = 最新
+    score: '', // '>=10' '<5' '10..50'
+    fav: '',
+    ageN: 0,
+    ageU: 'd', // d w m y
+    media: [], // still gif video，空 = 全部
+    orient: '', // land port square
+    hires: false, // 400 万像素以上
+    minW: 0,
+    minH: 0,
+    excl: [], // 快捷排除，见 BM.EXCL
+    dedupe: false,
+  });
+  BM.FILTER_KEYS = ['ratings', 'order', 'score', 'fav', 'ageN', 'ageU', 'media', 'orient', 'hires', 'minW', 'minH', 'excl', 'dedupe'];
+
+  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // 只留下和默认值不同的键，用于网址、预设和比较。
+  BM.compact = (s) => {
+    const base = BM.emptyState(), out = {};
+    for (const k in base) if (s[k] !== undefined && !eq(s[k], base[k])) out[k] = s[k];
+    if (!out.ageN) delete out.ageU;
+    return out;
+  };
+  BM.expand = (c) => ({ ...BM.emptyState(), ...structuredClone(c || {}) });
+  BM.sameState = (a, b) => {
+    const n = (s) => { const c = BM.compact(s); for (const k of ['tags', 'ratings', 'media', 'excl']) if (c[k]) c[k] = [...c[k]].sort(); return c; };
+    const x = n(a), y = n(b);
+    const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
+    return [...keys].every((k) => eq(x[k], y[k]));
+  };
+
+  // 快捷排除：tags 用于本地判断（各站写法不一，都列上）。
+  BM.EXCL = {
+    ai: { name: 'AI 图', tags: ['ai-generated', 'ai-assisted', 'ai_generated', 'ai_assisted', 'ai-created', 'ai_created', 'stable_diffusion', 'novelai', 'midjourney'] },
+    comic: { name: '漫画', tags: ['comic', '4koma', 'manga', 'comic_page', 'multiple_4koma'] },
+    mono: { name: '黑白', tags: ['monochrome', 'greyscale', 'grayscale', 'black_and_white'] },
+    wm: { name: '水印', tags: ['watermark', 'sample_watermark', 'patreon_logo', 'third-party_watermark'] },
+    furry: { name: '兽人', tags: ['furry', 'anthro', 'furry_female', 'furry_male'] },
+    male: { name: '男性主角', tags: ['male_focus', 'solo_male', 'male_only', 'yaoi'] },
+    '3d': { name: '3D', tags: ['3d', '3d_(artwork)', 'blender_(medium)', 'koikatsu', 'mmd', 'source_filmmaker', 'source_filmmaker_(artwork)'] },
+  };
+
+  // ---------- 范围 ----------
+  // 接受 10  >10  >=10  <10  <=10  10..50  10..  ..50 ；裸数字按"至少"理解。
+  BM.parseRange = (s, float) => {
+    s = String(s ?? '').replace(/[\s,，]/g, '').replace(/＞/g, '>').replace(/＜/g, '<').replace(/≥/g, '>=').replace(/≤/g, '<=');
+    if (!s) return null;
+    let m;
+    const N = '(-?\\d+(?:\\.\\d+)?)';
+    if ((m = s.match(new RegExp(`^${N}$`)))) return { min: +m[1] };
+    if ((m = s.match(new RegExp(`^(>=|<=|>|<)${N}$`)))) {
+      const v = +m[2], step = float || !Number.isInteger(v) ? 1e-6 : 1;
+      return m[1] === '>=' ? { min: v } : m[1] === '<=' ? { max: v } : m[1] === '>' ? { min: v + step } : { max: v - step };
+    }
+    if ((m = s.match(new RegExp(`^${N}?\\.\\.${N}?$`))) && (m[1] || m[2])) {
+      const r = {};
+      if (m[1]) r.min = +m[1];
+      if (m[2]) r.max = +m[2];
+      return r;
+    }
+    return null;
+  };
+  BM.fmtRange = (r) => (!r ? '' : r.min != null && r.max != null ? `${r.min}..${r.max}` : r.min != null ? `>=${r.min}` : `<=${r.max}`);
+  BM.inRange = (r, v) => (r.min == null || v >= r.min) && (r.max == null || v <= r.max);
+
+  // ---------- 时间 ----------
+  const DAY = 864e5;
+  BM.ageMs = (n, u) => n * { h: DAY / 24, d: DAY, w: 7 * DAY, m: 30 * DAY, y: 365 * DAY }[u];
+  BM.ageCutoff = (s) => (s.ageN ? Date.now() - BM.ageMs(s.ageN, s.ageU) : 0);
+
+  // ---------- 切词 ----------
+  BM.tokenize = (s) => String(s || '').match(/(?:"[^"]*"|[^\s"])+/g) || [];
+  // 括号分组和 or 没法安全拆开，遇到就整体交给服务器。
+  BM.isComplex = (tags) => tags.some((t) => t === 'or' || t === 'and' || t === '(' || t === ')' || t === '~' || /^-?\($/.test(t) || /^[{(].|.[})]$/.test(t) && !/_\(|\w\(/.test(t));
+
+  // ---------- 本地判断 ----------
+  const RL = { g: 'g', general: 'g', safe: 'g', s: 's', sensitive: 's', q: 'q', questionable: 'q', e: 'e', explicit: 'e' };
+  BM.ratingLetter = (v) => RL[String(v || '').toLowerCase()] || '';
+
+  // 只有服务器能判断的元标签。不在这里的冒号前缀（re:zero、honkai:_star_rail）是普通标签名。
+  const SERVER_ONLY = new Set('pool ordpool fav ordfav favgroup ordfavgroup favoritedby approver commenter comm noter noteupdater upvote upvoter downvote downvoter flagger appealer search source status parent child is has date age md5 pixiv pixiv_id embedded duration filesize upvotes downvotes tagcount gentags arttags chartags copytags metatags note comment artcomm commentary locked disapproved ai exif random limit order sort set inpool hassource hasdescription ischild isparent description delreason holds vote vote3 subscribed general artist character copyright'.split(' '));
+
+  const wildcard = (p) => new RegExp('^' + p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
+  // 返回 true / false；信息不足返回 null（由调用方决定，一律放行）。
+  BM.matchToken = (tok, p) => {
+    if (tok[0] === '-') {
+      const r = BM.matchToken(tok.slice(1), p);
+      return r === null ? null : !r;
+    }
+    if (tok[0] === '~') tok = tok.slice(1);
+    const m = tok.match(/^([a-z_]+):(.+)$/);
+    if (m) {
+      const num = { score: p.score, favcount: p.fav, width: p.w, height: p.h, id: p.id, mpixels: p.w && (p.w * p.h) / 1e6, ratio: p.ratio }[m[1]];
+      if (m[1] === 'rating') return p.rating ? m[2].split(',').some((x) => (p.levels3 ? BM.ratingLetter(x).replace('s', 'g') : BM.ratingLetter(x)) === p.rating) : null;
+      if (['score', 'favcount', 'width', 'height', 'id', 'mpixels', 'ratio'].includes(m[1])) {
+        const r = BM.parseRange(m[2], m[1] === 'ratio' || m[1] === 'mpixels');
+        if (!r || num == null || !Number.isFinite(+num)) return null;
+        // 裸数字在标签语法里是"等于"
+        return /^-?[\d.]+$/.test(m[2]) && !m[2].includes('..') ? +num === +m[2] : BM.inRange(r, +num);
+      }
+      if (m[1] === 'filetype' || m[1] === 'type' || m[1] === 'ext') return p.ext ? m[2].split(',').includes(p.ext) : null;
+      if (m[1] === 'user' || m[1] === 'uploader') return p.uploader && !/^#/.test(p.uploader) ? String(p.uploader).toLowerCase() === m[2].toLowerCase() : null;
+      if (m[1] === 'site') return p.site.includes(m[2]);
+      if (SERVER_ONLY.has(m[1])) return null;
+    }
+    if (tok.includes('*')) {
+      const re = wildcard(tok);
+      return p.tags.some((t) => re.test(t));
+    }
+    return p.tagSet.has(tok);
+  };
+  // 一行黑名单 / 一组条件：全部命中才算命中；~ 开头的命中任意一个即可。
+  BM.matchAll = (tokens, p) => {
+    const any = tokens.filter((t) => t[0] === '~'), all = tokens.filter((t) => t[0] !== '~');
+    return all.every((t) => BM.matchToken(t, p) === true) && (!any.length || any.some((t) => BM.matchToken(t, p) === true));
+  };
+  BM.parseBlacklist = (text) =>
+    String(text || '').split('\n').map((l) => l.replace(/#.*/, '').trim().toLowerCase()).filter(Boolean).map((l) => BM.tokenize(l));
+
+  // 返回 (post) => '' 或者被滤掉的原因。未知信息一律放行，不误杀。
+  BM.makeFilter = (state, { localTags = [], blacklist = [] } = {}) => {
+    const score = BM.parseRange(state.score), fav = BM.parseRange(state.fav);
+    const cutoff = BM.ageCutoff(state);
+    const excl = state.excl.flatMap((k) => BM.EXCL[k]?.tags || []);
+    const orTags = localTags.filter((t) => t[0] === '~'), andTags = localTags.filter((t) => t[0] !== '~');
+    return (p) => {
+      if (blacklist.some((rule) => BM.matchAll(rule, p))) return 'black';
+      if (state.ratings.length && p.rating && !state.ratings.includes(p.rating) && !(p.levels3 && p.rating === 'g' && state.ratings.includes('s'))) return 'cond';
+      if (score && p.score != null && !BM.inRange(score, p.score)) return 'cond';
+      if (fav && p.fav != null && !BM.inRange(fav, p.fav)) return 'cond';
+      if (cutoff && p.created && p.created < cutoff) return 'cond';
+      if (state.media.length && p.kind && !state.media.includes(p.kind)) return 'cond';
+      if (state.orient && p.ratio) {
+        const o = Math.abs(p.ratio - 1) <= 0.02 ? 'square' : p.ratio > 1 ? 'land' : 'port';
+        if (o !== state.orient) return 'cond';
+      }
+      if (state.hires && p.w && p.w * p.h < 4e6) return 'cond';
+      if (state.minW && p.w && p.w < state.minW) return 'cond';
+      if (state.minH && p.h && p.h < state.minH) return 'cond';
+      if (excl.length && excl.some((t) => p.tagSet.has(t))) return 'cond';
+      if (andTags.some((t) => BM.matchToken(t, p) === false)) return 'cond';
+      if (orTags.length && orTags.every((t) => BM.matchToken(t, p) === false)) return 'cond';
+      return '';
+    };
+  };
+})();
+
+// ===== engines.js =====
+// 各家 booru 引擎的适配层：语法翻译、列表抓取、单图补全、补全词、页面上的挂载点。
+// 语法以 2026-12 实测为准，几处反直觉的地方写在对应注释里。
+(() => {
+  const BM = NS.BM;
+  const enc = encodeURIComponent;
+  const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${enc(v)}`).join('&');
+
+  // ---------- 图片归一化 ----------
+  const STILL = ['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp'], GIF = ['gif', 'apng', 'zip'], VIDEO = ['mp4', 'webm', 'm4v', 'mov'];
+  BM.shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  BM.extOf = (url) => (String(url || '').split(/[?#]/)[0].match(/\.([a-z0-9]{2,5})$/i)?.[1] || '').toLowerCase();
+  const kindOf = (ext, tags) =>
+    STILL.includes(ext) ? 'still' : GIF.includes(ext) ? 'gif' : VIDEO.includes(ext) ? 'video' : ext ? 'other'
+      : tags.has('video') ? 'video' : tags.has('animated') || tags.has('animated_gif') ? 'gif' : 'still';
+  BM.TYPES = ['artist', 'copyright', 'character', 'species', 'general', 'meta'];
+  BM.TYPE_NAMES = { artist: '画师', copyright: '作品', character: '角色', species: '物种', general: '标签', meta: '元信息' };
+
+  // 标签分类缓存：页面侧栏、接口返回、详情页都往里填。
+  const types = (BM.tagTypes = new Map());
+  const learn = (byType) => { for (const t in byType) for (const n of byType[t]) types.set(n, t); };
+  BM.typeOf = (tag, post) => {
+    if (post?.byType) for (const t of BM.TYPES) if (post.byType[t]?.includes(tag)) return t;
+    return types.get(tag) || 'general';
+  };
+  const groupByCache = (tags) => {
+    const by = {};
+    let known = 0;
+    for (const t of tags) { const k = types.get(t); if (k) known++; (by[k || 'general'] ||= []).push(t); }
+    return known ? by : null;
+  };
+
+  BM.makePost = (p) => {
+    p.tags = Array.isArray(p.tags) ? p.tags : BM.tokenize(p.tags);
+    p.tagSet = new Set(p.tags);
+    if (!(p.w > 0 && p.h > 0)) p.w = p.h = 0;
+    p.ratio = p.w ? p.w / p.h : p.ratio || 0;
+    p.ext = (p.ext || BM.extOf(p.file)).toLowerCase();
+    p.kind = kindOf(p.ext, p.tagSet);
+    p.thumbs = (p.thumbs || []).filter((t) => t && t.url);
+    p.key = `${p.site}:${p.id}`;
+    p.score = p.score == null || p.score === '' ? null : +p.score;
+    return p;
+  };
+  // 存进本地收藏的精简版
+  BM.packPost = (p) => ({
+    site: p.site, id: p.id, md5: p.md5, tags: p.tags, byType: p.byType, rating: p.rating, levels3: p.levels3, score: p.score, fav: p.fav, w: p.w, h: p.h,
+    ratio: p.ratio, ext: p.ext, size: p.size, created: p.created, source: p.source, uploader: p.uploader, parent: p.parent, hasChildren: p.hasChildren,
+    thumbs: p.thumbs, sample: p.sample, file: p.file, duration: p.duration, url: p.url,
+  });
+
+  const pageOffset = (u, native) => { const per = +u.searchParams.get('limit') || native; return { per, offset: ((+u.searchParams.get('page') || 1) - 1) * per }; };
+
+  // ---------- 语法翻译骨架 ----------
+  // 方言 d 提供各部分写法；返回服务器标签和只能本地判断的标签。
+  const localDate = (ms) => BM.fmtDate(ms);
+  function compile(state, d, { limit = Infinity, counts = null } = {}) {
+    const meta = [];
+    if (state.ratings.length) meta.push(...d.rating(state.ratings));
+    const order = state.order && d.orders[state.order];
+    const range = (k, v) => { const r = BM.parseRange(v); if (r && d.range[k]) meta.push(...d.range[k](r)); };
+    range('score', state.score);
+    range('fav', state.fav);
+    if (state.ageN && d.age) meta.push(d.age(state.ageN, state.ageU));
+    if (state.media.length && state.media.length < 3) meta.push(...d.media(state.media));
+    if (state.orient && d.ratio) meta.push({ land: 'ratio:>1', port: 'ratio:<1', square: 'ratio:1' }[state.orient]);
+    if (state.hires) meta.push(...d.hires);
+    if (state.minW) meta.push(...d.range.width({ min: state.minW }));
+    if (state.minH) meta.push(...d.range.height({ min: state.minH }));
+    if (d.excl) for (const k of state.excl) meta.push(...(d.excl[k] || []).map((t) => '-' + t));
+
+    const isFree = (t) => d.free && d.free.has(t.replace(/^[-~]/, '').match(/^([a-z_]+):/)?.[1]);
+    const user = state.tags, charged = user.filter((t) => !isFree(t));
+    const room = limit - (order ? 1 : 0);
+    let server = user, local = [], over = false;
+    if (charged.length > room) {
+      if (BM.isComplex(user)) over = true;
+      else {
+        // 标签数超限：把最能缩小范围的留给服务器，其余在本地筛。
+        // 服务器专属的元标签（user: pool: fav: 等）本地判断不了，必须优先。
+        const rank = (t) => {
+          if (/^[-~]/.test(t)) return 1e12; // 排除项、或条件放本地
+          if (/^[a-z_]+:/.test(t) && BM.matchToken(t, BM.PROBE) === null) return -1;
+          const c = counts?.[t];
+          if (c != null) return c; // 0 张多半是别名写法，只有服务器认得，所以排在最前
+          const ty = types.get(t);
+          return ty === 'artist' ? 1e3 : ty === 'character' ? 1e4 : ty === 'copyright' ? 5e4 : /\(.+\)/.test(t) ? 2e4 : 1e6;
+        };
+        const sorted = [...charged].sort((a, b) => rank(a) - rank(b));
+        const keep = new Set(sorted.slice(0, Math.max(room, 0)));
+        local = charged.filter((t) => !keep.has(t));
+        server = user.filter((t) => isFree(t) || keep.has(t));
+        over = local.some((t) => rank(t) === -1);
+      }
+    }
+    const seen = new Set();
+    const list = [...server, ...(order ? [order] : []), ...meta].filter((t) => !seen.has(t) && seen.add(t));
+    return { tags: list.join(' '), local, over, order: state.order && order ? state.order : '' };
+  }
+  BM.PROBE = { tags: [], tagSet: new Set(), site: '', id: 1, score: 1, fav: 1, w: 1, h: 1, ratio: 1, ext: 'jpg', rating: 'g', uploader: '' };
+
+  // 反向：把地址栏里的标签串读回面板状态，读不懂的原样留在 tags。
+  function parse(str, d) {
+    const s = BM.emptyState(), toks = BM.tokenize(str), neg = [];
+    const put = (k, r) => {
+      const old = BM.parseRange(s[k]);
+      s[k] = BM.fmtRange(old ? { ...old, ...r } : r);
+    };
+    for (const t of toks) {
+      const m = t.match(/^(-?)([a-z]+):(.+)$/i);
+      if (!m) { s.tags.push(t); continue; }
+      const [, no, k, v] = m, key = k.toLowerCase(), exact = !/^[<>]|\.\./.test(v);
+      if (key === 'rating') {
+        const ls = v.split(',').flatMap((x) => d.readRating(x.toLowerCase()));
+        if (ls.length) { no ? neg.push(...ls) : s.ratings.push(...ls); continue; }
+      } else if (!no && (key === 'order' || key === 'sort')) {
+        const hit = Object.keys(d.orders).find((o) => d.orders[o] === t || d.orders[o] === `${t}:desc` || d.alias?.[t] === o);
+        if (hit) { s.order = hit; continue; }
+      } else if (!no && key === 'random' && d.orders.random?.startsWith('random:')) { s.order = 'random'; continue; }
+      else if (!no && (key === 'score' || key === 'favcount') && !exact && BM.parseRange(v)) { put(key === 'score' ? 'score' : 'fav', BM.parseRange(v)); continue; }
+      else if (!no && key === 'age') {
+        const a = v.match(/^<=?(\d+)(d|w|mo|m|y)[a-z]*$/i);
+        if (a) { s.ageN = +a[1]; s.ageU = a[2].toLowerCase()[0]; continue; }
+      } else if (!no && key === 'date') {
+        const a = v.match(/^(?:>=|>)?(\d{4}-\d\d-\d\d)(\.\.)?$/);
+        if (a && /^>|\.\.$/.test(v)) { s.ageN = Math.max(1, Math.floor((Date.now() - new Date(a[1] + 'T00:00')) / 864e5)); s.ageU = 'd'; continue; }
+      } else if (!no && key === 'ratio' && ['>1', '<1', '1', '1:1', '1/1'].includes(v)) { s.orient = v === '>1' ? 'land' : v === '<1' ? 'port' : 'square'; continue; }
+      else if (!no && key === 'mpixels' && v === '>=4') { s.hires = true; continue; }
+      else if (!no && (key === 'width' || key === 'height') && /^(>=\d+|\d+\.\.)$/.test(v)) { s[key === 'width' ? 'minW' : 'minH'] = +v.match(/\d+/)[0]; continue; }
+      else if (!no && key === 'filetype' && d.mediaExts) {
+        const have = v.toLowerCase().split(',').sort().join();
+        const combos = [['still'], ['gif'], ['video'], ['still', 'gif'], ['still', 'video'], ['gif', 'video']];
+        const hit = combos.find((c) => c.flatMap((x) => d.mediaExts[x]).sort().join() === have);
+        if (hit) { s.media = hit; continue; }
+      } else if (key === 'limit') continue;
+      s.tags.push(t);
+    }
+    const ALL = ['g', 's', 'q', 'e'];
+    if (neg.length) s.ratings = (s.ratings.length ? s.ratings : ALL).filter((x) => !neg.includes(x));
+    s.ratings = ALL.filter((x) => s.ratings.includes(x));
+    if (s.ratings.length === 4) s.ratings = [];
+    return s;
+  }
+
+  // 分级：四级站 g/s/q/e，三级站的"安全"对应 g+s。
+  const R4 = [['g', 'G', '全年龄'], ['s', 'S', '轻微'], ['q', 'Q', '存疑'], ['e', 'E', '限制级']].map(([k, label, tip]) => ({ keys: [k], label, tip }));
+  const R3 = [{ keys: ['g', 's'], label: 'S', tip: '安全' }, { keys: ['q'], label: 'Q', tip: '存疑' }, { keys: ['e'], label: 'E', tip: '限制级' }];
+  const read4 = (x) => { const l = BM.ratingLetter(x); return l ? [l] : []; };
+  const read3 = (x) => { const l = BM.ratingLetter(x); return l === 'g' || l === 's' ? ['g', 's'] : l ? [l] : []; };
+  // 只支持单选或排除的站：选一个用正向，选多个用"排除剩下的"。
+  const rate3 = (n) => (rs) => {
+    const on = { s: rs.includes('g') || rs.includes('s'), q: rs.includes('q'), e: rs.includes('e') };
+    const yes = Object.keys(on).filter((k) => on[k]), no = Object.keys(on).filter((k) => !on[k]);
+    return yes.length === 1 ? [`rating:${n[yes[0]]}`] : no.map((k) => `-rating:${n[k]}`);
+  };
+  const cmp = (key) => (r) => [r.min != null && r.max != null ? `${key}:${r.min}..${r.max}` : r.min != null ? `${key}:>=${r.min}` : `${key}:<=${r.max}`];
+  const cmpDots = (key) => (r) => [`${key}:${r.min ?? ''}..${r.max ?? ''}`];
+  const cmpPair = (key) => (r) => [r.min != null && `${key}:>=${r.min}`, r.max != null && `${key}:<=${r.max}`].filter(Boolean);
+  const ageUnit = { d: 'd', w: 'w', m: 'mo', y: 'y' };
+
+  // ---------- Danbooru ----------
+  const danExts = { still: ['jpg', 'png', 'webp', 'avif'], gif: ['gif', 'zip'], video: ['mp4', 'webm'] };
+  const DAN_CAT = { 0: 'general', 1: 'artist', 3: 'copyright', 4: 'character', 5: 'meta' };
+  const danbooru = {
+    id: 'danbooru', name: 'Danbooru', ratings: R4,
+    d: {
+      rating: (rs) => [`rating:${rs.join(',')}`], readRating: read4,
+      orders: { score: 'order:score', fav: 'order:favcount', rank: 'order:rank', comment: 'order:comment_bumped', updated: 'order:change', random: 'random:40', mpixels: 'order:mpixels', filesize: 'order:filesize' },
+      alias: { 'order:random': 'random', 'order:comment': 'comment' },
+      range: { score: cmp('score'), fav: cmp('favcount'), width: cmp('width'), height: cmp('height') },
+      age: (n, u) => `age:<${n}${ageUnit[u]}`,
+      media: (ms) => [`filetype:${ms.flatMap((m) => danExts[m]).join(',')}`], mediaExts: danExts,
+      ratio: true, hires: ['mpixels:>=4'],
+      // 官方帮助页列出的"不占标签名额"的元标签。order: 是占名额的。
+      free: new Set('rating status is age date id limit score downvotes upvotes favcount width height ratio mpixels filesize filetype duration md5 pixiv_id pixiv parent child embedded tagcount'.split(' ')),
+    },
+    tagLimit(site) {
+      const b = globalThis.document?.body?.dataset;
+      if (!b || !('currentUserLevel' in b) || globalThis.location.host !== site.host) return 2;
+      return b.currentUserIsPlatinum === 'true' ? 100 : b.currentUserIsGold === 'true' ? 6 : 2;
+    },
+    // 拆分前查一次各标签的图数，好把最少见的交给服务器。
+    async counts(site, tags, get) {
+      const names = tags.map((t) => t.replace(/^[-~]/, '')).filter((t) => !/^[a-z]+:/.test(t) && !t.includes('*'));
+      if (!names.length) return {};
+      const r = await get(`${site.base}/tags.json?${qs({ 'search[name_comma]': names.join(','), limit: 100, only: 'name,post_count,category' })}`);
+      const out = {};
+      for (const n of names) out[n] = 0;
+      for (const t of r || []) { out[t.name] = t.post_count; types.set(t.name, DAN_CAT[t.category] || 'general'); }
+      return out;
+    },
+    perPage: () => Math.min(BM.settings.limit || 40, 100),
+    // 翻到第 2 页以后把每页张数写进网址，刷新或分享时位置不变。
+    listUrl(site, tags, page) { return `${site.base}/posts?${qs({ tags, page: page > 1 ? page : '', limit: page > 1 ? this.perPage(site) : '' })}`; },
+    readList: (u) => (/^\/(posts\/?)?$/.test(u.pathname) ? { tags: u.searchParams.get('tags') || '', ...pageOffset(u, +globalThis.document?.body?.dataset.currentUserPerPage || 20) } : null),
+    readPost: (u) => u.pathname.match(/^\/posts\/(\d+)/)?.[1],
+    async fetchPage(site, { tags, page, limit, random }, get) {
+      // random:N 每次请求都重新抽，所以永远取第 1 页。
+      const r = await get(`${site.base}/posts.json?${qs({ tags, limit, page: random ? 1 : page })}`);
+      return { posts: (r || []).filter((p) => p.id).map((p) => this.norm(site, p)), more: random ? r.length > 0 : (r || []).length >= limit };
+    },
+    norm(site, p) {
+      const v = p.media_asset?.variants || [], sample = v.find((x) => x.type === 'sample');
+      const byType = Object.fromEntries(['artist', 'copyright', 'character', 'general', 'meta'].map((t) => [t, BM.tokenize(p['tag_string_' + t])]));
+      learn({ ...byType, general: [] });
+      const small = v.filter((x) => /^\d+x\d+$/.test(x.type)).map((x) => ({ url: x.url, w: x.width }));
+      const ugoira = p.file_ext === 'zip';
+      return BM.makePost({
+        site: site.host, id: p.id, md5: p.md5, tags: p.tag_string, byType, rating: p.rating, score: p.score, fav: p.fav_count, w: p.image_width, h: p.image_height,
+        ext: p.file_ext, size: p.file_size, created: Date.parse(p.created_at), source: p.source, uploader: p.uploader_id && `#${p.uploader_id}`, parent: p.parent_id, hasChildren: p.has_children,
+        thumbs: small.length ? small : p.preview_file_url ? [{ url: p.preview_file_url, w: 180 }] : [],
+        sample: ugoira ? p.large_file_url : sample?.url || p.large_file_url, file: p.file_url, duration: p.media_asset?.duration, notes: !!p.last_noted_at,
+        url: `${site.base}/posts/${p.id}`,
+      });
+    },
+    getPost: async (site, id, get) => danbooru.norm(site, await get(`${site.base}/posts/${id}.json`)),
+    async suggest(site, q, get) {
+      const r = await get(`${site.base}/autocomplete.json?${qs({ 'search[query]': q, 'search[type]': 'tag_query', limit: 12 })}`);
+      return (r || []).filter((x) => x.value).map((x) => ({ name: x.value, count: x.post_count, type: DAN_CAT[x.category] || 'general', via: x.antecedent }));
+    },
+    notes: async (site, id, get) =>
+      ((await get(`${site.base}/notes.json?${qs({ 'search[post_id]': id, limit: 200 })}`)) || []).filter((n) => n.is_active).map((n) => ({ x: n.x, y: n.y, w: n.width, h: n.height, text: n.body })),
+    async favorite(site, id) {
+      const token = document.querySelector('meta[name="csrf-token"]')?.content;
+      const r = await fetch(`${site.base}/favorites.json?post_id=${id}`, { method: 'POST', headers: { 'X-CSRF-Token': token || '' }, credentials: 'include' });
+      if (r.status === 422) return '已经在站内收藏里了';
+      if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? '先登录这个站才能站内收藏' : `站内收藏失败（${r.status}）`);
+      return '已加入站内收藏';
+    },
+    dom: {
+      detect: (doc) => doc.body?.dataset.currentUserId !== undefined && !!doc.querySelector('#search-box'),
+      native: ['#posts'], gridBefore: '#posts', panelBefore: '#search-box', hide: ['#search-box'], tagList: ['#tag-list', '#tag-box'],
+      css: '@media(min-width:660px){#sidebar{width:280px!important;max-width:280px!important;flex:none!important}}',
+    },
+  };
+
+  // ---------- e621（Danbooru 分支，2026 年接口已换成 files/stats 结构） ----------
+  const E6_CAT = { 0: 'general', 1: 'artist', 2: 'meta', 3: 'copyright', 4: 'character', 5: 'species', 6: 'meta', 7: 'meta', 8: 'meta' };
+  const e621 = {
+    ...danbooru, id: 'e621', name: 'e621', ratings: R3, tagLimit: () => 40, counts: null,
+    d: {
+      rating: rate3({ s: 's', q: 'q', e: 'e' }), readRating: read3,
+      orders: { score: 'order:score', fav: 'order:favcount', rank: 'order:hot', comment: 'order:comment_bumped', updated: 'order:updated', random: 'order:random', mpixels: 'order:mpixels', filesize: 'order:filesize' },
+      alias: { 'order:rank': 'rank' },
+      range: { score: cmp('score'), fav: cmp('favcount'), width: cmp('width'), height: cmp('height') },
+      age: (n, u) => `date:>=${localDate(Date.now() - BM.ageMs(n, u))}`,
+      // ~type: 会和用户自己的 ~ 标签混成一组，所以用排除法
+      media: (ms) => { const no = []; if (!ms.includes('still')) no.push('jpg', 'png', 'webp'); if (!ms.includes('gif')) no.push('gif'); if (!ms.includes('video')) no.push('webm', 'mp4'); return no.map((t) => `-type:${t}`); },
+      ratio: true, hires: ['mpixels:>=4'],
+      excl: { ai: ['ai_generated', 'ai_assisted'], comic: ['comic'], mono: ['monochrome'], wm: ['watermark'], '3d': ['3d_(artwork)'] },
+    },
+    async fetchPage(site, { tags, page, limit, random }, get) {
+      const r = await get(`${site.base}/posts.json?${qs({ tags, limit, page: random ? 1 : page })}`);
+      const list = Array.isArray(r) ? r : r?.posts || [];
+      return { posts: list.map((p) => this.norm(site, p)), more: list.length >= limit };
+    },
+    norm(site, p) {
+      const f = p.files, grouped = p.tags && !Array.isArray(p.tags);
+      const byType = grouped ? Object.fromEntries(Object.entries(p.tags).map(([k, v]) => [BM.TYPES.includes(k) ? k : k === 'contributor' ? 'artist' : 'meta', v])) : null;
+      if (byType) learn({ ...byType, general: [] });
+      const tags = grouped ? Object.values(p.tags).flat() : p.tags || [];
+      // f 是新结构，后半截兼容旧结构
+      const o = f
+        ? { md5: f.meta.md5, ext: f.meta.ext, size: f.meta.size, duration: f.meta.duration, w: f.original.width, h: f.original.height, file: f.original.url, thumb: f.preview && { url: f.preview.webp || f.preview.jpg, w: f.preview.width }, sample: f.sample && { url: f.sample.webp || f.sample.jpg, w: f.sample.width } }
+        : { md5: p.file.md5, ext: p.file.ext, size: p.file.size, duration: p.duration, w: p.file.width, h: p.file.height, file: p.file.url, thumb: { url: p.preview?.url, w: p.preview?.width }, sample: { url: p.sample?.url, w: p.sample?.width } };
+      return BM.makePost({
+        site: site.host, id: p.id, md5: o.md5, tags, byType: byType || groupByCache(tags), rating: p.rating === 's' ? 'g' : p.rating, levels3: true,
+        score: p.stats?.score.total ?? p.score?.total, fav: p.stats?.fav_count ?? p.fav_count, w: o.w, h: o.h, ext: o.ext, size: o.size, duration: o.duration, created: Date.parse(p.created_at),
+        source: p.sources?.[0] || '', uploader: p.uploader_name || (p.uploader_id && `#${p.uploader_id}`), parent: p.relationships?.parent_id, hasChildren: p.relationships?.children?.length > 0,
+        thumbs: [o.thumb, o.sample].filter((t) => t?.url), sample: ['webm', 'mp4'].includes(o.ext) ? '' : o.sample?.url, file: o.file, notes: !!p.has?.notes,
+        url: `${site.base}/posts/${p.id}`,
+      });
+    },
+    getPost: async (site, id, get) => { const r = await get(`${site.base}/posts/${id}.json`); return e621.norm(site, r.post || r); },
+    // 列表接口只给一串平铺标签，需要画师名时再查一次分类。
+    async resolve(site, post, get) {
+      if (post.byType?.artist || post.typed) return;
+      const by = {};
+      for (let i = 0; i < post.tags.length; i += 100) {
+        const r = await get(`${site.base}/tags.json?${qs({ 'search[name]': post.tags.slice(i, i + 100).join(','), limit: 320 })}`);
+        for (const t of (Array.isArray(r) ? r : r?.tags || [])) types.set(t.name, E6_CAT[t.category] || 'general');
+      }
+      for (const t of post.tags) (by[types.get(t) || 'general'] ||= []).push(t);
+      post.byType = by; post.typed = true;
+    },
+    async suggest(site, q, get) {
+      if (q.length < 3) return [];
+      const r = await get(`${site.base}/tags/autocomplete.json?${qs({ 'search[name_matches]': q, expiry: 7 })}`);
+      return (Array.isArray(r) ? r : []).map((x) => ({ name: x.name, count: x.post_count, type: E6_CAT[x.category] || 'general', via: x.antecedent_name }));
+    },
+    dom: {
+      detect: (doc) => /e621|e926/i.test(doc.querySelector('meta[property="og:site_name"]')?.content || doc.title) && !!doc.querySelector('#posts, .posts-container, .post-index'),
+      native: ['#posts', '.posts-container', 'nav.pagination'], gridBefore: '#posts, .posts-container', panelBefore: '#search-box, .search-controls, #sidebar > *, aside.sidebar > *', hide: ['#search-box'], tagList: ['#tag-list', '#tag-box', '.tag-list'], css: '',
+    },
+  };
+
+  // ---------- Moebooru（yande.re / konachan） ----------
+  const moebooru = {
+    id: 'moebooru', name: 'Moebooru', ratings: R3, tagLimit: () => Infinity,
+    d: {
+      // 实测：同时写两个 -rating 只有一个生效，所以两选一时只排除剩下的那一个。
+      rating: rate3({ s: 's', q: 'q', e: 'e' }), readRating: read3,
+      orders: { score: 'order:score', random: 'order:random', mpixels: 'order:mpixels' },
+      range: { score: cmpDots('score'), width: cmpDots('width'), height: cmpDots('height') },
+      age: (n, u) => `date:>=${localDate(Date.now() - BM.ageMs(n, u))}`,
+      media: () => [], ratio: false,
+      hires: [], // 没有像素数语法，本地判断
+    },
+    perPage: () => Math.min(BM.settings.limit || 40, 100),
+    listUrl(site, tags, page) { return `${site.base}/post?${qs({ tags, page: page > 1 ? page : '', limit: page > 1 ? this.perPage(site) : '' })}`; },
+    readList: (u) => (/^\/post(\/index)?\/?$/.test(u.pathname) ? { tags: u.searchParams.get('tags') || '', ...pageOffset(u, /konachan/.test(u.host) ? 21 : 40) } : null),
+    readPost: (u) => u.pathname.match(/^\/post\/show\/(\d+)/)?.[1],
+    // 站点自带的随机是先抽一小撮再套条件，条件一窄（比如"最近一周"）就永远是 0 张。
+    // 所以先问总数，自己随机翻页；一次从两个不同位置各取半页，免得全是同一批投稿。
+    async drawRandom(site, { tags, page, limit }, get) {
+      const base = BM.tokenize(tags).filter((t) => t !== 'order:random').join(' '), key = `${site.host}|${base}|${limit}`;
+      const size = Math.max(1, Math.ceil(limit / 2));
+      let deck = page > 1 ? this.decks.get(key) : undefined;
+      if (deck === undefined) {
+        const xml = await get(`${site.base}/post.xml?${qs({ tags: base, limit: 1 })}`, 'text');
+        const total = +(/<posts[^>]*\bcount="(\d+)"/.exec(xml)?.[1] ?? NaN);
+        // 拿不到总数，或者够宽：站点自带的随机就好用
+        deck = !(total <= 100000) ? null : BM.shuffle(BM.times(Math.ceil(total / size), (i) => i + 1));
+        if (this.decks.size > 20) this.decks.clear();
+        this.decks.set(key, deck);
+      }
+      if (!deck) return null;
+      const got = await Promise.all(deck.slice(0, 2).map((n) => this.fetchPage(site, { tags: base, page: n, limit: size }, get)));
+      deck.splice(0, 2);
+      return { posts: BM.shuffle(got.flatMap((r) => r.posts)), more: deck.length > 0, done: !deck.length };
+    },
+    decks: new Map(),
+    async fetchPage(site, { tags, page, limit, random }, get) {
+      if (random) { const r = await this.drawRandom(site, { tags, page, limit }, get); if (r) return r; }
+      const r = await get(`${site.base}/post.json?${qs({ tags, limit, page: random ? 1 : page, api_version: 2, include_tags: 1 })}`);
+      const list = Array.isArray(r) ? r : r?.posts || [];
+      for (const [n, t] of Object.entries((!Array.isArray(r) && r?.tags) || {})) types.set(n, BM.TYPES.includes(t) ? t : t === 'circle' ? 'artist' : 'meta');
+      return { posts: list.map((p) => this.norm(site, p)), more: random ? list.length > 0 : list.length >= limit };
+    },
+    norm(site, p) {
+      const tags = BM.tokenize(p.tags);
+      return BM.makePost({
+        site: site.host, id: p.id, md5: p.md5, tags, byType: groupByCache(tags), rating: p.rating === 's' ? 'g' : p.rating, levels3: true, score: p.score, fav: null, w: p.width, h: p.height,
+        ext: p.file_ext || BM.extOf(p.file_url), size: p.file_size, created: p.created_at * 1000, source: p.source, uploader: p.author, parent: p.parent_id, hasChildren: p.has_children,
+        thumbs: [{ url: p.preview_url, w: p.actual_preview_width || p.preview_width }, { url: p.sample_url, w: p.sample_width }], sample: p.jpeg_url && p.sample_url === p.file_url ? p.jpeg_url : p.sample_url,
+        file: p.file_url, notes: p.last_noted_at > 0, url: `${site.base}/post/show/${p.id}`,
+      });
+    },
+    async getPost(site, id, get) {
+      const r = await this.fetchPage(site, { tags: `id:${id}`, page: 1, limit: 1 }, get);
+      if (!r.posts[0]) throw new Error(`没找到 #${id}`);
+      return r.posts[0];
+    },
+    async suggest(site, q, get) {
+      const r = await get(`${site.base}/tag.json?${qs({ name: `${q}*`, order: 'count', limit: 12 })}`);
+      const T = { 0: 'general', 1: 'artist', 3: 'copyright', 4: 'character', 5: 'artist', 6: 'meta' };
+      return (r || []).map((x) => ({ name: x.name, count: x.count, type: T[x.type] || 'general' }));
+    },
+    notes: async (site, id, get) =>
+      ((await get(`${site.base}/note.json?post_id=${id}`)) || []).filter((n) => n.is_active).map((n) => ({ x: n.x, y: n.y, w: n.width, h: n.height, text: n.body })),
+    async favorite(site, id) {
+      const token = document.querySelector('meta[name="csrf-token"]')?.content;
+      const r = await fetch(`${site.base}/post/vote.json`, { method: 'POST', headers: { 'X-CSRF-Token': token || '', 'Content-Type': 'application/x-www-form-urlencoded' }, body: `id=${id}&score=3`, credentials: 'include' });
+      if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? '先登录这个站才能站内收藏' : `站内收藏失败（${r.status}）`);
+      return '已加入站内收藏';
+    },
+    dom: {
+      detect: (doc) => !!doc.querySelector('#post-list-posts, #post-list #tag-sidebar') && [...doc.scripts].some((s) => /Post\.register/.test(s.textContent)),
+      native: ['#post-list-posts', '#paginator'], gridBefore: '#post-list-posts, #post-list .content > p:last-of-type', emptyBefore: '#post-list .content > *', side: '#post-list .sidebar', panelBefore: '#post-list .sidebar > *', hide: ['#post-list .sidebar > div:has(form #tags)'], tagList: ['#tag-sidebar'],
+      css: '@media(min-width:760px){#post-list .sidebar{width:270px!important;float:left!important;margin-right:16px!important}#post-list .content{float:none!important;width:auto!important;margin-left:290px!important}}',
+    },
+  };
+
+  // ---------- Gelbooru 系 ----------
+  const unescapeHtml = (s) => s.replace(/&(amp|lt|gt|quot|#0?39|#x27);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[e] || "'");
+  const attr = (html, n) => { const m = html.match(new RegExp(`\\s${n}=(?:"([^"]*)"|'([^']*)')`, 'i')); return m ? unescapeHtml(m[1] ?? m[2]) : ''; };
+  // 用正则而不是 DOMParser：后台脚本里没有 DOM，追更检查也要用到它。
+  BM.parseGelbooruList = (html, site) => {
+    const out = [];
+    for (const m of html.matchAll(/<a\b[^>]*\bid=["']p(\d+)["'][^>]*>([\s\S]*?)<\/a>/g)) {
+      const img = m[2].match(/<img\b[\s\S]*?>/)?.[0];
+      if (!img) continue;
+      const title = attr(img, 'title') || attr(img, 'alt');
+      const meta = {};
+      const tags = BM.tokenize(title.replace(/\b(score|rating):(\S+)/g, (_, k, v) => { meta[k] = v; return ''; }));
+      const thumb = attr(img, 'src') || attr(img, 'data-src');
+      out.push({ id: +m[1], thumb, tags, score: meta.score, rating: BM.ratingLetter(meta.rating), md5: thumb.match(/([0-9a-f]{32})/)?.[1] || '' });
+    }
+    return out;
+  };
+  BM.parseTagTypes = (html) => {
+    const by = {};
+    for (const m of html.matchAll(/<li[^>]*class="[^"]*tag-type-([a-z]+)[^"]*"[^>]*>([\s\S]*?)<\/li>/g)) {
+      const t = { metadata: 'meta', meta: 'meta', tag: 'general' }[m[1]] || (BM.TYPES.includes(m[1]) ? m[1] : 'general');
+      const hrefs = [...m[2].matchAll(/href="([^"]*[?&;]tags=([^"&]+)[^"]*)"/g)];
+      if (hrefs.length) {
+        let name = hrefs[0][2];
+        try { name = decodeURIComponent(name.replace(/\+/g, ' ')); } catch {}
+        (by[t] ||= []).push(unescapeHtml(name).trim());
+      }
+    }
+    return by;
+  };
+  const abs = (site, u) => { try { return u ? new URL(unescapeHtml(u), site.base + '/').href.replace(/([^:])\/\/+/g, '$1/') : ''; } catch { return ''; } };
+  // 详情页：补原图地址、尺寸、标签分类、画师。
+  function readGelbooruPost(site, html) {
+    const pick = (re) => html.match(re)?.[1];
+    const orig = [...html.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>\s*(?:<[^>]+>\s*)*Original image/gi)][0]?.[1];
+    const size = html.match(/Size:\s*(\d+)\s*x\s*(\d+)/i);
+    const video = pick(/<source\b[^>]*src="([^"]+\.(?:mp4|webm)[^"]*)"/i);
+    const imgTag = html.match(/<img\b[^>]*\bid="image"[^>]*>/i)?.[0] || '';
+    const byType = BM.parseTagTypes(html);
+    learn(byType);
+    const src = html.match(/Source:\s*<a[^>]*href="([^"]+)"/i)?.[1];
+    return {
+      byType, file: abs(site, orig || video || pick(/<meta\b[^>]*property="og:image"[^>]*content="([^"]+)"/i)), sample: abs(site, attr(imgTag, 'src')),
+      w: size ? +size[1] : 0, h: size ? +size[2] : 0, source: src ? unescapeHtml(src) : '', created: Date.parse((pick(/Posted:\s*([\d-]+ [\d:]+)/i) || '').replace(' ', 'T') + 'Z') || 0,
+      rating: BM.ratingLetter(pick(/Rating:\s*([A-Za-z]+)/i)), score: pick(/Score:\s*<span[^>]*>(-?\d+)/i), tags: Object.values(byType).flat(),
+    };
+  }
+  const gelExcl = { ai: ['ai-generated', 'ai-assisted'], comic: ['comic'], mono: ['monochrome'], wm: ['watermark'], male: ['male_focus'], '3d': ['3d'] };
+  const gelD = {
+    readRating: read4, orders: { score: 'sort:score:desc', updated: 'sort:updated:desc', random: 'sort:random', mpixels: 'sort:width:desc' },
+    range: { score: cmpPair('score'), width: cmpPair('width'), height: cmpPair('height') },
+    age: null, ratio: false, hires: ['width:>=1200'],
+    media: (ms) => { const has = (x) => ms.includes(x); return has('still') ? [!has('gif') && !has('video') ? '-animated' : '', !has('video') ? '-video' : ''].filter(Boolean) : has('gif') && has('video') ? ['animated'] : has('video') ? ['video'] : ['animated', '-video']; },
+    excl: gelExcl,
+  };
+  const rate4 = (n) => (rs) => (rs.length === 1 ? [`rating:${n[rs[0]]}`] : ['g', 's', 'q', 'e'].filter((k) => !rs.includes(k)).map((k) => `-rating:${n[k]}`));
+  const gelbooru = {
+    id: 'gelbooru', name: 'Gelbooru 0.2.5', ratings: R4, tagLimit: () => Infinity,
+    // 实测：{rating:general ~ rating:sensitive} 搜不出东西，多选要写成排除其余分级。
+    d: { ...gelD, rating: rate4({ g: 'general', s: 'sensitive', q: 'questionable', e: 'explicit' }), hires: ['highres'] },
+    perPage(site) { return this.useApi(site) ? Math.min(BM.settings.limit || 40, 100) : 42; },
+    listUrl(site, tags, page) { return `${site.base}/index.php?${qs({ page: 'post', s: 'list', tags: tags || 'all', pid: page > 1 ? (page - 1) * this.perPage(site) : '' })}`; },
+    readList: (u) => {
+      const q = u.searchParams;
+      if (!/^\/(index\.php)?$/.test(u.pathname) || q.get('page') !== 'post' || q.get('s') !== 'list') return null;
+      const t = q.get('tags') || '';
+      return { tags: t === 'all' ? '' : t, offset: +q.get('pid') || 0, per: 42 };
+    },
+    readPost: (u) => (u.searchParams.get('page') === 'post' && u.searchParams.get('s') === 'view' ? u.searchParams.get('id') : null),
+    api: (site, o) => {
+      const c = BM.settings.creds[site.host];
+      return `${site.api || site.base}/index.php?${qs({ page: 'dapi', s: 'post', q: 'index', json: 1, ...o, ...(c?.key ? { api_key: c.key, user_id: c.user } : {}) })}`;
+    },
+    // 没有密钥就读网页（每页 42 张）；有密钥走接口，能拿到尺寸和日期。
+    useApi: (site) => !!BM.settings.creds[site.host]?.key,
+    async fetchPage(site, { tags, page, limit }, get) {
+      if (this.useApi(site)) {
+        const r = await get(this.api(site, { tags, limit, pid: page - 1 }));
+        const list = Array.isArray(r) ? r : r?.post || [];
+        return { posts: list.map((p) => this.norm(site, p)), more: list.length >= limit };
+      }
+      const html = await get(this.listUrl(site, tags, page), 'text');
+      learn(BM.parseTagTypes(html));
+      const list = BM.parseGelbooruList(html, site);
+      return { posts: list.map((p) => this.normHtml(site, p)), more: list.length > 0 && new RegExp(`pid=${page * 42}\\b`).test(html) };
+    },
+    lv3: false,
+    rate(r) { const l = BM.ratingLetter(r); return this.lv3 && l === 's' ? 'g' : l; },
+    normHtml(site, p) {
+      const url = `${site.base}/index.php?page=post&s=view&id=${p.id}`, thumb = abs(site, p.thumb);
+      return BM.makePost({
+        site: site.host, id: p.id, md5: p.md5, tags: p.tags, byType: groupByCache(p.tags), rating: this.rate(p.rating), levels3: this.lv3, score: p.score, fav: null,
+        thumbs: [{ url: thumb, w: 250 }], guess: thumb.replace('/thumbnails/', '/samples/').replace('thumbnail_', 'sample_'), url, partial: true,
+      });
+    },
+    norm(site, p) {
+      const file = abs(site, p.file_url), prev = abs(site, p.preview_url), samp = p.sample && +p.sample !== 0 ? abs(site, p.sample_url) : '';
+      const video = VIDEO.includes(BM.extOf(file));
+      return BM.makePost({
+        site: site.host, id: +p.id, md5: p.md5 || p.hash, tags: unescapeHtml(p.tags || ''), byType: groupByCache(BM.tokenize(unescapeHtml(p.tags || ''))), rating: this.rate(p.rating), levels3: this.lv3, score: p.score, fav: null,
+        w: +p.width, h: +p.height, created: p.created ? p.created * 1000 : Date.parse(p.created_at) || 0, source: p.source, uploader: p.owner, parent: +p.parent_id || null, hasChildren: String(p.has_children) === 'true',
+        thumbs: [{ url: prev, w: +p.preview_width || 250 }, samp && !video && { url: samp, w: +p.sample_width || 850 }], sample: video ? '' : samp, file, notes: String(p.has_notes) === 'true',
+        url: `${site.base}/index.php?page=post&s=view&id=${p.id}`,
+      });
+    },
+    async resolve(site, post, get) {
+      if (post.typed) return;
+      const r = readGelbooruPost(site, await get(post.url, 'text'));
+      if (r.byType && Object.keys(r.byType).length) post.byType = r.byType;
+      if (!post.file && r.file) {
+        Object.assign(post, { file: r.file, sample: VIDEO.includes(BM.extOf(r.file)) ? '' : r.sample || r.file, ext: BM.extOf(r.file) });
+        post.kind = kindOf(post.ext, post.tagSet);
+      }
+      if (!post.w && r.w) Object.assign(post, { w: r.w, h: r.h, ratio: r.w / r.h });
+      post.source ||= r.source;
+      post.created ||= r.created;
+      post.typed = true; post.partial = false;
+    },
+    async getPost(site, id, get) {
+      const url = `${site.base}/index.php?page=post&s=view&id=${id}`;
+      const r = readGelbooruPost(site, await get(url, 'text'));
+      const md5 = r.file.match(/([0-9a-f]{32})/)?.[1] || '';
+      const p = BM.makePost({ ...r, site: site.host, id: +id, md5, rating: this.rate(r.rating), levels3: this.lv3, fav: null, thumbs: [{ url: r.sample || r.file, w: 850 }], url });
+      p.typed = true;
+      return p;
+    },
+    async suggest(site, q, get) {
+      const r = await get(`${site.base}/index.php?${qs({ page: 'autocomplete2', term: q, type: 'tag_query', limit: 12 })}`);
+      return (r || []).map((x) => ({ name: x.value, count: +x.post_count, type: BM.TYPES.includes(x.category) ? x.category : x.category === 'metadata' ? 'meta' : 'general' }));
+    },
+    async favorite(site, id) {
+      const t = (await (await fetch(`${site.base}/public/addfav.php?id=${id}`, { credentials: 'include' })).text()).trim();
+      if (t === '2') throw new Error('先登录这个站才能站内收藏');
+      return t === '1' ? '已经在站内收藏里了' : '已加入站内收藏';
+    },
+    dom: {
+      detect: (doc) => !!doc.querySelector('.thumbnail-container, section.aside') && !!doc.querySelector('#tags-search'),
+      native: ['.thumbnail-container', '.pagination', '#paginator'], gridBefore: '.thumbnail-container', side: 'section.aside', panelBefore: 'section.aside > *', hide: [], tagList: ['#tag-list', 'section.aside .tag-list'],
+      css: '@media(min-width:850px){#container{grid-template-columns:300px minmax(0,1fr)!important}#container>main{min-width:0}section.aside{width:auto!important;padding-right:14px}}',
+    },
+  };
+  // 0.2 老版本：safebooru.org、rule34.xxx、tbib、xbooru、hypnohub
+  const gelbooru02 = {
+    ...gelbooru, id: 'gelbooru02', name: 'Gelbooru 0.2',
+    d: { ...gelD, rating: rate3({ s: 'safe', q: 'questionable', e: 'explicit' }), readRating: read3, age: null },
+    useApi: (site) => !site.apiKey || !!BM.settings.creds[site.host]?.key,
+    async suggest(site, q, get) {
+      const r = await get(`${site.ac || `${site.base}/autocomplete.php`}?q=${enc(q)}`);
+      return (r || []).map((x) => ({ name: x.value, count: +(String(x.label).match(/\((\d+)\)$/)?.[1] || 0), type: BM.TYPES.includes(x.type) ? x.type : types.get(x.value) || 'general' }));
+    },
+    lv3: true,
+    ratings: R3,
+    dom: {
+      detect: (doc) => !!doc.querySelector('#post-list, .image-list, #tag-sidebar') && !!doc.querySelector('span.thumb, .thumb'),
+      native: ['.image-list', '#paginator', '.pagination'], gridBefore: '.image-list', emptyBefore: '#post-list .content > div', side: '#post-list .sidebar', panelBefore: '#post-list .sidebar > *, .sidebar > *', hide: ['.tag-search'], tagList: ['#tag-sidebar'],
+      css: '@media(min-width:760px){#post-list{display:flex!important;gap:0!important}#post-list>.sidebar{flex:0 0 270px!important;width:270px!important;max-width:270px!important}#post-list>.content{flex:1 1 0!important;min-width:0!important;width:auto!important;max-width:none!important;margin:0 0 0 18px!important;float:none!important}}',
+    },
+  };
+  // safebooru.org 用四级分级名
+  const safeorg = { ...gelbooru02, id: 'safebooru', ratings: R4, lv3: false, d: { ...gelbooru02.d, rating: rate4({ g: 'general', s: 'sensitive', q: 'questionable', e: 'explicit' }), readRating: read4 } };
+
+  BM.engines = { danbooru, e621, moebooru, gelbooru, gelbooru02, safebooru: safeorg };
+  for (const e of Object.values(BM.engines)) {
+    e.compile = (state, opt) => compile(state, e.d, opt);
+    e.parse = (str) => parse(str, e.d);
+    // 面板据此决定哪些按钮可用。true = 站点或本地能做到。
+    e.supports = (site) => {
+      const api = !e.useApi || e.useApi(site);
+      return { orders: e.d.orders, fav: !!e.d.range.fav, age: !!e.d.age || api, dims: true };
+    };
+  }
+
+  // ---------- 站点表 ----------
+  const S = (host, engine, short, extra) => ({ host, engine, short, base: `https://${host}`, ...extra });
+  BM.SITES = [
+    S('danbooru.donmai.us', 'danbooru', 'Danbooru'),
+    S('safebooru.donmai.us', 'danbooru', 'Safebooru (Danbooru)', { sfw: true }),
+    S('aibooru.online', 'danbooru', 'AIBooru'),
+    S('gelbooru.com', 'gelbooru', 'Gelbooru', { keyOpt: true }),
+    S('safebooru.org', 'safebooru', 'Safebooru', { sfw: true }),
+    S('yande.re', 'moebooru', 'yande.re'),
+    S('konachan.com', 'moebooru', 'Konachan'),
+    S('konachan.net', 'moebooru', 'Konachan.net', { sfw: true }),
+    S('rule34.xxx', 'gelbooru02', 'Rule34', { apiKey: true, keyOpt: true, api: 'https://api.rule34.xxx', ac: 'https://api.rule34.xxx/autocomplete.php' }),
+    S('tbib.org', 'gelbooru02', 'TBIB'),
+    S('xbooru.com', 'gelbooru02', 'Xbooru'),
+    S('hypnohub.net', 'gelbooru02', 'Hypnohub'),
+    S('e621.net', 'e621', 'e621'),
+    S('e926.net', 'e621', 'e926', { sfw: true }),
+  ];
+  BM.customSites = [];
+  BM.allSites = () => [...BM.SITES, ...BM.customSites.map((c) => S(c.host, c.engine, c.host, { custom: true }))];
+  BM.siteOf = (host) => BM.allSites().find((s) => s.host === host || s.host === String(host).replace(/^www\./, ''));
+  BM.engineOf = (site) => BM.engines[site.engine];
+  BM.detectEngine = (doc) => {
+    for (const id of ['moebooru', 'gelbooru', 'e621', 'danbooru', 'gelbooru02']) if (BM.engines[id].dom.detect(doc)) return id;
+    return null;
+  };
+
+  // ---------- 地址 ----------
+  // 面板里有网址标签表达不了的条件时，存进 #bm=；q 用来确认标签没被站点自己的搜索改过。
+  BM.buildListUrl = (site, state, plan, page = 1) => {
+    const e = BM.engineOf(site);
+    const back = e.parse(plan.tags);
+    const url = e.listUrl(site, plan.tags, page);
+    return BM.sameState(back, state) ? url : `${url}#bm=${enc(JSON.stringify({ q: plan.tags, s: BM.compact(state) }))}`;
+  };
+  BM.readListUrl = (site, href) => {
+    const e = BM.engineOf(site), u = new URL(href), l = e.readList(u);
+    if (!l) return null;
+    let state = null;
+    const m = u.hash.match(/^#bm=(.+)$/);
+    if (m) try { const o = JSON.parse(decodeURIComponent(m[1])); if (o.q === l.tags) state = BM.expand(o.s); } catch {}
+    return { state: state || e.parse(l.tags), page: Math.floor(l.offset / e.perPage(site)) + 1, native: { page: Math.floor(l.offset / l.per) + 1, per: l.per }, tags: l.tags, fromHash: !!state };
+  };
+})();
+
+// ===== dict.js =====
+// 内置中文词典 + 联网补词 + 站点界面翻译。
+(() => {
+  const BM = NS.BM;
+  const RAW = `
+1girl 单女|2girls 双女|3girls 三女|4girls 四女|5girls 五女|6+girls 多女|multiple_girls 多个女孩|1boy 单男|2boys 双男|3boys 三男|multiple_boys 多个男孩|1other 性别不明|solo 单人|solo_focus 焦点单人|couple 情侣|group 群像|everyone 全员|no_humans 无人物|male_focus 男性主角|crowd 人群|siblings 兄弟姐妹|sisters 姐妹|twins 双胞胎|family 家庭|yuri 百合|yaoi 耽美
+long_hair 长发|short_hair 短发|medium_hair 中长发|very_long_hair 超长发|absurdly_long_hair 极长发|bob_cut 波波头|hime_cut 姬发式|ponytail 马尾|high_ponytail 高马尾|low_ponytail 低马尾|side_ponytail 侧马尾|twintails 双马尾|low_twintails 低双马尾|short_twintails 短双马尾|braid 辫子|single_braid 单辫|twin_braids 双辫|side_braid 侧辫|french_braid 法式辫|hair_bun 丸子头|double_bun 双丸子头|single_hair_bun 单丸子头|ahoge 呆毛|bangs 刘海|blunt_bangs 齐刘海|swept_bangs 斜刘海|parted_bangs 分开的刘海|hair_between_eyes 眼间发|hair_over_one_eye 遮单眼发|sidelocks 鬓发|wavy_hair 波浪发|curly_hair 卷发|straight_hair 直发|messy_hair 乱发|drill_hair 钻头卷|twin_drills 双钻头|multicolored_hair 多色发|two-tone_hair 双色发|gradient_hair 渐变发色|streaked_hair 挑染|colored_inner_hair 内侧染色|floating_hair 飘发|wet_hair 湿发|hair_intakes 进气口发型|hair_flaps 发耳|hair_down 散发|half_updo 半扎发|hair_rings 发环
+black_hair 黑发|brown_hair 棕发|blonde_hair 金发|blue_hair 蓝发|light_blue_hair 浅蓝发|dark_blue_hair 深蓝发|pink_hair 粉发|purple_hair 紫发|green_hair 绿发|red_hair 红发|orange_hair 橙发|white_hair 白发|grey_hair 灰发|silver_hair 银发|aqua_hair 水色发|light_brown_hair 浅棕发|platinum_blonde_hair 铂金发
+blue_eyes 蓝眼|red_eyes 红眼|green_eyes 绿眼|brown_eyes 棕眼|purple_eyes 紫眼|yellow_eyes 黄眼|orange_eyes 橙眼|pink_eyes 粉眼|aqua_eyes 水色眼|black_eyes 黑眼|grey_eyes 灰眼|white_eyes 白眼|heterochromia 异色瞳|multicolored_eyes 多色瞳|closed_eyes 闭眼|one_eye_closed 单眼闭|half-closed_eyes 半闭眼|wide-eyed 瞪大眼|symbol-shaped_pupils 图形瞳孔|heart-shaped_pupils 心形瞳孔|star-shaped_pupils 星形瞳孔|slit_pupils 竖瞳|glowing_eyes 发光眼|empty_eyes 空洞眼神|eyelashes 睫毛|tsurime 吊眼角|tareme 垂眼角|sanpaku 三白眼|eyeshadow 眼影|makeup 妆容|lipstick 口红|nail_polish 指甲油|mole 痣|mole_under_eye 泪痣|mole_under_mouth 嘴下痣|freckles 雀斑|scar 伤疤|facial_mark 脸部印记|tattoo 纹身|eyepatch 眼罩|glasses 眼镜|sunglasses 墨镜|round_eyewear 圆框眼镜|goggles 护目镜|monocle 单片眼镜
+smile 微笑|open_mouth 张嘴|closed_mouth 闭嘴|grin 咧嘴笑|laughing 大笑|smirk 坏笑|smug 得意|blush 脸红|light_blush 微脸红|embarrassed 害羞|shy 腼腆|angry 生气|annoyed 不耐烦|pout 撅嘴|frown 皱眉|sad 悲伤|crying 哭泣|tears 眼泪|surprised 惊讶|scared 害怕|expressionless 面无表情|serious 严肃|sleepy 困倦|bored 无聊|nervous 紧张|confused 困惑|happy 开心|tongue 舌头|tongue_out 吐舌|teeth 牙齿|fang 小虎牙|fangs 尖牙|sharp_teeth 尖齿|parted_lips 微张嘴|:d :D 笑|:o :o 嘴|;d 眨眼笑|^_^ 眯眼笑|>_< >_< 脸|sweat 汗|sweatdrop 汗滴|chibi 迷你人|chibi_inset 小人插图|yandere 病娇|tsundere 傲娇|kuudere 冷娇
+animal_ears 兽耳|cat_ears 猫耳|cat_girl 猫娘|cat_tail 猫尾|fox_ears 狐耳|fox_girl 狐娘|fox_tail 狐尾|dog_ears 狗耳|dog_girl 犬娘|dog_tail 狗尾|wolf_ears 狼耳|wolf_girl 狼娘|rabbit_ears 兔耳|rabbit_girl 兔娘|rabbit_tail 兔尾|horse_ears 马耳|horse_girl 马娘|horse_tail 马尾巴|cow_ears 牛耳|cow_horns 牛角|mouse_ears 鼠耳|tail 尾巴|multiple_tails 多尾|wings 翅膀|angel_wings 天使翼|demon_wings 恶魔翼|feathered_wings 羽翼|horns 角|demon_horns 恶魔角|dragon_horns 龙角|dragon_girl 龙娘|demon_girl 恶魔娘|angel 天使|demon 恶魔|elf 精灵|pointy_ears 尖耳|vampire 吸血鬼|mermaid 人鱼|halo 光环|robot 机器人|android 仿生人|mecha 机甲|mecha_musume 机娘|monster_girl 魔物娘|ghost 幽灵|oni 鬼|kemonomimi_mode 兽耳化|personification 拟人化|genderswap 性转
+hat 帽子|witch_hat 女巫帽|baseball_cap 棒球帽|beret 贝雷帽|straw_hat 草帽|beanie 针织帽|sun_hat 遮阳帽|top_hat 礼帽|santa_hat 圣诞帽|peaked_cap 大檐帽|nurse_cap 护士帽|maid_headdress 女仆头饰|hairband 发箍|headband 头带|hair_ribbon 发带|hair_bow 发蝴蝶结|hair_ornament 发饰|hairclip 发夹|hair_flower 发花|hair_bobbles 发绳珠|scrunchie 大肠发圈|crown 王冠|tiara 头冠|veil 头纱|hood 兜帽|hood_up 戴兜帽|hoodie 连帽衫|headphones 头戴耳机|headset 耳麦|earrings 耳环|single_earring 单耳环|piercing 穿环|ear_piercing 耳洞|necklace 项链|pendant 吊坠|choker 颈圈饰带|collar 项圈|jewelry 首饰|ring 戒指|bracelet 手镯|wristwatch 手表|bell 铃铛|neck_bell 颈铃|mask 面具|mouth_mask 口罩|scarf 围巾|cape 披风|cloak 斗篷|gloves 手套|black_gloves 黑手套|white_gloves 白手套|fingerless_gloves 露指手套|elbow_gloves 长手套|bag 包|backpack 背包|handbag 手提包|shoulder_bag 单肩包|school_bag 书包|umbrella 雨伞|oil-paper_umbrella 油纸伞|parasol 阳伞|folding_fan 折扇|hand_fan 手扇
+dress 连衣裙|white_dress 白裙|black_dress 黑裙|red_dress 红裙|blue_dress 蓝裙|sundress 夏日连衣裙|wedding_dress 婚纱|evening_gown 晚礼服|strapless 抹胸|off_shoulder 露肩|bare_shoulders 裸肩|sleeveless 无袖|short_sleeves 短袖|long_sleeves 长袖|wide_sleeves 宽袖|puffy_sleeves 泡泡袖|detached_sleeves 分离袖|sleeves_past_wrists 萌袖|sleeves_rolled_up 卷袖|shirt 衬衫|white_shirt 白衬衫|black_shirt 黑衬衫|t-shirt T恤|collared_shirt 有领衬衫|blouse 女式衬衫|crop_top 短上衣|tank_top 背心|camisole 吊带衫|sweater 毛衣|turtleneck 高领|cardigan 开衫|vest 马甲|jacket 夹克|black_jacket 黑夹克|open_jacket 敞开夹克|coat 大衣|trench_coat 风衣|lab_coat 白大褂|blazer 西装外套|suit 西装|tuxedo 燕尾服|necktie 领带|bowtie 领结|bow 蝴蝶结|ribbon 丝带|neck_ribbon 颈带|skirt 裙子|pleated_skirt 百褶裙|miniskirt 迷你裙|long_skirt 长裙|black_skirt 黑半裙|shorts 短裤|short_shorts 超短裤|pants 长裤|jeans 牛仔裤|denim 牛仔布|denim_shorts 牛仔短裤|overalls 背带裤|belt 腰带|apron 围裙|frills 荷边|lace 蕾丝|plaid 格纹|striped 条纹|polka_dot 波点|floral_print 花纹|see-through 透视|midriff 露腰|navel 肚脐|collarbone 锁骨|bodysuit 紧身衣|leotard 连体衣|swimsuit 泳装|bikini 比基尼|one-piece_swimsuit 连体泳装|school_swimsuit 学校泳装|school_uniform 校服|serafuku 水手服|sailor_collar 水手领|gym_uniform 体操服|military_uniform 军装|uniform 制服|maid 女仆|nurse 护士|police 警察|miko 巫女|nun 修女|witch 女巫|idol 偶像|knight 骑士|ninja 忍者|samurai 武士|pirate 海盗|princess 公主|waitress 女服务员|office_lady OL|chef 厨师|pajamas 睡衣|kimono 和服|yukata 浴衣|hakama 袴|haori 羽织|obi 腰封|japanese_clothes 和装|chinese_clothes 中式服装|china_dress 旗袍|hanfu 汉服|korean_clothes 韩服|traditional_clothes 传统服饰|armor 盔甲|breastplate 胸甲|gauntlets 臂铠|lolita_fashion 洛丽塔装|gothic_lolita 哥特洛丽塔装|gothic 哥特|punk 朋克|casual 便服|contemporary 现代装束|alternate_costume 换装|alternate_hairstyle 换发型|cosplay 角色扮演|costume_switch 互换服装
+thighhighs 过膝袜|black_thighhighs 黑过膝袜|white_thighhighs 白过膝袜|kneehighs 及膝袜|socks 袜子|white_socks 白袜|pantyhose 连裤袜|black_pantyhose 黑丝|zettai_ryouiki 绝对领域|garter_straps 吊袜带|legwear_garter 腿环|barefoot 赤脚|shoes 鞋|sneakers 运动鞋|loafers 乐福鞋|boots 靴子|knee_boots 及膝靴|thigh_boots 过膝靴|high_heels 高跟鞋|sandals 凉鞋|slippers 拖鞋|mary_janes 玛丽珍鞋|geta 木屐|roller_skates 轮滑鞋|ice_skates 冰鞋
+standing 站立|sitting 坐|lying 躺|on_back 仰躺|on_side 侧躺|on_stomach 趴|kneeling 跪|squatting 蹲|seiza 正坐|wariza 鸭子坐|crossed_legs 翘腿|crossed_arms 抱臂|arms_up 举双手|arm_up 举单手|arms_behind_back 背手|arms_behind_head 手枕脑后|hand_on_own_hip 叉腰|hands_up 抬手|hand_up 抬单手|outstretched_arms 张开双臂|outstretched_arm 伸手|reaching 伸手够|reaching_towards_viewer 向观者伸手|waving 挥手|pointing 指|pointing_at_viewer 指向观者|v 剪刀手|double_v 双剪刀手|peace_sign 比耶|thumbs_up 竖大拇指|heart_hands 比心|own_hands_together 双手合拢|praying 祈祷|salute 敬礼|holding 手持|holding_hands 牵手|hug 拥抱|kiss 亲吻|walking 走路|running 跑步|jumping 跳跃|flying 飞行|floating 漂浮|falling 坠落|dancing 跳舞|singing 唱歌|sleeping 睡觉|reading 阅读|writing 书写|eating 吃东西|drinking 喝东西|cooking 做饭|playing_instrument 演奏|smoking 抽烟|fighting 战斗|fighting_stance 战斗姿态|leaning_forward 前倾|leaning_back 后仰|leaning_to_the_side 侧倾|head_tilt 歪头|looking_at_viewer 看着观者|looking_back 回头|looking_away 看向别处|looking_up 仰视|looking_down 俯视|looking_to_the_side 看向侧面|looking_at_another 看向对方|facing_viewer 面向观者|facing_away 背对|dynamic_pose 动感姿势|contrapposto 对立式平衡|selfie 自拍|stretching 伸展|bathing 洗澡|swimming 游泳|riding 骑乘交通工具|princess_carry 公主抱
+full_body 全身|upper_body 上半身|cowboy_shot 七分身|portrait 肖像|close-up 特写|profile 侧脸|from_above 俯拍|from_below 仰拍|from_behind 背后视角|from_side 侧面视角|dutch_angle 倾斜镜头|pov 第一人称|fisheye 鱼眼|wide_shot 远景|very_wide_shot 大远景|perspective 透视|foreshortening 透视缩短|depth_of_field 景深|blurry 模糊|blurry_background 背景虚化|blurry_foreground 前景虚化|bokeh 光斑|motion_blur 动态模糊|chromatic_aberration 色差|lens_flare 镜头光晕|backlighting 逆光|silhouette 剪影|reflection 倒影|shadow 影子|multiple_views 多视角|reference_sheet 设定图|character_name 角色名|cover 封面|cover_page 封面页|magazine_cover 杂志封面|border 边框|white_border 白边框|letterboxed 黑边|split_screen 分屏|collage 拼贴
+simple_background 简单背景|white_background 白背景|grey_background 灰背景|black_background 黑背景|blue_background 蓝背景|pink_background 粉背景|yellow_background 黄背景|red_background 红背景|gradient_background 渐变背景|transparent_background 透明背景|two-tone_background 双色背景|abstract_background 抽象背景|patterned_background 图案背景|scenery 风景|landscape 横幅风景|cityscape 城市风光|city 城市|street 街道|building 建筑|house 房屋|skyscraper 摩天楼|ruins 废墟|castle 城堡|church 教堂|shrine 神社|torii 鸟居|temple 寺庙|bridge 桥|stairs 楼梯|road 道路|railroad_tracks 铁轨|train 火车|train_station 车站|train_interior 车厢内|car 汽车|motorcycle 摩托车|bicycle 自行车|ship 船|boat 小船|aircraft 飞行器|airplane 飞机|spacecraft 飞船|indoors 室内|outdoors 室外|bedroom 卧室|classroom 教室|kitchen 厨房|bathroom 浴室|library 图书馆|cafe 咖啡馆|school 学校|office 办公室|stage 舞台|rooftop 屋顶|balcony 阳台|garden 花园|park 公园|forest 森林|nature 自然|mountain 山|hill 丘陵|field 原野|flower_field 花田|grass 草地|tree 树|bamboo 竹子|cherry_blossoms 樱花|autumn_leaves 红叶|leaf 叶子|plant 植物|potted_plant 盆栽|beach 沙滩|ocean 海|sea 海洋|lake 湖|river 河|waterfall 瀑布|water 水|underwater 水下|waves 海浪|pool 泳池|onsen 温泉|desert 沙漠|cave 洞穴|island 岛|horizon 地平线|sky 天空|blue_sky 蓝天|cloudy_sky 多云天空|cloud 云|night 夜晚|night_sky 夜空|starry_sky 星空|star_(sky) 星星|moon 月亮|full_moon 满月|crescent_moon 弯月|sun 太阳|sunset 日落|sunrise 日出|sunlight 阳光|day 白天|evening 傍晚|twilight 暮色|dusk 黄昏|rain 雨|snow 雪|snowing 下雪|wind 风|fog 雾|lightning 闪电|rainbow 彩虹|aurora 极光|milky_way 银河|planet 行星|space 太空|fireworks 烟花|spring_(season) 春|summer 夏|autumn 秋|winter 冬|window 窗户|door 门|bed 床|pillow 枕头|chair 椅子|couch 沙发|table 桌子|desk 书桌|curtains 窗帘|lamp 灯|lantern 灯笼|candle 蜡烛|bookshelf 书架|mirror 镜子
+flower 花|rose 玫瑰|red_rose 红玫瑰|sunflower 向日葵|lily_(flower) 百合花|hydrangea 绣球花|lotus 莲花|spider_lily 彼岸花|tulip 郁金香|petals 花瓣|falling_petals 飘落花瓣|bouquet 花束|butterfly 蝴蝶|bird 鸟|cat 猫|black_cat 黑猫|dog 狗|rabbit 兔子|fox 狐狸|wolf 狼|bear 熊|horse 马|fish 鱼|goldfish 金鱼|whale 鲸|shark 鲨鱼|dolphin 海豚|jellyfish 水母|snake 蛇|dragon 龙|eastern_dragon 东方龙|owl 猫头鹰|penguin 企鹅|panda 熊猫|sheep 羊|mouse_(animal) 老鼠|insect 昆虫|animal 动物|stuffed_animal 毛绒玩具|teddy_bear 泰迪熊|feathers 羽毛
+sword 剑|katana 日本刀|greatsword 大剑|dual_wielding 双持|shield 盾|spear 长枪|polearm 长柄武器|scythe 镰刀|axe 斧|bow_(weapon) 弓|arrow_(projectile) 箭|gun 枪|rifle 步枪|assault_rifle 突击步枪|sniper_rifle 狙击枪|handgun 手枪|shotgun 霰弹枪|weapon 武器|knife 刀|dagger 匕首|staff 法杖|wand 魔杖|magic 魔法|magic_circle 魔法阵|fire 火|ice 冰|electricity 电|glowing 发光|energy 能量|blood 血|chain 锁链|book 书|open_book 打开的书|phone 手机|smartphone 智能手机|camera 相机|computer 电脑|laptop 笔记本电脑|controller 手柄|game_controller 游戏手柄|microphone 麦克风|guitar 吉他|electric_guitar 电吉他|bass_guitar 贝斯|piano 钢琴|violin 小提琴|drum 鼓|flute 笛子|instrument 乐器|musical_note 音符|music 音乐|cup 杯子|mug 马克杯|teacup 茶杯|tea 茶|coffee 咖啡|bottle 瓶子|food 食物|cake 蛋糕|ice_cream 冰淇淋|chocolate 巧克力|candy 糖果|lollipop 棒棒糖|cookie 饼干|bread 面包|onigiri 饭团|sushi 寿司|noodles 面条|ramen 拉面|dango 团子|taiyaki 鲷鱼烧|fruit 水果|strawberry 草莓|apple 苹果|orange_(fruit) 橙子|watermelon 西瓜|cherry 樱桃|peach 桃子|heart 爱心|star_(symbol) 星形|balloon 气球|gift 礼物|box 盒子|bubble 泡泡|snowflakes 雪花|confetti 彩纸屑|speech_bubble 对话框|spoken_heart 爱心对话框|flag 旗帜|clock 时钟|key 钥匙|money 钱|playing_card 扑克牌|mask_on_head 头上戴面具
+christmas 圣诞节|halloween 万圣节|new_year 新年|chinese_new_year 春节|valentine 情人节|birthday 生日|festival 祭典|summer_festival 夏日祭|wedding 婚礼|year_of_the_rabbit 兔年|year_of_the_dragon 龙年|year_of_the_snake 蛇年|year_of_the_horse 马年|fantasy 奇幻|science_fiction 科幻|cyberpunk 赛博朋克|steampunk 蒸汽朋克|horror_(theme) 恐怖|surreal 超现实|post-apocalypse 末世|surreal 超现实
+highres 高分辨率|absurdres 超高分辨率|incredibly_absurdres 极高分辨率|lowres 低分辨率|commentary 有作者说明|commentary_request 求翻译说明|english_commentary 英文说明|chinese_commentary 中文说明|translated 已翻译|translation_request 求翻译|partially_translated 部分翻译|english_text 英文文字|chinese_text 中文文字|japanese_text 日文文字|text_focus 文字为主|artist_name 画师名|signature 签名|watermark 水印|web_address 网址|twitter_username 推特账号|logo 标志|dated 有日期|official_art 官方图|game_cg 游戏CG|key_visual 主视觉图|promotional_art 宣传图|concept_art 概念图|scan 扫描图|wallpaper 壁纸|artist_request 求画师|character_request 求角色|copyright_request 求作品|source_request 求来源|bad_id 失效来源|bad_pixiv_id Pixiv 已删|md5_mismatch 与来源不同|revision 修订版|third-party_edit 他人修改|photoshop_(medium) PS 绘制|traditional_media 传统媒介|watercolor_(medium) 水彩|sketch 草稿|lineart 线稿|monochrome 单色|greyscale 灰度|spot_color 局部上色|limited_palette 有限配色|pixel_art 像素画|3d 3D|animated 动图|animated_gif GIF|video 视频|sound 有声|ugoira 动态图集|looping_animation 循环动画|comic 漫画|4koma 四格漫画|2koma 两格漫画|silent_comic 无字漫画|parody 恶搞|meme 梗图|crossover 联动|fine_art_parody 名画恶搞|style_parody 画风模仿|retro_artstyle 复古画风|realistic 写实|photorealistic 照片级写实|flat_color 平涂|ai-generated AI 生成|ai-assisted AI 辅助|ai_generated AI 生成|ai_assisted AI 辅助|tagme 待补标签|original 原创|variant_set 差分组|image_sample 压缩图
+breasts 胸部|small_breasts 小胸|medium_breasts 中等胸部|large_breasts 大胸|huge_breasts 巨胸|cleavage 乳沟|thighs 大腿|ass 臀部|legs 腿|long_legs 长腿|feet 脚|armpits 腋下|back 背部|stomach 腹部|abs 腹肌|muscular 肌肉|tall 高个|curvy 丰满曲线|slim_legs 细腿|dark_skin 深色皮肤|dark-skinned_female 深肤色女性|dark-skinned_male 深肤色男性|pale_skin 白皙皮肤|colored_skin 异色皮肤|tan 晒黑|tanlines 晒痕|mature_female 成熟女性|underwear 内衣|lingerie 女式内衣|bra 胸罩|panties 内裤|nude 裸体|wet 湿身|zoom_layer 放大图层
+vocaloid VOCALOID|hatsune_miku 初音未来|kagamine_rin 镜音铃|kagamine_len 镜音连|megurine_luka 巡音流歌|luo_tianyi 洛天依|touhou 东方Project|hakurei_reimu 博丽灵梦|kirisame_marisa 雾雨魔理沙|izayoi_sakuya 十六夜咲夜|remilia_scarlet 蕾米莉亚|flandre_scarlet 芙兰朵露|fate_(series) Fate系列|fate/grand_order FGO|fate/stay_night Fate/stay night|artoria_pendragon_(fate) 阿尔托莉雅|genshin_impact 原神|honkai:_star_rail 崩坏：星穹铁道|honkai_impact_3rd 崩坏3|honkai_(series) 崩坏系列|zenless_zone_zero 绝区零|wuthering_waves 鸣潮|arknights 明日方舟|arknights:_endfield 明日方舟：终末地|azur_lane 碧蓝航线|blue_archive 碧蓝档案|girls'_frontline 少女前线|girls'_frontline_2:_exilium 少女前线2：追放|kantai_collection 舰队Collection|umamusume 赛马娘|idolmaster 偶像大师|love_live! LoveLive!|bang_dream! BanG Dream!|project_sekai 世界计划|princess_connect! 公主连结|granblue_fantasy 碧蓝幻想|pokemon 宝可梦|pokemon_(creature) 宝可梦生物|pikachu 皮卡丘|hololive hololive|hololive_english hololive 英语区|nijisanji 彩虹社|indie_virtual_youtuber 个人势VTuber|virtual_youtuber 虚拟主播|league_of_legends 英雄联盟|overwatch 守望先锋|final_fantasy 最终幻想|final_fantasy_vii 最终幻想7|final_fantasy_xiv 最终幻想14|nier_(series) 尼尔系列|nier:_automata 尼尔：自动人形|persona 女神异闻录|persona_5 女神异闻录5|the_legend_of_zelda 塞尔达传说|splatoon_(series) 斯普拉遁|fire_emblem 火焰之纹章|xenoblade_chronicles_(series) 异度神剑|elden_ring 艾尔登法环|minecraft 我的世界|undertale 传说之下|goddess_of_victory:_nikke 胜利女神：妮姬|reverse:1999 重返未来：1999|path_to_nowhere 无期迷途|punishing:_gray_raven 战双帕弥什|neural_cloud 云图计划|bocchi_the_rock! 孤独摇滚！|gotoh_hitori 后藤一里|spy_x_family 间谍过家家|chainsaw_man 电锯人|jujutsu_kaisen 咒术回战|kimetsu_no_yaiba 鬼灭之刃|one_piece 海贼王|naruto_(series) 火影忍者|bleach 死神|dragon_ball 龙珠|shingeki_no_kyojin 进击的巨人|boku_no_hero_academia 我的英雄学院|sword_art_online 刀剑神域|re:zero_kara_hajimeru_isekai_seikatsu Re:从零开始的异世界生活|kono_subarashii_sekai_ni_shukufuku_wo! 为美好的世界献上祝福！|neon_genesis_evangelion 新世纪福音战士|mahou_shoujo_madoka_magica 魔法少女小圆|k-on! 轻音少女|lucky_star 幸运星|suzumiya_haruhi_no_yuuutsu 凉宫春日的忧郁|bakemonogatari 化物语|monogatari_(series) 物语系列|code_geass CODE GEASS|gundam 高达|macross 超时空要塞|sousou_no_frieren 葬送的芙莉莲|frieren 芙莉莲|oshi_no_ko 我推的孩子|girls_band_cry GIRLS BAND CRY|dungeon_meshi 迷宫饭|kusuriya_no_hitorigoto 药屋少女的呢喃|kaguya-sama_wa_kokurasetai_~tensai-tachi_no_renai_zunousen~ 辉夜大小姐想让我告白|precure 光之美少女|sailor_moon 美少女战士|cardcaptor_sakura 魔卡少女樱|doraemon 哆啦A梦|studio_ghibli 吉卜力|marvel 漫威|dc_comics DC漫画|star_wars 星球大战|my_little_pony 小马宝莉|disney 迪士尼
+mammal 哺乳动物|canid 犬科|canine 犬|felid 猫科|feline 猫科动物|anthro 兽人|feral 兽形|furry 兽人风|hybrid 混种|male 雄性|female 雌性|duo 双人|clothing 服装|clothed 着装|fur 毛皮|white_body 白色身体|digital_media_(artwork) 数字绘画|hi_res 高分辨率|absurd_res 超高分辨率|biped 双足|smiling 微笑|looking_at_viewer 看着观者|dress 连衣裙|seifuku 校服|megane 眼镜|animal_ear 兽耳|nekomimi 猫耳|bunny_ears 兔耳|inumimi 犬耳|kitsune 狐|summer_dress 夏裙|heels 高跟鞋|cheongsam 旗袍|asian_clothes 亚洲服饰|landscape 风景|cropped 裁切|scan 扫描图|vector 矢量图|christmas 圣诞节|group 群像|wings 翅膀|tattoo 纹身|headphones 头戴耳机`;
+  const dict = (BM.dict = new Map());
+  for (const pair of RAW.trim().split(/[|\n]/)) {
+    const i = pair.indexOf(' ');
+    if (i > 0 && !dict.has(pair.slice(0, i))) dict.set(pair.slice(0, i), pair.slice(i + 1));
+  }
+
+  // ---------- 联网补词：Danbooru wiki 的别名里通常有中文名 ----------
+  const cache = new Map(), asked = new Set();
+  let queue = new Set(), listeners = new Set();
+  BM.onTr = (fn) => (listeners.add(fn), () => listeners.delete(fn));
+  BM.tr = (tag) => (BM.settings.tagZh ? dict.get(tag) || cache.get(tag) || '' : '');
+
+  // 日文专用汉字，用来把"黒髪"排在"黑发"后面
+  const JP = /[黒髪闘剣竜発売読団図戦亜桜姫猫様沢渋斎浜関広辺気払込峠畑働榊辻凪雫]/;
+  BM.pickZh = (names) => {
+    const han = (names || []).filter((n) => /[\u4e00-\u9fff]/.test(n) && !/[\u3040-\u30ff\uac00-\ud7af]/.test(n) && n.length <= 16);
+    const simp = /[们国华传说战鸣龙发马鸟鱼无时间东车门书乐云边关个丽亚凯兰罗维尔诺莲]/;
+    return han.map((n, i) => [n, (simp.test(n) ? 0 : 10) + (JP.test(n) ? 20 : 0) + i * 0.1]).sort((a, b) => a[1] - b[1])[0]?.[0].replace(/_/g, ' ') || '';
+  };
+
+  // 查 Danbooru 百科的别名，返回 {标签: 中文名或空}
+  BM.fetchWikiZh = async (base, tags, get) => {
+    const q = new URLSearchParams({ 'search[title_comma]': tags.join(','), only: 'title,other_names', limit: '100' });
+    const got = Object.fromEntries(tags.map((t) => [t, '']));
+    for (const w of (await get(`${base}/wiki_pages.json?${q}`)) || []) got[w.title] = BM.pickZh(w.other_names);
+    return got;
+  };
+  const flush = BM.debounce(async () => {
+    const list = [...queue].slice(0, 100);
+    queue = new Set([...queue].slice(100));
+    if (!list.length) return;
+    try {
+      const got = await BM.act.translate(list);
+      let n = 0;
+      for (const [k, v] of Object.entries(got || {})) if (v) { cache.set(k, v); n++; }
+      if (n) for (const fn of listeners) fn();
+      if (queue.size) flush();
+    } catch { queue.clear(); }
+  }, 300);
+  BM.wantTr = (tags) => {
+    if (!BM.settings.tagZh || !BM.settings.onlineZh) return;
+    for (const t of tags) if (!dict.has(t) && !cache.has(t) && !asked.has(t) && !/^\d+$|:/.test(t.replace(/^\w+:_/, ''))) { asked.add(t); queue.add(t); }
+    if (queue.size) flush();
+  };
+  // 中文 → 标签
+  BM.searchZh = (q) => {
+    const out = [];
+    for (const m of [dict, cache]) for (const [tag, zh] of m) if (zh.includes(q)) out.push({ name: tag, zh, exact: zh === q, len: zh.length });
+    return out.sort((a, b) => b.exact - a.exact || a.len - b.len).slice(0, 10);
+  };
+
+  // ---------- 站点界面翻译 ----------
+  const UI = `My Account=我的账号|Posts=图片|Comments=评论|Notes=注释|Artists=画师|Tags=标签|Pools=图集|Wiki=百科|Forum=论坛|More »=更多 »|More=更多|Listing=列表|List=列表|Upload=上传|Hot=热门|Popular=热门|Favorites=收藏|Fav groups=收藏组|Saved searches=已存搜索|Changes=变更|Help=帮助|Login=登录|Log in=登录|Logout=退出|Sign up=注册|Register=注册|Search=搜索|Options=选项|Related=相关|History=历史|Artist=画师|Artists=画师|Copyright=作品|Copyrights=作品|Character=角色|Characters=角色|General=一般|Meta=元信息|Metadata=元信息|Species=物种|Information=信息|Statistics=统计信息|Random=随机|Home=首页|Random post=随机一张|Random Post=随机一张|My Favorites=我的收藏|Account=账号|Settings=设置|Profile=个人资料|Next=下一页|Previous=上一页|Next Page=下一页|Resize=调整大小|View smaller=看小图|View original=看原图|Find similar=找相似|Download=下载|Add note=加注释|Add to favorites=加入收藏|Favorite=收藏|Unfavorite=取消收藏|Edit=编辑|Edit tags=编辑标签|Parent post=父图|Flag=举报|Status=状态|Rating=分级|Source=来源|Size=尺寸|Score=评分|Date=日期|Uploader=上传者|Original image=原图|Original Image=原图|Leave a Comment=写评论|Leave a comment=写评论|Reply=回复|Recommended=推荐|Description=说明|Commentary=作者说明|Artist's commentary=作者说明|Translated=译文|Original=原文|Blacklisted=黑名单|Disable All=全部停用|Terms of Service=服务条款|Terms=条款|Privacy=隐私|Upgrade=升级|Contact=联系|About=关于|Theme=主题|Dark=深色|Light=浅色|Create=新建|Submit=提交|Save=保存|Cancel=取消|Sort=排序|Browse=浏览|Discord=Discord|Slideshow=幻灯片|Deleted posts=已删图片|Dmails=站内信|Users=用户|Vote=投票|Up=赞|Down=踩|Child posts=子图|Original Size=原始尺寸|Fit to window=适应窗口|View wiki=查看百科|Subscriptions=订阅|My Posts=我的上传|Aliases=别名|Implications=蕴含关系|Next post=下一张|Previous post=上一张|Safe=安全|Questionable=存疑|Explicit=限制级|Sensitive=轻微|Image=图片|Video=视频|Go=前往|All=全部|Today=今天|Day=日|Week=周|Month=月|Translate=翻译`;
+  const uiMap = new Map(UI.split('|').map((s) => { const i = s.indexOf('='); return [s.slice(0, i), s.slice(i + 1)]; }));
+  // 链接文字就是标签名时不翻（标签另有自己的中文标注）；导航里带 tags=all 的链接照翻。
+  const isTagLink = (a, raw) => a && (new URL(a.href, location.href).searchParams.get('tags') || '').trim().replace(/_/g, ' ').toLowerCase() === raw.replace(/_/g, ' ').toLowerCase();
+  // 只替换导航、侧栏、标题这类固定位置里完全相等的短文本，不动正文和用户内容。
+  BM.translateUi = (root) => {
+    const areas = root.querySelectorAll('nav, header, #nav, #navbar, #header, #main-menu, #subnav-menu, #subnavbar, #top, #tag-sidebar, aside, .aside, .sidebar, #sidebar, #post-sections, h1, h2, h3, h5, .link-list, .flat-list, #pc-nav, .submenu, .navSubmenu, .topnav');
+    for (const area of areas) {
+      const w = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+      const hits = [];
+      while (w.nextNode()) {
+        const n = w.currentNode, raw = n.nodeValue.trim();
+        if (raw.length < 2 || raw.length > 24 || isTagLink(n.parentElement.closest('a[href*="tags="]'), raw) || n.parentElement.closest('.search-tag, textarea, input, script, style, .dtext, .prose, [data-bm]')) continue;
+        const colon = raw.endsWith(':');
+        const zh = uiMap.get(colon ? raw.slice(0, -1) : raw);
+        if (zh) hits.push([n, n.nodeValue.replace(raw, zh + (colon ? '：' : ''))]);
+      }
+      for (const [n, v] of hits) n.nodeValue = v;
+    }
+  };
+})();
+
+// ===== source.js =====
+// 数据源：同一套 plan / page 接口，App 不关心图来自一个站、多个站还是本地收藏。
+(() => {
+  const BM = NS.BM;
+
+  BM.SiteSource = class {
+    constructor(site, get) {
+      this.site = site; this.engine = BM.engineOf(site); this.get = get; this.countCache = {};
+      this.sites = [site];
+    }
+    supports() { return this.engine.supports(this.site); }
+    async plan(state) {
+      const e = this.engine, limit = e.tagLimit(this.site);
+      let counts = null;
+      const plain = state.tags.filter((t) => !/^[-~]/.test(t));
+      if (e.counts && state.tags.length > limit - (state.order ? 1 : 0) && !BM.isComplex(state.tags)) {
+        const need = plain.filter((t) => !(t in this.countCache));
+        if (need.length) try { Object.assign(this.countCache, await e.counts(this.site, need, this.get)); } catch {}
+        counts = this.countCache;
+      }
+      const p = e.compile(state, { limit, counts });
+      const newest = !p.order;
+      return { ...p, key: `${this.site.host}|${p.tags}`, limit, random: p.order === 'random', cutoff: newest ? BM.ageCutoff(state) : 0, state };
+    }
+    async page(plan, n, signal) {
+      const limit = this.nativeLimit || this.engine.perPage(this.site);
+      const r = await this.engine.fetchPage(this.site, { tags: plan.tags, page: n, limit, random: plan.random }, (u, k) => this.get(u, k, { signal }));
+      // 站点自己不支持按时间搜时：按最新排序翻到时间线以外就停，不白翻。
+      if (plan.cutoff && r.posts.length && r.posts.every((p) => p.created && p.created < plan.cutoff)) r.more = false;
+      return { ...r, errors: [] };
+    }
+    url(state, plan, page) { return BM.buildListUrl(this.site, state, plan, page); }
+    resolve(post) { return this.engine.resolve?.(this.site, post, this.get); }
+    suggest(q) { return this.engine.suggest(this.site, q, this.get); }
+    notes(post) { return this.engine.notes?.(this.site, post.id, this.get); }
+  };
+
+  // 聚合：各站同时翻页，轮流出牌，按 md5 去掉跨站重复。
+  BM.MultiSource = class {
+    constructor(sites, get) { this.subs = sites.map((s) => new BM.SiteSource(s, get)); this.sites = sites; this.grace = 1500; }
+    supports() {
+      const all = this.subs.map((s) => s.supports());
+      return { orders: Object.assign({}, ...all.map((x) => x.orders)), fav: all.some((x) => x.fav), age: all.some((x) => x.age), dims: true };
+    }
+    async plan(state) {
+      const plans = await Promise.all(this.subs.map((s) => s.plan(state)));
+      return { plans, key: plans.map((p) => p.key).join('\n'), tags: state.tags.join(' '), local: [], over: false, done: new Set(), md5: new Map(), state, hasLate() { return [...(this.jobs?.values() || [])].some((j) => j.out); } };
+    }
+    // 先到先出：有站出图后只再等一小会儿，没到的记着，到了由 plan.onLate 通知来取，不让一个慢站拖住所有站。
+    async page(plan, n, signal) {
+      if (n === 1 || !plan.jobs) { plan.done.clear(); plan.md5.clear(); plan.jobs = new Map(); plan.at = this.subs.map(() => n); }
+      const { jobs, done, at } = plan;
+      const late = plan.hasLate();
+      if (!late) {
+        this.subs.forEach((s, i) => {
+          if (done.has(i) || jobs.has(i)) return;
+          const job = {}, local = plan.plans[i].local;
+          job.p = s.page(plan.plans[i], at[i], signal).then((r) => {
+            job.out = { more: r.more, posts: local.length ? r.posts.filter((p) => local.every((t) => BM.matchToken(t, p) !== false)) : r.posts };
+          }, (error) => { job.out = { error }; }).then(() => { if (job.left) plan.onLate?.(); });
+          jobs.set(i, job);
+        });
+        const all = [...jobs.values()];
+        const some = new Promise((ok) => all.forEach((j) => j.p.then(() => j.out.posts?.length && ok())));
+        await Promise.race([Promise.all(all.map((j) => j.p)), some.then(() => BM.sleep(this.grace))]);
+        signal?.throwIfAborted();
+      }
+      const errors = [], lists = this.subs.map(() => []);
+      for (const [i, j] of [...jobs]) {
+        if (!j.out) { j.left = true; continue; }
+        jobs.delete(i);
+        if (j.out.error) { done.add(i); errors.push(`${this.subs[i].site.short}：${j.out.error.message}`); continue; }
+        lists[i] = j.out.posts;
+        at[i]++;
+        if (!j.out.more) done.add(i);
+      }
+      const posts = [], max = Math.max(...lists.map((l) => l.length));
+      for (let k = 0; k < max; k++) for (const l of lists) {
+        const p = l[k];
+        if (!p) continue;
+        const twin = p.md5 && plan.md5.get(p.md5);
+        if (twin) { (twin.twins ||= []).push(p); continue; }
+        if (p.md5) plan.md5.set(p.md5, p);
+        posts.push(p);
+      }
+      return { posts, more: done.size < this.subs.length, errors, late, waiting: [...jobs.keys()].map((i) => this.subs[i].site.short) };
+    }
+    of(post) { return this.subs.find((s) => s.site.host === post.site) || new BM.SiteSource(BM.siteOf(post.site), BM.http); }
+    resolve(post) { return this.of(post).resolve(post); }
+    notes(post) { return this.of(post).notes(post); }
+    suggest(q) { return (this.subs.find((s) => s.engine.id === 'danbooru') || this.subs[0])?.suggest(q) || []; }
+  };
+
+  // 本地收藏：全部条件都在本地算。
+  BM.LocalSource = class {
+    constructor(load, get) { this.load = load; this.get = get; this.sites = []; }
+    supports() { return { orders: { score: 1, fav: 1, random: 1, mpixels: 1, filesize: 1 }, fav: true, age: true, dims: true }; }
+    async plan(state) { return { key: `local|${state.order}`, tags: '', local: state.tags, over: false, state }; }
+    async page(plan, n) {
+      const SIZE = 80;
+      if (n === 1) {
+        const by = { score: (p) => p.score ?? -1, fav: (p) => p.fav ?? -1, mpixels: (p) => p.w * p.h, filesize: (p) => p.size || 0, random: () => Math.random() }[plan.state.order] || ((p) => p.savedAt || 0);
+        plan.all = (await this.load()).map((p) => [by(p), p]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+      }
+      return { posts: plan.all.slice((n - 1) * SIZE, n * SIZE), more: plan.all.length > n * SIZE, errors: [] };
+    }
+    of(post) { return new BM.SiteSource(BM.siteOf(post.site), this.get); }
+    resolve(post) { return BM.siteOf(post.site) && this.of(post).resolve(post); }
+    notes(post) { return BM.siteOf(post.site) && this.of(post).notes(post); }
+    async suggest() { return []; }
+  };
+
+  // ---------- 去重：同一父子组收成一叠 ----------
+  // 返回展示列表；被收起的挂在代表图的 stack 上。
+  BM.stackFamilies = (posts, expanded) => {
+    const heads = new Map(), md5 = new Map(), out = [];
+    let folded = 0;
+    for (const p of posts) {
+      p.stack = null;
+      const fam = p.parent ? `${p.site}:${p.parent}` : p.hasChildren ? `${p.site}:${p.id}` : null;
+      const head = (fam && heads.get(fam)) || (p.md5 && md5.get(p.md5));
+      if (head && head !== p && !expanded.has(head.key)) { (head.stack ||= []).push(p); folded++; continue; }
+      if (fam && !head) heads.set(fam, p);
+      if (p.md5 && !md5.has(p.md5)) md5.set(p.md5, p);
+      if (head) (head.stack ||= []), (p.inStack = head.key);
+      out.push(p);
+    }
+    return { out, folded };
+  };
+
+  // ---------- 导出用文本 ----------
+  // 复制成 AI 提示词：下划线换空格、括号转义、去掉元信息。
+  BM.toPrompt = (post) => {
+    const drop = new Set(['tagme', 'highres', 'absurdres', 'commentary', 'commentary_request', 'translated', 'translation_request', 'watermark', 'signature', 'artist_name', 'web_address', 'twitter_username', 'dated']);
+    const rank = { character: 1, copyright: 2, artist: 3, species: 1, general: 4 };
+    return post.tags.map((t) => [t, BM.typeOf(t, post)]).filter(([t, ty]) => ty !== 'meta' && !drop.has(t))
+      .sort((a, b) => (/^\d\+?(girl|boy|other)s?$|^solo$/.test(a[0]) ? 0 : rank[a[1]]) - (/^\d\+?(girl|boy|other)s?$|^solo$/.test(b[0]) ? 0 : rank[b[1]]))
+      .map(([t]) => (t.length <= 3 ? t : t.replace(/_/g, ' ')).replace(/([()])/g, '\\$1')).join(', ');
+  };
+  const clean = (s, max = 80) => String(s ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, max);
+  // 文件名模板。空字段连同多余的分隔符一起收掉。
+  BM.fileName = (post, tpl) => {
+    const g = (t) => clean((post.byType?.[t] || []).slice(0, 3).join(' '), 60);
+    const v = {
+      site: clean(post.site), id: post.id, md5: post.md5 || '', artist: g('artist') || '未知画师', character: g('character'), copyright: g('copyright'), rating: post.rating || '', score: post.score ?? '',
+      ext: post.ext || BM.extOf(post.file) || 'jpg', date: BM.fmtDate(post.created), w: post.w || '', h: post.h || '', tags: clean(post.tags.slice(0, 12).join(' '), 100),
+    };
+    let s = (tpl || BM.DEFAULTS.nameTpl).replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
+    if (!/\{ext\}/.test(tpl || '{ext}')) s += '.' + v.ext;
+    const parts = s.split('/').map((x) => clean(x.replace(/_{2,}/g, '_').replace(/_+(\.[a-z0-9]+)$/i, '$1').replace(/^_+/, ''), 150)).filter(Boolean);
+    return ['booru', ...parts].join('/');
+  };
+})();
+
+// ===== styles.js =====
+// 所有界面都在 Shadow DOM 里，和站点样式互不影响。颜色从站点取：--bg --fg --acc 由 theme() 写入。
+(() => {
+  const BM = NS.BM;
+  BM.ICON = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==';
+  BM.CSS = `
+:host{all:initial;display:block;font:13px/1.45 "Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;color:var(--fg);
+ --ctl:color-mix(in srgb,var(--fg) 10%,var(--bg));--ctl2:color-mix(in srgb,var(--fg) 18%,var(--bg));--line:color-mix(in srgb,var(--fg) 17%,var(--bg));--dim:color-mix(in srgb,var(--fg) 66%,var(--bg));
+ --t-artist:#d9534f;--t-copyright:#a85fd0;--t-character:#2fa84a;--t-species:#d9702b;--t-general:var(--fg);--t-meta:#b98a1d}
+:host([data-dark]){--t-artist:#ff8a8b;--t-copyright:#c797ff;--t-character:#4fd268;--t-species:#ffa06b;--t-meta:#ead084}
+:host([hidden]),[hidden]{display:none!important}
+*,*::before,*::after{box-sizing:border-box}
+button,input,select,textarea{font:inherit;color:inherit;margin:0}
+button{cursor:pointer;background:var(--ctl);border:0;border-radius:5px;padding:0 9px;height:26px;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+button:hover{background:var(--ctl2)}
+button[aria-pressed=true]{background:var(--acc);color:var(--on)}
+button:disabled{opacity:.38;cursor:not-allowed}
+button.plain{background:none;padding:0 5px}
+button.plain:hover{background:var(--ctl)}
+button.plain[aria-pressed=true]{background:none;color:var(--acc)}
+input,select,textarea{background:color-mix(in srgb,var(--fg) 4%,var(--bg));border:1px solid var(--line);border-radius:5px;height:26px;padding:0 7px;min-width:0;width:100%}
+select option{background:var(--bg);color:var(--fg)}
+textarea{height:auto;padding:6px 7px;resize:vertical;font:12px/1.5 Consolas,"Cascadia Mono",monospace}
+input::placeholder,textarea::placeholder{color:var(--dim);opacity:1}
+input:hover,select:hover{border-color:var(--dim)}
+input:disabled{opacity:.45}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+input:focus-visible,textarea:focus-visible,select:focus-visible{outline-offset:-1px}
+input[type=checkbox]{width:15px;height:15px;accent-color:var(--acc);margin:0;flex:none}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
+svg{flex:none}
+.dim{color:var(--dim)}
+.t-artist{color:var(--t-artist)}.t-copyright{color:var(--t-copyright)}.t-character{color:var(--t-character)}.t-species{color:var(--t-species)}.t-general{color:var(--t-general)}.t-meta{color:var(--t-meta)}
+
+/* ---- 筛选面板 ---- */
+.panel{background:color-mix(in srgb,var(--fg) 5%,var(--bg));border:1px solid var(--line);border-radius:8px;padding:10px;margin:0 0 14px;container-type:inline-size;text-align:left}
+.search{position:relative;margin-bottom:10px}
+.sbox{display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:var(--ctl);border:1px solid var(--line);border-radius:6px;padding:4px 34px 4px 5px;min-height:34px;cursor:text}
+.sbox:focus-within{border-color:var(--acc)}
+.sbox input{flex:1 1 70px;width:70px;background:none;border:0;padding:0 3px;height:24px;outline:none}
+.sbox .go{position:absolute;right:4px;top:4px;height:26px;width:28px;padding:0;background:var(--acc);color:var(--on)}
+.chip{display:inline-flex;align-items:center;max-width:100%;height:24px;border-radius:4px;background:color-mix(in srgb,var(--acc) 20%,var(--bg));padding:0 0 0 7px;overflow:hidden}
+.chip b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.chip.neg{background:color-mix(in srgb,#d33 24%,var(--bg))}.chip.neg b{text-decoration:line-through;text-decoration-thickness:1px}
+.chip.or{background:color-mix(in srgb,#2a9d6f 26%,var(--bg))}
+.chip.local{outline:1px dashed var(--acc);outline-offset:-1px}
+.chip button{height:24px;width:20px;padding:0;background:none;border-radius:0;opacity:.7}.chip button:hover{opacity:1;background:var(--ctl2)}
+.drop{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 3px);min-width:270px;background:var(--bg);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0006;overflow:auto;max-height:340px;padding:3px}
+.drop[hidden]{display:none}
+.opt{display:flex;gap:7px;align-items:baseline;padding:4px 7px;border-radius:4px;cursor:pointer}
+.opt[aria-selected=true],.opt:hover{background:var(--ctl2)}
+.opt .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.opt .z{color:var(--dim);white-space:nowrap}.opt .c{margin-left:auto;color:var(--dim);font-size:12px}
+.row{display:grid;grid-template-columns:32px minmax(0,1fr);gap:4px 6px;align-items:start;margin:7px 0}
+.row>.lb{color:var(--dim);line-height:26px;font-size:12px}
+.set{display:flex;flex-wrap:wrap;gap:4px}
+.set button{padding:0 8px}
+.rate{display:flex;gap:4px}.rate button{flex:1;font-weight:600;position:relative;overflow:hidden;padding:0}
+.rate button::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--rc)}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.age{display:flex;gap:4px;align-items:center}.age input{width:44px;flex:none;text-align:center}.age button{flex:1;padding:0;min-width:0}
+.step{display:inline-flex;align-items:center;background:var(--ctl);border-radius:5px}
+.step button{width:24px;padding:0;background:none}.step output{min-width:34px;text-align:center}
+.note{font-size:12px;line-height:1.5;color:var(--dim);margin:6px 0}
+.note.warn{color:var(--fg);background:color-mix(in srgb,#e0a030 22%,var(--bg));border-radius:5px;padding:5px 8px}
+details{border-top:1px solid var(--line);margin-top:9px;padding-top:7px}
+summary{cursor:pointer;color:var(--dim);list-style:none;display:flex;align-items:center;gap:5px;line-height:24px;border-radius:4px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";border:4px solid transparent;border-left-color:currentColor;margin:0 -1px 0 2px}
+details[open]>summary::before{transform:rotate(90deg);transform-origin:25% 50%}
+summary:hover{color:var(--fg)}
+.ck{display:flex;gap:7px;align-items:center;line-height:26px;cursor:pointer}
+.foot{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
+.foot button{flex:1 1 auto}
+.hubs{display:flex;flex-wrap:wrap;gap:2px;margin-top:6px}.hubs button{flex:1 1 auto}
+.fresh{font-style:normal;background:#d9443f;color:#fff;border-radius:8px;font-size:11px;line-height:16px;padding:0 5px;margin-left:3px}
+.pre{position:relative}.pre .x{position:absolute;z-index:2;right:-5px;top:-6px;width:16px;height:16px;line-height:1;font-size:12px;padding:0!important;border-radius:50%;background:var(--fg);color:var(--bg);opacity:0;pointer-events:none}.pre:hover .x,.pre .x:focus-visible{opacity:1;pointer-events:auto;transition:opacity .1s .35s}
+.tags h4{font-size:12px;font-weight:600;margin:9px 0 2px;color:var(--dim)}
+.tg{display:flex;align-items:center;gap:1px;line-height:23px}
+.tg .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;padding-left:3px}
+.tg .n:hover{text-decoration:underline}.tg .n i{font-style:normal;color:var(--dim);margin-left:5px;font-size:12px}
+.tg .c{color:var(--dim);font-size:12px;padding-left:5px}
+.tg button{width:20px;height:21px;padding:0;background:none;color:var(--dim)}.tg button:hover{background:var(--ctl2);color:var(--fg)}
+@container (max-width:215px){.row{grid-template-columns:1fr}.row>.lb{line-height:18px}}
+
+/* ---- 图墙 ---- */
+.bar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;padding:6px 0;margin-bottom:6px;background:var(--bg)}
+.bar .stat{margin-right:auto;color:var(--dim);display:flex;gap:10px;flex-wrap:wrap}.bar .stat b{color:var(--fg);font-weight:600}
+.bar .stat button{height:auto;padding:0;background:none;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
+.wall{display:flex;gap:var(--gap,8px);align-items:flex-start;min-height:60px}
+.col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:var(--gap,8px)}
+.card{position:relative;display:block;border-radius:5px;overflow:hidden;background:var(--ctl);content-visibility:auto;contain-intrinsic-size:auto 240px;outline-offset:-3px}
+.card>a{display:block}
+.card img,.card video{display:block;width:100%;height:auto;object-fit:cover}
+.wall.sq .card>a{aspect-ratio:1}.wall.sq .card img,.wall.sq .card video{height:100%}
+.card.seen:not(:hover)>a{opacity:.42}
+.card.blur:not(:hover)>a{filter:blur(18px)}
+.card.sel{outline:3px solid var(--acc)}
+.card .top{position:absolute;left:5px;top:5px;display:flex;gap:3px;pointer-events:none}
+.badge{background:#000a;color:#fff;border-radius:3px;font-size:11px;line-height:17px;padding:0 5px;font-weight:600}
+.badge.stack{pointer-events:auto;cursor:pointer;height:17px;gap:2px}.badge.stack:hover{background:var(--acc);color:var(--on)}
+.dot{position:absolute;right:7px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--rc);box-shadow:0 0 0 1.5px #0007;pointer-events:none}
+.wall.one .dot{display:none}
+.wall.stale{opacity:.35;pointer-events:none;transition:opacity .15s .1s}
+.card .ov{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:1px;padding:22px 5px 4px;background:linear-gradient(transparent,#000b);color:#fff;font-size:12px;opacity:0;pointer-events:none}
+.card:hover .ov,.card:focus-within .ov{opacity:1}
+.card .ov span{margin-right:auto;padding-left:3px;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden}
+.card .ov button{pointer-events:auto;background:none;color:#fff;width:27px;height:25px;padding:0}.card .ov button:hover{background:#fff4}
+.card .ov button[aria-pressed=true]{color:#ffd24a}
+.card.on-star::before{content:"";position:absolute;z-index:1;right:0;bottom:0;border:9px solid transparent;border-right-color:#ffd24a;border-bottom-color:#ffd24a;pointer-events:none}
+.card:hover::before{display:none}
+.card .pk{position:absolute;right:5px;top:5px;width:24px;height:24px;padding:0;background:#0009;color:#fff;display:none}
+.wall.picking .card .pk{display:flex}.wall.picking .dot{display:none}.card.sel .pk{background:var(--acc);color:var(--on)}
+.missing{display:flex;align-items:center;justify-content:center;text-align:center;min-height:110px;color:var(--dim);padding:10px;font-size:12px}
+.tail{padding:22px 0 60px;text-align:center;color:var(--dim);display:flex;flex-direction:column;gap:8px;align-items:center}
+.tail .err{color:var(--fg);max-width:56ch}
+.empty{padding:46px 0 10px;text-align:center;color:var(--fg);line-height:1.8;width:100%}
+.spin{width:20px;height:20px;border-radius:50%;border:2.5px solid var(--line);border-top-color:var(--acc);animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+.pill{position:fixed;z-index:2147483400;left:16px;bottom:16px;display:flex;gap:9px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px 12px;box-shadow:0 6px 26px #0006;max-width:min(92vw,520px)}
+.pill .spin{width:15px;height:15px;border-width:2px}
+
+/* ---- 浮层 ---- */
+.drawer{position:fixed;z-index:2147483000;left:0;top:0;bottom:0;width:320px;max-width:92vw;background:var(--bg);box-shadow:4px 0 30px #0008;overflow:auto;padding:10px}
+.scrim{position:fixed;inset:0;z-index:2147482999;background:#0006}
+.toasts{position:fixed;z-index:2147483600;left:50%;bottom:78px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+.toast{background:#1d1f27;color:#fff;border-radius:6px;padding:8px 14px;box-shadow:0 4px 18px #0007;max-width:70vw}.toast.bad{background:#8e2f2f}
+.pickbar{position:fixed;z-index:2147482900;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:5px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 9px 7px 14px;box-shadow:0 6px 26px #0007;max-width:96vw;flex-wrap:wrap}
+.pickbar b{margin-right:8px}
+.dock{position:fixed;z-index:2147482900;right:16px;bottom:16px;display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px;box-shadow:0 6px 26px #0006}
+.menu{position:fixed;z-index:2147483500;min-width:170px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:4px;box-shadow:0 8px 28px #0008;display:flex;flex-direction:column}
+.menu button,.menu a{height:28px;justify-content:flex-start;background:none;border-radius:4px;padding:0 9px;color:inherit;display:flex;align-items:center;gap:7px}.menu button:hover,.menu a:hover{background:var(--ctl2);text-decoration:none}
+
+/* ---- 看图器：固定深色，图片才是主角 ---- */
+.vw a:not([class]){color:color-mix(in srgb,var(--acc) 55%,#fff)}
+.vw{--bg:#16171c;--fg:#e8e9ee;position:fixed;inset:0;z-index:2147483200;background:#0d0e12f5;color:var(--fg);display:grid;grid-template-columns:minmax(0,1fr) auto;
+ --ctl:#ffffff17;--ctl2:#ffffff2b;--line:#ffffff24;--dim:#a4a7b3;--t-artist:#ff8a8b;--t-copyright:#c797ff;--t-character:#4fd268;--t-species:#ffa06b;--t-general:#e8e9ee;--t-meta:#ead084}
+.vw .stage{position:relative;overflow:hidden;touch-action:none;user-select:none}
+.vw .pic{position:absolute;left:0;top:0;transform-origin:0 0;cursor:grab;max-width:none;display:block}
+.vw .pic.drag{cursor:grabbing}
+.vw .nav{position:absolute;top:0;bottom:0;width:13%;min-width:52px;background:none;border-radius:0;height:auto;color:#fff;opacity:0}
+.vw .nav:hover,.vw .nav:focus-visible{opacity:.85;background:linear-gradient(90deg,#0007,transparent)}.vw .nav.next{right:0}.vw .nav.next:hover{background:linear-gradient(-90deg,#0007,transparent)}.vw .nav.prev{left:0}
+.vw .hud{position:absolute;left:12px;top:10px;display:flex;gap:8px;align-items:center;font-size:12px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none}
+.vw .tools{position:absolute;right:10px;top:8px;display:flex;gap:3px;background:#0008;border-radius:7px;padding:3px}
+.vw .tools button{width:30px;height:28px;padding:0;background:none}.vw .tools button:hover{background:#fff3}
+.vw .side{width:300px;background:var(--bg);overflow:auto;padding:12px 12px 30px;border-left:1px solid var(--line)}
+.vw .side h3{margin:0 0 8px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
+.vw .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;margin:8px 0 10px}.vw .kv dt{color:var(--dim)}.vw .kv dd{margin:0;overflow-wrap:anywhere}
+.vw .acts{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0}
+.vw .nt{position:absolute;border:1px solid #fff9;background:#fff3;cursor:help}
+.vw .nt:hover{background:#fff5;z-index:2}
+.vw .nt span{display:none;position:absolute;left:0;top:calc(100% + 3px);background:#fffff0;color:#111;padding:5px 9px;border-radius:4px;width:max-content;max-width:300px;font-size:14px;white-space:pre-wrap;line-height:1.45}.vw .nt:hover span{display:block}
+.found{font-size:12px;line-height:1.7}
+@media(max-width:760px){.vw{grid-template-columns:1fr}.vw .side{position:absolute;right:0;top:0;bottom:0;max-width:84vw}}
+@media(max-width:760px){.pill{left:8px;bottom:74px}.pickbar{width:max-content;padding:7px 9px}.pickbar b{margin-right:2px}}
+/* 触屏没有悬停：操作按钮常显，按钮加大 */
+@media(hover:none){.card .ov{opacity:1}.card .ov button{width:34px;height:32px}.panel button,.bar button,.pickbar button{min-height:32px}.panel .chip button,.panel .pre .x{min-height:0}.vw .nav{display:none}}
+@media(prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
+`;
+  BM.RC = { g: '#46b36b', s: '#d8b02c', q: '#e07f2f', e: '#d9443f' };
+
+  // 有的浏览器不让脚本用构造样式表，退回普通 <style>。
+  const sheets = new Map();
+  BM.addCss = (root, css) => {
+    try {
+      let s = sheets.get(css);
+      if (!s) { s = new CSSStyleSheet(); s.replaceSync(css); sheets.set(css, s); }
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, s];
+      if (root.adoptedStyleSheets.length) return;
+    } catch {}
+    (root.head || root.documentElement || root).append(BM.h('style', {}, css));
+  };
+  BM.shadow = (host) => {
+    const root = host.attachShadow({ mode: 'open' });
+    BM.addCss(root, BM.CSS);
+    host.dataset.bm = '';
+    // 在面板里打字时，别触发站点自己的快捷键。
+    for (const t of ['keydown', 'keyup', 'keypress']) host.addEventListener(t, (e) => e.stopPropagation());
+    BM.paint(host);
+    return root;
+  };
+
+  // ---------- 取站点配色 ----------
+  const rgb = (c) => (c.match(/[\d.]+/g) || []).map(Number);
+  const lum = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  const hosts = new Set();
+  let theme = { bg: '#1e1e2c', fg: '#d6d8e4', acc: '#3b9ce8', on: '#fff', dark: true };
+  BM.paint = (host) => {
+    hosts.add(host);
+    for (const k of ['bg', 'fg', 'acc', 'on']) host.style.setProperty(`--${k}`, theme[k]);
+    host.toggleAttribute('data-dark', theme.dark);
+  };
+  BM.setTheme = (t) => { theme = { ...theme, ...t }; for (const h of hosts) h.isConnected || h.parentNode ? BM.paint(h) : hosts.delete(h); };
+  BM.readTheme = (doc) => {
+    let bg = null;
+    for (const el of [doc.body, doc.documentElement]) {
+      const c = rgb(getComputedStyle(el).backgroundColor);
+      if (c.length === 3 || (c.length === 4 && c[3] > 0.5)) { bg = c.slice(0, 3); break; }
+    }
+    bg ||= [255, 255, 255];
+    const dark = lum(bg) < 0.45;
+    let fg = rgb(getComputedStyle(doc.body).color).slice(0, 3);
+    if (Math.abs(lum(fg) - lum(bg)) < 0.4) fg = dark ? [225, 227, 235] : [34, 36, 42];
+    const link = [...doc.querySelectorAll('nav a, #navbar a, #main-menu a, .sidebar a, aside a, a')].find((a) => a.offsetParent && !a.closest('[data-bm]'));
+    let acc = link ? rgb(getComputedStyle(link).color).slice(0, 3) : [59, 156, 232];
+    if (Math.abs(lum(acc) - lum(bg)) < 0.18 || Math.max(...acc) - Math.min(...acc) < 30) acc = dark ? [77, 163, 236] : [20, 104, 190];
+    const s = (c) => `rgb(${c.join(',')})`;
+    return { bg: s(bg), fg: s(fg), acc: s(acc), on: lum(acc) > 0.55 ? '#14151a' : '#fff', dark };
+  };
+})();
+
+// ===== local.js =====
+// 本地数据和追更：收藏、看过的记录、中文名缓存、追更检查。
+(() => {
+  const BM = NS.BM, DAN = BM.SITES[0], { store } = BM;
+  const pageOf = async (site, state) => { const src = new BM.SiteSource(site, BM.http), plan = await src.plan(state); return { src, plan, r: await src.page(plan, 1) }; };
+
+  BM.act = {
+    seen: (site, id) => store.update(`seen:${site}`, [], (l) => (l.includes(id) ? l : [...l, id].slice(-8000))),
+    star(add, posts) {
+      if (add) BM.kv.set(Object.fromEntries(posts.map((p) => [`c:${p.site}:${p.id}`, { ...p, savedAt: Date.now() }])));
+      else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));
+    },
+    zhSuggest: (q) => BM.engines.danbooru.suggest(DAN, q, BM.http),
+    async md5(host, md5) {
+      const { r } = await pageOf(BM.siteOf(host), { ...BM.emptyState(), tags: [`md5:${md5}`] });
+      return r.posts.slice(0, 2).map((p) => ({ url: p.url, tags: p.tags.length }));
+    },
+
+    // 查标签中文名：先看缓存，再问 Danbooru 百科。在 donmai.us 的页面上直接问本站，带着登录状态。
+    async translate(tags) {
+      const cache = await store.get('trCache', {}), miss = tags.filter((t) => !(t in cache));
+      if (miss.length && Date.now() > (await store.get('trPause', 0))) {
+        try {
+          const got = await BM.fetchWikiZh(/\.donmai\.us$/.test(location.host) ? location.origin : DAN.base, miss, BM.http);
+          Object.assign(cache, got);
+          store.update('trCache', {}, (old) => { const n = { ...old, ...got }, k = Object.keys(n); return k.length > 8000 ? Object.fromEntries(k.slice(-6000).map((x) => [x, n[x]])) : n; });
+        } catch { store.set('trPause', Date.now() + 30 * 60e3); } // 连不上就歇半小时，不反复撞
+      }
+      return Object.fromEntries(tags.filter((t) => t in cache).map((t) => [t, cache[t]]));
+    },
+
+    // ---------- 追更 ----------
+    follow({ host, name, state, last }) {
+      const id = `${host}|${JSON.stringify(state)}`;
+      store.update('subs', [], (l) => { if (l.some((s) => s.id === id)) throw new Error('已经在追更这个搜索了'); return [...l, { id, host, name, state, last, newest: last, fresh: 0, thumbs: [], at: Date.now() }]; });
+    },
+    unfollow: (id) => store.update('subs', [], (l) => l.filter((s) => s.id !== id)),
+    async openSub(id) {
+      const s = (await store.get('subs', [])).find((x) => x.id === id), src = new BM.SiteSource(BM.siteOf(s.host), BM.http), state = BM.expand(s.state);
+      BM.openTab(src.url(state, await src.plan(state), 1));
+      store.update('subs', [], (l) => l.map((x) => (x.id === id ? { ...x, last: x.newest || x.last, fresh: 0, thumbs: [] } : x)));
+    },
+    async checkSubs() {
+      for (const s of await store.get('subs', [])) {
+        const site = BM.siteOf(s.host);
+        if (!site) continue;
+        let out;
+        try {
+          const state = { ...BM.expand(s.state), order: '' }, { plan, r } = await pageOf(site, state);
+          const test = BM.makeFilter(state, { localTags: plan.local, blacklist: BM.parseBlacklist(BM.settings.blacklist) });
+          const fresh = r.posts.filter((p) => +p.id > s.last && !test(p));
+          out = { fresh: fresh.length, newest: Math.max(s.last, ...r.posts.map((p) => +p.id)), thumbs: fresh.slice(0, 4).map((p) => p.thumbs[0]?.url).filter(Boolean), err: '', at: Date.now() };
+        } catch (e) { out = { err: e.message, at: Date.now() }; }
+        // 查一个存一个：中途关掉页面，前面的结果不丢。查的时候用户点开看过，就不把旧数字写回去。
+        store.update('subs', [], (l) => l.map((x) => (x.id === s.id && x.last === s.last ? { ...x, ...out } : x)));
+      }
+    },
+  };
+  BM.freshCount = (subs) => (subs || []).reduce((a, s) => a + (s.fresh || 0), 0);
+
+  // 油猴没有后台，只能趁图站页面开着的时候查。几个标签页同时开着也只查一次。
+  BM.watchSubs = () => {
+    const due = async () => {
+      if (!(await store.get('subs', [])).length) return;
+      if (Date.now() - (await store.get('subsAt', 0)) < Math.max(15, BM.settings.subsMinutes || 60) * 60e3) return;
+      store.set('subsAt', Date.now());
+      await BM.act.checkSubs();
+    };
+    setTimeout(due, 5000);
+    setInterval(due, 60e3);
+  };
+
+  BM.renderSubs = async (box) => {
+    const subs = [...(await store.get('subs', []))].sort((a, b) => (b.fresh || 0) - (a.fresh || 0));
+    const { h } = BM, ago = (t) => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? '刚查过' : m < 60 ? `${m} 分钟前查过` : m < 2880 ? `${Math.round(m / 60)} 小时前查过` : `${Math.round(m / 1440)} 天前查过`; };
+    box.replaceChildren(...(subs.length ? subs.map((s) => h('div', { class: 'sub' },
+      h('button', { class: 'nm', type: 'button', title: '打开并标为已看', onclick: () => BM.act.openSub(s.id) }, s.name),
+      s.fresh ? h('span', { class: 'n' }, `${s.fresh}${s.fresh >= (BM.settings.limit || 40) ? '+' : ''} 张新图`) : h('span'),
+      h('button', { class: 'rm', type: 'button', title: '不再追更', 'aria-label': `不再追更 ${s.name}`, onclick: () => { BM.act.unfollow(s.id); BM.renderSubs(box); } }, '×'),
+      s.thumbs?.length ? h('div', { class: 'th' }, s.thumbs.map((u) => h('img', { src: u, alt: '', referrerPolicy: 'no-referrer' }))) : null,
+      h('div', { class: 'm dim small' }, `${BM.siteOf(s.host)?.short || s.host}，${s.err ? s.err : ago(s.at)}`)))
+      : [h('div', { class: 'dim small' }, '还没有追更。在图站搜好标签后，点图墙上方的「追更」。')]));
+  };
+})();
+
+// ===== download.js =====
+// 下载：最多同时 3 个，失败的可以重试；也能打包成一个 zip，文件夹结构放在包里。
+(() => {
+  const BM = NS.BM;
+  const q = [], fail = [];
+  let active = 0, total = 0, done = 0, note = () => {};
+
+  // 油猴设置里把下载模式改成"浏览器 API"后，GM_download 才能存进子文件夹；默认模式下只能把斜杠换掉。
+  BM.dlFolders = () => typeof GM_download === 'function' && typeof GM_info === 'object' && GM_info.downloadMode === 'browser';
+  BM.flatName = (name) => name.replace(/^booru\//, '').replace(/\//g, ' - ');
+  // 一个一个存：连着点太快，浏览器会漏掉后面的。
+  let line = Promise.resolve();
+  BM.saveBlob = (blob, name) => (line = line.then(async () => {
+    const url = URL.createObjectURL(blob), a = BM.h('a', { href: url, download: name, style: { display: 'none' } });
+    document.documentElement.append(a);
+    a.click();
+    BM.drop(a);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    await BM.sleep(350);
+  }));
+  const viaBrowser = (url, name) => new Promise((ok, no) => GM_download({ url, name, saveAs: false, conflictAction: 'uniquify', onload: ok, onerror: (e) => no(new Error(e?.details || e?.error || '下载失败')), ontimeout: () => no(new Error('下载超时')) }));
+  const txtName = (n) => n.replace(/\.[a-z0-9]+$/i, '.txt');
+
+  async function run(it) {
+    if (it.job) {
+      it.job.files.push({ name: it.filename.replace(/^booru\//, ''), blob: await BM.blob(it.url) });
+      if (it.tags) it.job.files.push({ name: txtName(it.filename).replace(/^booru\//, ''), blob: new Blob([it.tags]) });
+    } else if (BM.dlFolders()) {
+      await viaBrowser(it.url, it.filename);
+      // 油猴默认只放行图片和视频的扩展名，.txt 存不进子文件夹时就直接存。
+      if (it.tags) await viaBrowser('data:text/plain;charset=utf-8,' + encodeURIComponent(it.tags), txtName(it.filename)).catch(() => BM.saveBlob(new Blob([it.tags], { type: 'text/plain' }), BM.flatName(txtName(it.filename))));
+    } else {
+      await BM.saveBlob(await BM.blob(it.url), BM.flatName(it.filename));
+      if (it.tags) await BM.saveBlob(new Blob([it.tags], { type: 'text/plain' }), BM.flatName(txtName(it.filename)));
+    }
+  }
+  const pump = () => {
+    while (active < 3 && q.length) {
+      const it = q.shift(), { job } = it;
+      active++;
+      run(it).then(() => done++, (e) => { fail.push({ ...it, job: null, why: e.message || String(e) }); }).then(async () => {
+        if (job && !job.off && !--job.left && job.files.length) {
+          note({ zipping: true });
+          try { await BM.saveBlob(await BM.zip(job.files), job.name); } catch (e) { note({ error: e.message }); }
+        }
+        active--;
+        pump();
+      });
+    }
+    note();
+    if (!active && !q.length) { const n = done; done = total = 0; if (n) note({ finished: n }); }
+  };
+  addEventListener('beforeunload', (e) => { if (active || q.length) e.preventDefault(); });
+
+  BM.dl = {
+    get state() { return { waiting: q.length + active, total, done, fail: fail.length, why: fail[0]?.why }; },
+    onChange: (fn) => (note = fn),
+    add(items, zip) {
+      if (zip) { const job = { left: items.length, files: [], name: `booru_${BM.fmtDate(Date.now())}_${items.length}张.zip` }; items = items.map((x) => ({ ...x, job })); }
+      total += items.length;
+      q.push(...items);
+      pump();
+    },
+    retry() { const l = fail.splice(0); total += l.length; q.push(...l); pump(); },
+    drop() { fail.length = 0; note(); },
+    cancel() { for (const x of q) if (x.job) x.job.off = true; total -= q.length; q.length = 0; note(); },
+  };
+
+  // ---------- 不压缩的 zip（图片本来就压不动） ----------
+  const TABLE = new Uint32Array(BM.times(256, (n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; }));
+  const crc32 = (u8) => { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = TABLE[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  BM.zip = async (files) => {
+    const enc = new TextEncoder(), parts = [], dir = [], used = new Set(), d = new Date();
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    let at = 0;
+    for (const f of files) {
+      let name = f.name;
+      for (let i = 2; used.has(name.toLowerCase()); i++) name = f.name.replace(/(\.[a-z0-9]+)?$/i, ` (${i})$1`);
+      used.add(name.toLowerCase());
+      const n = enc.encode(name), crc = crc32(new Uint8Array(await f.blob.arrayBuffer())), size = f.blob.size;
+      const head = (central) => {
+        const v = new DataView(new ArrayBuffer(central ? 46 : 30));
+        let o = 0;
+        const w = (b, x) => { b === 4 ? v.setUint32(o, x, true) : v.setUint16(o, x, true); o += b; };
+        w(4, central ? 0x02014b50 : 0x04034b50);
+        if (central) w(2, 20);
+        w(2, 20); w(2, 0x0800); w(2, 0); w(2, time); w(2, date); w(4, crc); w(4, size); w(4, size); w(2, n.length); w(2, 0);
+        if (central) { w(2, 0); w(2, 0); w(2, 0); w(4, 0); w(4, at); }
+        return v.buffer;
+      };
+      parts.push(head(false), n, f.blob);
+      dir.push(head(true), n);
+      at += 30 + n.length + size;
+      if (at > 0xfffffffe) throw new Error('打包超过 4 GB，分几次选');
+    }
+    const dirSize = dir.reduce((a, x) => a + x.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+    [[0, 4, 0x06054b50], [8, 2, files.length], [10, 2, files.length], [12, 4, dirSize], [16, 4, at]].forEach(([o, b, x]) => (b === 4 ? end.setUint32(o, x, true) : end.setUint16(o, x, true)));
+    return new Blob([...parts, ...dir, end.buffer], { type: 'application/zip' });
+  };
+})();
+
+// ===== panel.js =====
+// 左侧筛选面板：搜索框（中文补全）、筛选按钮、预设、当前结果的标签。
+(() => {
+  const BM = NS.BM, { h, icon } = BM;
+  const ORDERS = [['', '最新'], ['score', '评分'], ['fav', '收藏'], ['rank', '热度'], ['random', '随机'], ['comment', '评论'], ['updated', '更新'], ['mpixels', '高清'], ['filesize', '大文件']];
+  const toggle = (arr, x) => (arr.includes(x) ? arr.filter((y) => y !== x) : [...arr, x]);
+
+  BM.Panel = class {
+    constructor(app) {
+      this.app = app;
+      this.host = h('div');
+      this.root = BM.shadow(this.host);
+      this.syncs = [];
+      this.root.append((this.el = h('div', { class: 'panel' })));
+      this.build();
+    }
+    btn(label, get, set, props = {}) {
+      const b = h('button', { type: 'button', ...props, onclick: (e) => set(e) }, label);
+      this.syncs.push(() => {
+        b.setAttribute('aria-pressed', String(!!get()));
+        if (props.can) { const why = props.can(); b.disabled = !!why; b.title = why || props.title || ''; }
+      });
+      return b;
+    }
+    row(label, ...kids) { return h('div', { class: 'row' }, h('span', { class: 'lb' }, label), h('div', {}, ...kids)); }
+
+    build() {
+      const { app, el } = this, st = () => app.state, set = (p) => app.setState(p);
+      this.syncs = [];
+      el.replaceChildren();
+      const site = app.site; // 聚合页没有单一站点
+      const eng = site && BM.engineOf(site);
+      const name = site ? site.short : '这些来源';
+
+      // 搜索框
+      this.search = new SearchBox(app);
+      this.syncs.push(() => this.search.sync());
+      el.append(this.search.el);
+      this.note = h('div', {});
+      this.syncs.push(() => this.syncNote());
+      el.append(this.note);
+
+      // 预设
+      this.presets = h('div', { class: 'set' });
+      this.renderPresets();
+      el.append(this.row('预设', this.presets));
+
+      // 常用标签
+      this.pinned = h('div', { class: 'set' });
+      this.syncs.push(() => this.renderPinned());
+      el.append(this.row('常用', this.pinned));
+
+      // 分级
+      const levels = eng ? eng.ratings : BM.engines.danbooru.ratings;
+      const has = (l) => !st().ratings.length || l.keys.some((k) => st().ratings.includes(k));
+      const allKeys = levels.flatMap((l) => l.keys);
+      el.append(this.row('分级', h('div', { class: 'rate' }, levels.map((l) =>
+        this.btn(l.label, () => has(l), (e) => {
+          const solo = e.shiftKey || e.ctrlKey;
+          let on = solo ? l.keys : levels.filter((x) => (x === l ? !has(x) : has(x))).flatMap((x) => x.keys);
+          if (!on.length || on.length === allKeys.length) on = [];
+          set({ ratings: on });
+        }, { title: `${l.tip}。Shift 点击只看这一级`, style: { '--rc': BM.RC[l.keys[l.keys.length - 1] === 's' && levels.length === 3 ? 'g' : l.keys[0]] } })))));
+
+      // 排序
+      const sup = () => app.source.supports();
+      el.append(this.row('排序', h('div', { class: 'set' }, ORDERS.map(([k, label]) =>
+        this.btn(label, () => st().order === k, () => (k === 'random' && st().order === k ? app.search(true) : set({ order: st().order === k ? '' : k })), {
+          can: () => (k && !sup().orders[k] ? `${name} 不支持按${label}排序` : ''),
+          title: { rank: '近期热门', mpixels: '像素多的在前', random: '再点一次换一批' }[k] || '',
+        })))));
+
+      // 数值
+      const range = (key, ph, tip, can) => {
+        const i = h('input', { type: 'text', placeholder: ph, title: tip, 'aria-label': tip, onchange: () => {
+          const r = BM.parseRange(i.value);
+          if (i.value.trim() && !r) { app.toast('写成 10、>10、<5 或 10..50', true); i.value = st()[key]; return; }
+          set({ [key]: BM.fmtRange(r) });
+        } });
+        i.addEventListener('keydown', (e) => e.key === 'Enter' && i.blur());
+        this.syncs.push(() => { if (this.root.activeElement !== i) i.value = st()[key].replace('>=', '≥').replace('<=', '≤'); const why = can?.(); i.disabled = !!why; i.title = why || tip; });
+        return i;
+      };
+      el.append(this.row('数值', h('div', { class: 'duo' },
+        range('score', '评分 10', '评分至少多少，也可写 <5、10..50'),
+        range('fav', '收藏 50', '收藏数至少多少，也可写 <5、10..50', () => (sup().fav ? '' : `${name} 不公开收藏数`)))));
+
+      // 时间：点单位就生效，再点一次取消；数字默认 1
+      const noAge = () => (sup().age ? '' : `${name} 的网页不提供日期，在设置里填 API 密钥后可用`);
+      const ageN = h('input', { type: 'text', inputmode: 'numeric', 'aria-label': '最近多少天、周、月或年', onchange: () => { const n = Math.max(0, parseInt(ageN.value) || 0); set({ ageN: n, ageU: st().ageU }); } });
+      ageN.addEventListener('keydown', (e) => e.key === 'Enter' && ageN.blur());
+      this.syncs.push(() => { if (this.root.activeElement !== ageN) ageN.value = st().ageN || 1; ageN.disabled = !!noAge(); ageN.title = noAge() || '最近多少天、周、月、年'; });
+      el.append(this.row('最近', h('div', { class: 'age' }, ageN, [['d', '天'], ['w', '周'], ['m', '月'], ['y', '年']].map(([u, t]) =>
+        this.btn(t, () => st().ageN > 0 && st().ageU === u, () => set(st().ageN && st().ageU === u ? { ageN: 0 } : { ageN: Math.max(1, parseInt(ageN.value) || 1), ageU: u }), { can: noAge })))));
+
+      // 类型和画幅
+      const flag = (label, key, val, tip) => this.btn(label, () => st()[key].includes(val), () => set({ [key]: toggle(st()[key], val) }), { title: tip });
+      const one = (label, key, val, tip) => this.btn(label, () => st()[key] === val, () => set({ [key]: st()[key] === val ? BM.emptyState()[key] : val }), { title: tip });
+      el.append(this.row('类型', h('div', { class: 'set' }, flag('静图', 'media', 'still'), flag('动图', 'media', 'gif', 'GIF 和 ugoira'), flag('视频', 'media', 'video'))));
+      el.append(this.row('画幅', h('div', { class: 'set' }, one('横', 'orient', 'land'), one('竖', 'orient', 'port'), one('方', 'orient', 'square'), one('大图', 'hires', true, '400 万像素以上'))));
+      el.append(this.row('排除', h('div', { class: 'set' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`)))));
+      el.append(this.row('整理', h('div', { class: 'set' },
+        one('去重', 'dedupe', true, '同一组差分、父子图收成一叠'),
+        this.pref('淡化看过的', 'seen', 'dim', 'off'), this.pref('隐藏看过的', 'seen', 'hide', 'off'))));
+
+      // 布局
+      const cols = h('output', {});
+      const step = (d) => { const cur = BM.settings.cols || app.grid.cols; app.savePref({ cols: Math.min(12, Math.max(1, cur + d)) }); };
+      this.syncs.push(() => { cols.textContent = BM.settings.cols ? `${BM.settings.cols} 列` : '自动'; });
+      el.append(this.row('布局', h('div', { class: 'set' },
+        this.pref('瀑布流', 'layout', 'masonry'), this.pref('方格', 'layout', 'square'), app.canNative && this.pref('原站', 'layout', 'native', null, '用站点自己的排版，筛选仍然有效'),
+        h('span', { class: 'step', title: '双击数字恢复自动', ondblclick: () => app.savePref({ cols: 0 }) }, h('button', { type: 'button', 'aria-label': '少一列', onclick: () => step(-1) }, '−'), cols, h('button', { type: 'button', 'aria-label': '多一列', onclick: () => step(1) }, '+')))));
+
+      el.append(this.buildMore());
+
+      // 底部
+      const others = BM.allSites().filter((s) => s.host !== site?.host && !BM.settings.disabled[s.host]);
+      el.append(h('div', { class: 'foot' },
+        this.btn([icon('pin', 14), '保持筛选'], () => BM.settings.sticky, () => app.savePref({ sticky: !BM.settings.sticky, stickyState: BM.settings.sticky ? null : app.filtersOnly() }), { title: '打开后，在这个浏览器里去任何支持的站都自动带上当前筛选' }),
+        site && h('button', { type: 'button', onclick: (e) => app.menu(e.currentTarget, others.map((s) => ({ label: s.short, run: () => app.jump(s) }))), title: '带着同样的条件去别的站' }, icon('globe', 14), '去别站搜'),
+        h('button', { type: 'button', title: '清空筛选，保留标签', onclick: () => app.setState({ ...BM.emptyState(), tags: st().tags }) }, '重置筛选')));
+      if (site) {
+        const go = (view, label, title) => h('button', { type: 'button', class: 'plain', title, onclick: () => BM.openTab(BM.hubUrl(view, view === 'search' ? app.state : null)) }, label);
+        const fresh = h('i', { class: 'fresh', hidden: true }), subs = go('subs', ['追更', fresh], '查看追更的搜索');
+        const count = (l) => { const n = BM.freshCount(l); fresh.textContent = n > 99 ? '99+' : n; fresh.hidden = !n; };
+        BM.store.get('subs', []).then(count);
+        BM.store.on('subs', count);
+        el.append(h('div', { class: 'hubs' }, go('search', '多站一起搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), subs, go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
+      }
+
+      this.tags = h('details', { class: 'tags', open: true }, h('summary', {}, '这些图里的标签'));
+      this.tagBody = h('div', {});
+      this.tags.append(this.tagBody);
+      el.append(this.tags);
+      this.sync();
+    }
+    pref(label, key, val, off, tip) {
+      return this.btn(label, () => BM.settings[key] === val, () => this.app.savePref({ [key]: BM.settings[key] === val && off ? off : val }), { title: tip });
+    }
+
+    buildMore() {
+      const { app } = this, S = BM.settings;
+      const sel = (key, opts, tip) => {
+        const s = h('select', { title: tip, 'aria-label': tip, onchange: () => app.savePref({ [key]: typeof opts[0][0] === 'number' ? +s.value : s.value }) }, opts.map(([v, t]) => h('option', { value: String(v) }, t)));
+        this.syncs.push(() => (s.value = String(BM.settings[key])));
+        return s;
+      };
+      const ck = (label, key) => {
+        const c = h('input', { type: 'checkbox', onchange: () => app.savePref({ [key]: c.checked }) });
+        this.syncs.push(() => (c.checked = BM.settings[key]));
+        return h('label', { class: 'ck' }, c, label);
+      };
+      const dim = (key, ph) => {
+        const i = h('input', { type: 'text', inputmode: 'numeric', placeholder: ph, 'aria-label': ph, onchange: () => app.setState({ [key]: Math.max(0, parseInt(i.value) || 0) }) });
+        this.syncs.push(() => { if (this.root.activeElement !== i) i.value = app.state[key] || ''; });
+        return i;
+      };
+      const bl = h('textarea', { rows: 5, spellcheck: 'false', 'aria-label': '黑名单', placeholder: '一行一条规则\nmonochrome\nguro\nfurry rating:e', onchange: () => app.savePref({ blacklist: bl.value }) });
+      bl.value = S.blacklist;
+      const D = (...k) => h('div', { style: { display: 'flex', gap: '4px' } }, ...k);
+      return h('details', {}, h('summary', {}, '更多选项'),
+        this.row('尺寸', D(dim('minW', '宽至少'), dim('minH', '高至少'))),
+        this.row('每页', D(sel('limit', [[20, '20 张'], [40, '40 张'], [60, '60 张'], [100, '100 张']], '每次加载多少'), sel('quality', [['auto', '画质自动'], ['low', '省流量'], ['high', '高清预览']], '缩略图画质'))),
+        this.row('点图', sel('openIn', [['viewer', '打开看图器'], ['page', '打开原站页面']], '点击图片时')),
+        ck('滚到底自动加载', 'infinite'), ck('鼠标悬停播放视频', 'hoverPlay'), ck('标签显示中文', 'tagZh'), app.site && ck('站点界面翻成中文（刷新生效）', 'uiZh'),
+        h('div', { class: 'note' }, '黑名单，所有站通用。一行一条，同行的词要同时满足；可用 -标签、rating:e、score:<0'), bl,
+        this.row('命中', sel('blackMode', [['hide', '直接隐藏'], ['blur', '打码，悬停显示']], '黑名单命中的图')));
+    }
+
+    renderPinned() {
+      const { app } = this;
+      this.pinned.replaceChildren(...BM.settings.pinned.map((t) => {
+        const on = app.state.tags.includes(t);
+        return h('span', { class: 'pre' }, h('button', { type: 'button', 'aria-pressed': String(on), title: t, onclick: () => app.setState({ tags: toggle(app.state.tags, t) }) }, BM.tr(t) || t.replace(/_/g, ' ')),
+          h('button', { class: 'x', type: 'button', 'aria-label': `从常用里移除 ${t}`, onclick: () => app.savePref({ pinned: BM.settings.pinned.filter((x) => x !== t) }) }, '×'));
+      }), BM.settings.pinned.length ? '' : h('span', { class: 'note', style: { margin: '4px 0' } }, '在下方标签旁点图钉，放到这里'));
+    }
+    async renderPresets() {
+      const { app } = this, list = await BM.store.get('presets', []);
+      const save = () => {
+        const i = h('input', { type: 'text', placeholder: '起个名字，回车保存', style: { width: '150px' } });
+        const done = async () => {
+          const name = i.value.trim();
+          if (name) { await BM.store.set('presets', [...list.filter((p) => p.name !== name), { name, state: BM.compact(app.state) }]); app.toast(`已保存预设「${name}」`); }
+          this.renderPresets();
+        };
+        i.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); if (e.key === 'Escape') this.renderPresets(); });
+        i.addEventListener('blur', () => !i.value.trim() && this.renderPresets());
+        this.presets.replaceChildren(i);
+        i.focus();
+      };
+      this.presets.replaceChildren(...list.map((p) => h('span', { class: 'pre' },
+        h('button', { type: 'button', title: p.state.tags?.join(' ') || '只含筛选条件，会保留当前标签', onclick: () => app.setState({ ...BM.expand(p.state), tags: p.state.tags?.length ? p.state.tags : app.state.tags }) }, p.name),
+        h('button', { class: 'x', type: 'button', 'aria-label': `删除预设 ${p.name}`, onclick: async () => { await BM.store.set('presets', list.filter((x) => x !== p)); this.renderPresets(); } }, '×'))),
+        h('button', { type: 'button', title: '把当前标签和筛选存成一个按钮', onclick: save }, '+ 存当前'));
+    }
+
+    syncNote() {
+      const { app } = this, p = app.plan;
+      this.note.replaceChildren();
+      if (!p || !app.site) return;
+      if (p.over) this.note.append(h('div', { class: 'note warn' }, `${app.site.short} 一次最多搜 ${p.limit} 个标签，这个组合没法拆到本地筛，请减少标签。`));
+      else if (p.local.length) this.note.append(h('div', { class: 'note' }, `${app.site.short} 一次最多搜 ${p.limit} 个标签${app.state.order ? '（排序占一个）' : ''}，虚线框的 ${p.local.length} 个改在本地筛。`));
+    }
+
+    renderTags(posts) {
+      const { app } = this, count = new Map(), type = new Map();
+      for (const p of posts) for (const t of p.tags) { count.set(t, (count.get(t) || 0) + 1); if (!type.has(t)) type.set(t, BM.typeOf(t, p)); }
+      const groups = {};
+      for (const [t, n] of count) (groups[type.get(t)] ||= []).push([t, n]);
+      const LIMIT = { artist: 12, copyright: 8, character: 12, species: 8, general: 36, meta: 0 };
+      const shown = [], out = [];
+      for (const ty of BM.TYPES) {
+        const list = (groups[ty] || []).sort((a, b) => b[1] - a[1]).slice(0, LIMIT[ty]);
+        if (!list.length) continue;
+        out.push(h('h4', {}, BM.TYPE_NAMES[ty]), ...list.map(([t, n]) => { shown.push(t); return BM.tagRow(app, t, ty, n); }));
+      }
+      this.tagBody.replaceChildren(...(out.length ? out : [h('div', { class: 'note' }, '加载出图后，这里列出最常见的标签')]));
+      this.shownTags = shown;
+      BM.wantTr(shown);
+    }
+    sync() { for (const f of this.syncs) f(); }
+  };
+
+  // 一行标签：＋加入 －排除 图钉常用，点名字则换成只搜它。
+  BM.tagRow = (app, t, type, n) => {
+    const zh = BM.tr(t), has = app.state.tags;
+    return h('div', { class: 'tg' },
+      h('button', { type: 'button', title: '加进搜索', 'aria-label': `加进搜索 ${t}`, onclick: () => app.addTag(t) }, '+'),
+      h('button', { type: 'button', title: '排除', 'aria-label': `排除 ${t}`, onclick: () => app.addTag('-' + t) }, '−'),
+      h('span', { class: `n t-${type}`, title: `${t}\n点击只搜它`, style: has.includes(t) ? { fontWeight: '700' } : {}, onclick: (e) => (e.ctrlKey || e.metaKey ? app.openTag(t) : app.setState({ tags: [t] }, { from: 'tag' })) }, t.replace(/_/g, ' '), zh && zh !== t && h('i', {}, zh)),
+      n && h('span', { class: 'c' }, n),
+      h('button', { type: 'button', title: '放进常用', 'aria-label': `放进常用 ${t}`, onclick: () => { if (!BM.settings.pinned.includes(t)) app.savePref({ pinned: [...BM.settings.pinned, t] }); } }, icon('pin', 12)));
+  };
+
+  // ---------- 搜索框 ----------
+  class SearchBox {
+    constructor(app) {
+      this.app = app; this.items = []; this.sel = -1; this.seq = 0;
+      this.input = h('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': '搜索标签', placeholder: '标签，可输中文' });
+      this.box = h('div', { class: 'sbox', onclick: (e) => e.target === this.box && this.input.focus() });
+      this.drop = h('div', { class: 'drop', hidden: true, role: 'listbox' });
+      this.go = h('button', { class: 'go', type: 'button', 'aria-label': '搜索', onclick: () => this.commit(true) }, icon('search'));
+      this.el = h('div', { class: 'search' }, this.box, this.go, this.drop);
+      this.go.style.cssText = 'position:absolute;right:4px;top:4px;height:26px;width:28px;padding:0;background:var(--acc);color:var(--on)';
+      const ask = BM.debounce(() => this.suggest(), 160);
+      this.input.addEventListener('input', (e) => { if (!e.isComposing) ask(); });
+      this.input.addEventListener('compositionend', ask);
+      // 只在用户点击或按 ↓ 时展开搜索历史；搜索后程序把焦点放回来，不该弹出东西挡住面板。
+      this.input.addEventListener('click', () => this.suggest());
+      this.input.addEventListener('blur', () => setTimeout(() => (this.drop.hidden = true), 150));
+      this.input.addEventListener('keydown', (e) => this.key(e));
+      this.input.addEventListener('paste', () => setTimeout(() => /\s/.test(this.input.value.trim()) && this.commit(false), 0));
+    }
+    key(e) {
+      if (e.isComposing) return;
+      const open = !this.drop.hidden && this.items.length;
+      if (e.key === 'ArrowDown' && open) { e.preventDefault(); this.mark(this.sel + 1); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); this.suggest(); }
+      else if (e.key === 'ArrowUp' && open) { e.preventDefault(); this.mark(this.sel - 1); }
+      else if (e.key === 'Tab' && open && this.input.value) { e.preventDefault(); this.pick(this.items[Math.max(0, this.sel)]); }
+      else if (e.key === 'Enter') { e.preventDefault(); open && this.sel >= 0 ? this.pick(this.items[this.sel]) : this.commit(true); }
+      else if (e.key === ' ' && this.input.value.trim() && !BM.hasCJK(this.input.value)) { e.preventDefault(); this.commit(false); }
+      else if (e.key === 'Escape') { this.drop.hidden = true; this.input.blur(); }
+      else if (e.key === 'Backspace' && !this.input.value && this.app.state.tags.length) {
+        e.preventDefault();
+        const tags = [...this.app.state.tags];
+        this.input.value = tags.pop();
+        this.app.setState({ tags });
+      }
+    }
+    // 文字里若有 score:>10 这类条件，直接落到对应的按钮上。
+    async commit(force) {
+      this.seq++; // 作废还没回来的补全
+      let text = this.input.value.trim();
+      if (!text) { if (force) this.app.search(true); return; }
+      if (BM.hasCJK(text)) {
+        const pre = text.match(/^[-~]/)?.[0] || '', word = text.replace(/^[-~]/, '');
+        const local = BM.searchZh(word), hit = local.find((x) => x.exact) || this.items.find((x) => !x.history) || local[0] || (await this.remote(word))[0];
+        if (!hit) return this.app.toast(`没找到「${word}」对应的标签，试试英文或日文`, true);
+        text = pre + hit.name;
+      }
+      this.input.value = '';
+      this.drop.hidden = true;
+      const p = this.app.parse(text), c = BM.compact(p), cur = this.app.state;
+      delete c.tags;
+      const opposite = p.tags.map((t) => (t[0] === '-' ? t.slice(1) : '-' + t));
+      this.app.setState({ ...c, tags: [...new Set([...cur.tags.filter((t) => !opposite.includes(t)), ...p.tags])] }, { from: 'search' });
+    }
+    pick(it) {
+      if (!it) return;
+      if (it.history) { this.input.value = ''; this.drop.hidden = true; return this.app.setState(BM.expand(it.state)); }
+      const pre = this.input.value.trim().match(/^[-~]/)?.[0] || '';
+      this.input.value = '';
+      this.drop.hidden = true;
+      this.app.addTag(pre + it.name);
+      this.input.focus();
+    }
+    mark(i) {
+      const n = this.items.length;
+      this.sel = (i + n) % n;
+      [...this.drop.children].forEach((c, k) => c.setAttribute('aria-selected', String(k === this.sel)));
+      this.drop.children[this.sel]?.scrollIntoView({ block: 'nearest' });
+    }
+    async remote(q) {
+      try {
+        // 站点自己的补全不认识中文，中文交给 Danbooru 的别名库。
+        if (BM.hasCJK(q)) return (await BM.act.zhSuggest(q)) || [];
+        return (await this.app.source.suggest(q)) || [];
+      } catch { return []; }
+    }
+    async suggest() {
+      const seq = ++this.seq, raw = this.input.value.trim(), q = raw.replace(/^[-~]/, '').toLowerCase().replace(/\s+/g, '_');
+      if (!q) {
+        const hist = await BM.store.get('history', []);
+        if (seq === this.seq) this.show(hist.slice(0, 8).map((s) => ({ history: true, state: s, name: this.app.describe(BM.expand(s)) })));
+        return;
+      }
+      if (/^[a-z]+:/.test(q) && BM.parseRange(q.split(':')[1])) return this.show([]);
+      const local = BM.hasCJK(q) ? BM.searchZh(q) : [];
+      if (local.length) this.show(local);
+      const r = await this.remote(q);
+      if (seq !== this.seq || this.input.getRootNode().activeElement !== this.input) return;
+      const seen = new Set(), list = [...local.filter((x) => x.exact), ...r, ...local].filter((x) => !seen.has(x.name) && seen.add(x.name));
+      this.show(list.slice(0, 12));
+      BM.wantTr(list.map((x) => x.name));
+    }
+    show(items) {
+      this.items = items; this.sel = -1;
+      this.drop.replaceChildren(...items.map((it) => h('div', { class: 'opt', role: 'option', onmousedown: (e) => { e.preventDefault(); this.pick(it); } },
+        it.history ? h('span', { class: 'n dim' }, it.name) : [h('span', { class: `n t-${it.type || BM.typeOf(it.name)}` }, it.name.replace(/_/g, ' ')), h('span', { class: 'z' }, BM.tr(it.name) || it.zh || it.via || ''), it.count ? h('span', { class: 'c' }, BM.fmtNum(it.count)) : null])));
+      this.drop.hidden = !items.length;
+    }
+    sync() {
+      const { app } = this, local = new Set(app.plan?.local || []), tags = app.state.tags;
+      const focused = this.input.getRootNode().activeElement === this.input;
+      this.box.replaceChildren(...tags.map((t, i) => {
+        const p = t[0] === '-' ? 'neg' : t[0] === '~' ? 'or' : '', name = t.replace(/^[-~]/, ''), zh = BM.tr(name);
+        const put = (v) => app.setState({ tags: tags.map((x, k) => (k === i ? v : x)).filter(Boolean) });
+        return h('span', { class: `chip ${p}${local.has(t) && app.site ? ' local' : ''}`, title: `${t}${zh ? '\n' + zh : ''}\n点击在"包含"和"排除"之间切换` },
+          h('b', { onclick: () => put(p === 'neg' ? name : '-' + name) }, name.replace(/_/g, ' ')), h('button', { type: 'button', 'aria-label': `移除 ${name}`, onclick: () => put(null) }, '×'));
+      }), this.input);
+      if (focused) this.input.focus();
+      this.input.placeholder = tags.length ? '继续加' : '标签，可输中文';
+    }
+  }
+})();
+
+// ===== grid.js =====
+// 图墙：瀑布流 / 方格，顶栏状态，悬停操作，多选。
+(() => {
+  const BM = NS.BM, { h, icon } = BM;
+
+  BM.pickThumb = (p, px) => {
+    const q = BM.settings.quality, t = [...p.thumbs].sort((a, b) => (a.w || 0) - (b.w || 0));
+    if (!t.length) return p.kind === 'still' ? p.sample || p.file || '' : '';
+    if (q === 'low') return t[0].url;
+    const need = px * (q === 'high' ? 1.5 : 0.85);
+    return (t.find((x) => (x.w || 0) >= need) || t[t.length - 1]).url;
+  };
+
+  BM.Grid = class {
+    constructor(app) {
+      this.app = app;
+      this.host = h('div');
+      this.root = BM.shadow(this.host);
+      this.cols = 4; this.list = []; this.heights = []; this.colEls = []; this.cards = new Map(); this.lastPick = null;
+      this.stat = h('div', { class: 'stat', role: 'status' });
+      const b = (ic, label, fn, title) => h('button', { type: 'button', onclick: fn, title }, icon(ic, 15), label);
+      this.fBtn = b('filter', '筛选', () => app.toggleDrawer(), '打开筛选面板');
+      this.fBtn.hidden = true;
+      this.pickBtn = b('check', '多选', () => app.setPicking(!app.picking), '点选多张后批量下载或收藏。也可以直接 Shift 点图');
+      this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat,
+        b('play', '放映', () => app.slideshow(), '全屏自动播放'),
+        app.canFollow && b('bell', '追更', () => app.follow(), '定时检查这个搜索有没有新图'),
+        this.pickBtn);
+      this.wall = h('div', { class: 'wall' });
+      this.tail = h('div', { class: 'tail' });
+      this.root.append(this.bar, this.wall, this.tail);
+
+      new ResizeObserver(BM.debounce(() => this.fit(), 120)).observe(this.host);
+      new IntersectionObserver((es) => { this.near = es.some((e) => e.isIntersecting); if (this.near) app.onTail(); }, { rootMargin: '1400px 0px' }).observe(this.tail);
+      this.wall.addEventListener('click', (e) => this.click(e));
+      this.wall.addEventListener('mouseover', (e) => this.hover(e));
+    }
+
+    autoCols() {
+      const w = this.host.clientWidth || 900;
+      return BM.settings.cols || Math.min(10, Math.max(2, Math.round(w / 235)));
+    }
+    fit() {
+      if (!this.host.clientWidth || BM.settings.layout === 'native') return;
+      if (this.autoCols() !== this.cols || !this.colEls.length) this.render(this.list, true);
+    }
+
+    // 新列表若只是旧列表后面多了几张，就只追加，滚动位置和已加载的图都不动。
+    render(list, force) {
+      const old = this.list, cols = this.autoCols();
+      const square = BM.settings.layout === 'square';
+      const prefix = !force && cols === this.cols && square === this.square && this.colEls.length && old.length <= list.length && old.every((p, i) => p === list[i]);
+      this.list = list;
+      if (!prefix) {
+        this.cols = cols; this.square = square;
+        this.wall.className = `wall${square ? ' sq' : ''}${this.app.picking ? ' picking' : ''}`;
+        this.colEls = BM.times(cols, () => h('div', { class: 'col' }));
+        this.heights = Array(cols).fill(0);
+        this.wall.replaceChildren(...this.colEls);
+      }
+      this.px = ((this.host.clientWidth || 900) / cols) * (globalThis.devicePixelRatio || 1);
+      for (const p of prefix ? list.slice(old.length) : list) this.place(p);
+      if (prefix) for (const p of old) this.refresh(p);
+      this.markLevels();
+      if (!list.length) { this.wall.replaceChildren(); this.colEls = []; }
+    }
+    place(p) {
+      const i = this.square ? this.heights.reduce((m, x, k) => (x < this.heights[m] ? k : m), 0) : this.heights.indexOf(Math.min(...this.heights));
+      this.heights[i] += this.square ? 1 : 1 / Math.max(0.42, p.ratio || 0.8) + 0.03;
+      let c = this.cards.get(p.key);
+      if (!c || c._post !== p) { c = this.card(p); this.cards.set(p.key, c); }
+      this.refresh(p);
+      this.colEls[i].append(c);
+    }
+
+    card(p) {
+      const { app } = this;
+      const src = BM.pickThumb(p, this.px);
+      const long = p.ratio && p.ratio < 0.42;
+      const box = !this.square && p.ratio ? { aspectRatio: String(Math.max(0.42, p.ratio)) } : {};
+      let media;
+      if (src) {
+        media = h('img', { alt: p.tags.slice(0, 8).join(' '), loading: 'lazy', decoding: 'async', style: box, draggable: 'false' });
+        const big = p.guess && BM.settings.quality !== 'low' && this.px > 320 ? p.guess : '';
+        media.addEventListener('error', () => { if (big && media.src !== src) media.src = src; else media.replaceWith(h('div', { class: 'missing' }, '缩略图加载失败')); });
+        media.addEventListener('load', () => {
+          // Gelbooru 网页不给尺寸，用缩略图的比例补上，横竖筛选才能用。
+          if (!p.ratio && media.naturalWidth) { p.ratio = media.naturalWidth / media.naturalHeight; app.learnedRatio(); }
+        });
+        media.src = big || src;
+      } else media = h('div', { class: 'missing' }, p.file ? '没有缩略图' : '这张要登录或更高会员等级才能看');
+      const a = h('a', { href: p.url, target: app.site ? null : '_blank', rel: 'noreferrer' }, media);
+      const act = (ic, title, name, on) => h('button', { type: 'button', title, 'aria-label': title, dataset: { act: name }, 'aria-pressed': on }, icon(ic, 16));
+      const c = h('div', { class: 'card', dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
+        h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
+        h('div', { class: 'ov' }, h('span', {}, [p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
+          app.canFav(p) && act('heart', '加入这个站的收藏（要登录）', 'fav'), act('star', '本地收藏', 'star', 'false'), act('down', '下载原图', 'down')));
+      c._post = p; c._long = long;
+      return c;
+    }
+    refresh(p) {
+      const c = this.cards.get(p.key), { app } = this;
+      if (!c) return;
+      c.classList.toggle('seen', BM.settings.seen === 'dim' && app.isSeen(p));
+      c.classList.toggle('blur', !!p.blur);
+      c.classList.toggle('sel', app.picked.has(p.key));
+      const star = app.starred.has(p.key);
+      c.classList.toggle('on-star', star);
+      c.querySelector('[data-act=star]')?.setAttribute('aria-pressed', String(star));
+      const tags = [];
+      if (!app.site) tags.push(h('span', { class: 'badge' }, BM.siteOf(p.site)?.short || p.site));
+      if (p.kind === 'video') tags.push(h('span', { class: 'badge' }, '▶ ' + (BM.fmtDur(p.duration) || '视频')));
+      else if (p.kind === 'gif') tags.push(h('span', { class: 'badge' }, '动图'));
+      if (c._long) tags.push(h('span', { class: 'badge' }, '长图'));
+      if (p.stack?.length) tags.push(h('button', { class: 'badge stack', type: 'button', dataset: { act: 'stack' }, title: '展开同组的图' }, `叠 ${p.stack.length + 1}`));
+      const sig = tags.map((t) => t.textContent).join();
+      if (c._sig !== sig) { c._sig = sig; c.querySelector('.top').replaceChildren(...tags); }
+    }
+    // 只看一个分级时，角上的分级点没有信息量，收起来。
+    markLevels() { this.wall.classList.toggle('one', new Set(this.list.map((p) => p.rating)).size < 2); }
+    refreshAll() { for (const p of this.list) this.refresh(p); }
+
+    click(e) {
+      const c = e.target.closest?.('.card');
+      if (!c) return;
+      const p = c._post, act = e.target.closest('[data-act]')?.dataset.act, { app } = this;
+      if (act) {
+        e.preventDefault();
+        if (act === 'down') app.download([p]);
+        else if (act === 'star') app.star([p]);
+        else if (act === 'fav') app.siteFav(p);
+        else if (act === 'stack') app.expandStack(p);
+        else if (act === 'pick') app.pick(p);
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.button) return; // 交还给浏览器：新标签打开
+      if (app.picking || e.shiftKey) {
+        e.preventDefault();
+        if (e.shiftKey && this.lastPick && this.list.includes(this.lastPick)) {
+          const [i, j] = [this.list.indexOf(this.lastPick), this.list.indexOf(p)].sort((x, y) => x - y);
+          app.pickMany(this.list.slice(i, j + 1));
+        } else app.pick(p);
+        this.lastPick = p;
+        return;
+      }
+      if (BM.settings.openIn === 'viewer') { e.preventDefault(); app.open(p); } else app.markSeen(p);
+    }
+    hover(e) {
+      const c = e.target.closest?.('.card');
+      if (!c || c === this.hot) return;
+      this.hot = c;
+      const p = c._post, a = c.querySelector('a');
+      if (!BM.settings.hoverPlay || (p.kind !== 'video' && p.kind !== 'gif')) return;
+      const off = () => { clearTimeout(t); BM.drop(c._play); c._play = null; const i = a.querySelector('img'); if (i) i.style.display = ''; if (this.hot === c) this.hot = null; };
+      const t = setTimeout(async () => {
+        try { if (p.partial) await this.app.source.resolve(p); } catch { return; }
+        const src = p.kind === 'video' || BM.extOf(p.sample) === 'webm' || BM.extOf(p.sample) === 'mp4' ? (BM.extOf(p.sample) === 'webm' ? p.sample : p.file) : p.file;
+        if (this.hot !== c || !src || p.ext === 'zip' && !/\.(webm|mp4)/.test(src)) return;
+        const vid = /\.(webm|mp4)(\?|$)/.test(src), img = a.querySelector('img');
+        const el = vid ? h('video', { src, muted: true, loop: true, autoplay: true, playsInline: true }) : h('img', { src });
+        el.style.aspectRatio = this.square ? '' : String(p.ratio || '');
+        el.addEventListener(vid ? 'playing' : 'load', () => { if (img) img.style.display = 'none'; el.style.position = ''; el.style.visibility = ''; }, { once: true });
+        el.style.position = 'absolute'; el.style.visibility = 'hidden';
+        a.append((c._play = el));
+        if (vid) el.play().catch(() => {});
+      }, 180);
+      c.addEventListener('mouseleave', off, { once: true });
+    }
+
+    status() {
+      const { app } = this, s = app.stats, n = app.visible.length;
+      const names = { black: '黑名单', cond: '不符合条件', seen: '看过', dup: '重复' };
+      const hid = Object.entries(s).filter(([, v]) => v), total = hid.reduce((a, [, v]) => a + v, 0);
+      if (app.loading && !app.posts.length) return this.stat.replaceChildren('正在搜索…');
+      const parts = [h('span', {}, h('b', {}, n), ' 张')];
+      if (app.page) parts.push(h('button', { type: 'button', title: '跳到指定页', onclick: (e) => app.askPage(e.currentTarget) }, `第 ${app.viewPage || app.page} 页`));
+      if (total || app.reveal) parts.push(h('button', { type: 'button', title: `${hid.map(([k, v]) => `${names[k]} ${v}`).join('，')}\n点击${app.reveal ? '重新隐藏' : '临时显示'}`, onclick: () => app.toggleReveal() }, app.reveal ? '正在显示被滤掉的图' : `滤掉 ${total}`));
+      if (app.waiting?.length) parts.push(h('span', {}, `还在等 ${app.waiting.join('、')}`));
+      this.stat.replaceChildren(...parts);
+      this.pickBtn.setAttribute('aria-pressed', String(app.picking));
+    }
+    setTail(...kids) { this.tail.replaceChildren(...kids.filter(Boolean)); }
+  };
+})();
+
+// ===== viewer.js =====
+// 看图器：先显示预览再换原图，滚轮缩放，键盘操作，右侧信息和标签。
+(() => {
+  const BM = NS.BM, { h, icon } = BM;
+  const REVERSE = [['SauceNAO', 'https://saucenao.com/search.php?url='], ['IQDB', 'https://iqdb.org/?url='], ['ascii2d', 'https://ascii2d.net/search/url/'], ['Google Lens', 'https://lens.google.com/uploadbyurl?url=']];
+  BM.reverseLinks = (p) => {
+    const u = p.thumbs[p.thumbs.length - 1]?.url || p.sample || p.file;
+    return u ? REVERSE.map(([n, b]) => ({ label: n, href: b + encodeURIComponent(u) })) : [];
+  };
+  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度，适合长图'], ['D', '下载原图'], ['S', '本地收藏'], ['F', '站内收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '收起右栏'], ['N', '显示图上译注'], ['Esc', '关闭']];
+
+  BM.Viewer = class {
+    constructor(app) { this.app = app; this.volume = 0.5; }
+    get isOpen() { return !!this.el; }
+
+    open(post, list) {
+      this.fixed = list || null; // 单图页没有列表
+      if (!this.el) this.mount();
+      this.show(post);
+    }
+    mount() {
+      this.stage = h('div', { class: 'stage' });
+      this.hud = h('div', { class: 'hud' });
+      this.side = h('aside', { class: 'side', hidden: !BM.settings.infoPane || innerWidth <= 760 });
+      const tb = (ic, t, fn) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: fn }, icon(ic, 17));
+      this.playBtn = tb('play', '自动放映（空格）', () => this.toggleSlide());
+      this.tools = h('div', { class: 'tools' }, this.playBtn, tb('info', '显示或收起信息（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
+      this.prev = h('button', { class: 'nav prev', type: 'button', 'aria-label': '上一张', onclick: () => this.go(-1) }, icon('left', 34));
+      this.next = h('button', { class: 'nav next', type: 'button', 'aria-label': '下一张', onclick: () => this.go(1) }, icon('right', 34));
+      this.el = h('div', { class: 'vw', role: 'dialog', 'aria-label': '看图器' }, this.stage, this.side);
+      this.app.overlay.append(this.el);
+      this.lastFocus = document.activeElement;
+      this.key = (e) => this.onKey(e);
+      // 捕获阶段拦下按键，站点自己的快捷键（如翻页）就不会同时触发。
+      addEventListener('keydown', this.key, true);
+      this.overflow = document.documentElement.style.overflow;
+      document.documentElement.style.overflow = 'hidden';
+      this.bindStage();
+      this.ro = new ResizeObserver(() => this.fit());
+      this.ro.observe(this.stage);
+    }
+    close() {
+      if (!this.el) return;
+      this.stopSlide();
+      removeEventListener('keydown', this.key, true);
+      document.documentElement.style.overflow = this.overflow;
+      this.ro.disconnect();
+      BM.drop(this.el);
+      this.el = null; this.media = null;
+      this.lastFocus?.focus?.();
+      if (this.post) this.app.viewerClosed(this.post);
+      this.post = null;
+    }
+
+    get list() { return this.fixed || this.app.visible; }
+    async go(d) {
+      const i = this.list.indexOf(this.post), n = this.list[i + d];
+      if (n) return this.show(n);
+      if (d > 0 && !this.fixed && this.app.more) {
+        const before = this.list.length;
+        this.app.toast('正在加载下一页…');
+        await this.app.loadMore();
+        if (this.el && this.list.length > before) this.show(this.list[i + 1]);
+        else if (this.el) { this.stopSlide(); this.app.toast('后面没有了'); }
+      } else { this.stopSlide(); this.app.toast(d > 0 ? '已经是最后一张' : '已经是第一张'); }
+    }
+
+    async show(post) {
+      this.post = post;
+      const { app } = this;
+      app.markSeen(post);
+      this.stage.replaceChildren(this.prev, this.next, this.hud, this.tools);
+      this.notesOn = false;
+      this.mode = post.ratio && post.ratio < 0.42 ? 'width' : 'fit';
+      this.setHud('');
+      // 先占位显示缩略图，同一位置换成大图，不闪。
+      const quick = BM.pickThumb(post, 700);
+      if (post.kind === 'video') this.setPoster(quick); else this.setImage(quick, true);
+      this.renderSide();
+      if (post.partial || !post.byType?.artist) {
+        try { await app.source.resolve(post); } catch (e) { if (this.post === post && !post.file) this.setHud(e.message); }
+        if (this.post !== post || !this.el) return;
+        this.renderSide();
+      }
+      if (this.post !== post) return;
+      if (post.kind === 'video') this.setVideo(post.file || post.sample);
+      else if (post.ext === 'zip' && post.sample) this.setVideo(post.sample, true);
+      else if (!post.file && !post.sample) this.setHud('原图不可用：要登录或更高会员等级');
+      else this.load(post);
+      const i = this.list.indexOf(post);
+      for (const p of this.list.slice(i + 1, i + 3)) if (p.kind === 'still' && (p.sample || p.file)) new Image().src = p.sample || p.file;
+      if (!this.fixed && i > this.list.length - 6) app.onTail();
+    }
+    load(post) {
+      const chain = [...new Set([post.sample, post.file].filter(Boolean))];
+      const step = (k) => {
+        if (!chain[k]) return;
+        const im = new Image();
+        im.onload = () => { if (this.post === post && this.el) { this.setImage(im.src, false, im); this.setHud(k + 1 < chain.length ? '正在载入原图…' : ''); step(k + 1); } };
+        im.onerror = () => { if (this.post !== post) return; if (chain[k + 1]) step(k + 1); else this.setHud('原图载入失败，按 O 去原站看'); };
+        im.src = chain[k];
+      };
+      this.setHud('载入中…');
+      step(0);
+      this.armSlide();
+    }
+    setHud(t) {
+      const i = this.list.indexOf(this.post);
+      this.hud.replaceChildren(h('span', {}, i >= 0 && this.list.length > 1 ? `${i + 1} / ${this.list.length}${this.app.more && !this.fixed ? '+' : ''}` : ''), h('span', {}, t));
+    }
+    // 尺寸以原图为准，这样换图时画面不跳。
+    base() { const p = this.post, m = this.media; return p.w ? [p.w, p.h] : [m?.naturalWidth || m?.videoWidth || 1, m?.naturalHeight || m?.videoHeight || 1]; }
+    setImage(src, first, ready) {
+      const im = ready || h('img', { src });
+      im.className = 'pic'; im.draggable = false; im.alt = '';
+      this.media?.isConnected && BM.drop(this.media);
+      this.media = im;
+      this.stage.prepend(im);
+      if (first) { im.onload = () => this.media === im && !this.touched && this.fit(); this.touched = false; this.fit(); } else if (this.touched) this.apply(); else this.fit();
+    }
+    setPoster(src) { BM.drop(this.media); this.media = null; if (src) this.setImage(src, true); }
+    setVideo(src, mute) {
+      if (!src) return this.setHud('视频不可用');
+      const v = h('video', { src, controls: true, loop: !this.sliding, autoplay: true, playsInline: true, class: 'pic' });
+      v.volume = this.volume; v.muted = !!mute;
+      v.addEventListener('volumechange', () => (this.volume = v.volume));
+      v.addEventListener('loadedmetadata', () => { if (!this.touched) this.fit(); });
+      v.addEventListener('error', () => this.setHud('视频载入失败，按 O 去原站看'));
+      v.addEventListener('ended', () => this.sliding && this.go(1));
+      BM.drop(this.media);
+      this.media = v; this.touched = false;
+      this.stage.prepend(v);
+      this.fit();
+      v.play().catch(() => {});
+    }
+
+    // ---------- 缩放和拖动 ----------
+    fit() {
+      if (!this.media) return;
+      const [w, ht] = this.base(), W = this.stage.clientWidth, H = this.stage.clientHeight;
+      if (this.mode === 'width') { this.s = Math.min(1.5, Math.min(W, 1100) / w); this.x = (W - w * this.s) / 2; this.y = Math.max(0, (H - ht * this.s) / 2); }
+      else { this.s = Math.min(W / w, H / ht, this.post.kind === 'still' ? 1.6 : 3); this.x = (W - w * this.s) / 2; this.y = (H - ht * this.s) / 2; }
+      this.touched = false;
+      this.apply();
+    }
+    apply() {
+      const m = this.media;
+      if (!m) return;
+      const [w, ht] = this.base();
+      if (m.tagName === 'VIDEO') { m.style.width = w * this.s + 'px'; m.style.height = ht * this.s + 'px'; m.style.transform = `translate(${this.x}px,${this.y}px)`; }
+      else { m.style.width = w + 'px'; m.style.height = ht + 'px'; m.style.transform = `translate(${this.x}px,${this.y}px) scale(${this.s})`; }
+      this.placeNotes();
+    }
+    zoom(k, cx, cy) {
+      const s = Math.min(12, Math.max(0.04, this.s * k));
+      this.x = cx - ((cx - this.x) * s) / this.s; this.y = cy - ((cy - this.y) * s) / this.s;
+      this.s = s; this.touched = true;
+      this.apply();
+    }
+    bindStage() {
+      const st = this.stage;
+      st.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const r = st.getBoundingClientRect();
+        if (this.mode === 'width' && !e.ctrlKey) {
+          const H = st.clientHeight, ht = this.base()[1] * this.s;
+          this.y = Math.min(0, Math.max(Math.min(0, H - ht), this.y - e.deltaY)); this.touched = true;
+          this.apply();
+        } else this.zoom(Math.exp(-e.deltaY * 0.0016), e.clientX - r.left, e.clientY - r.top);
+      }, { passive: false });
+      let d = null, pinch = null;
+      const fingers = new Map();
+      const spread = () => { const [a, b] = [...fingers.values()]; const r = st.getBoundingClientRect(); return { len: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top }; };
+      st.addEventListener('pointerdown', (e) => {
+        if (e.button || e.target.closest('button, .nt') || e.target.tagName === 'VIDEO') return;
+        if (e.pointerType === 'touch') fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        st.setPointerCapture(e.pointerId);
+        if (fingers.size === 2) { d = null; pinch = spread(); return; }
+        if (fingers.size > 2) return;
+        d = { x: e.clientX, y: e.clientY, ox: this.x, oy: this.y, moved: false, onPic: e.target === this.media, swipe: e.pointerType === 'touch' && !this.touched && this.mode === 'fit' };
+      });
+      st.addEventListener('pointermove', (e) => {
+        if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pinch && fingers.size === 2) { const n = spread(); this.x += n.cx - pinch.cx; this.y += n.cy - pinch.cy; this.zoom(n.len / pinch.len, n.cx, n.cy); pinch = n; return; }
+        if (!d) return;
+        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (!d.moved && Math.hypot(dx, dy) < 4) return;
+        d.moved = true; this.touched = true;
+        this.media?.classList.add('drag');
+        this.x = d.ox + dx; this.y = d.swipe ? d.oy : d.oy + dy;
+        this.apply();
+      });
+      const up = (e) => {
+        fingers.delete(e.pointerId);
+        if (fingers.size < 2) pinch = null;
+        if (!d) return;
+        const was = d; d = null;
+        this.media?.classList.remove('drag');
+        if (was.swipe && was.moved) { const dx = e.clientX - was.x; this.touched = false; this.fit(); if (e.type === 'pointerup' && Math.abs(dx) > 55) this.go(dx < 0 ? 1 : -1); return; }
+        if (e.type === 'pointerup' && !was.moved && !was.onPic) this.close(); // 点空白处关闭
+      };
+      st.addEventListener('pointerup', up);
+      st.addEventListener('pointercancel', up);
+      st.addEventListener('dblclick', (e) => {
+        if (e.target.closest('button')) return;
+        const r = st.getBoundingClientRect();
+        if (this.touched || this.mode === 'width') { this.mode = 'fit'; this.fit(); } else this.zoom(1 / this.s, e.clientX - r.left, e.clientY - r.top);
+      });
+    }
+
+    onKey(e) {
+      if (e.composedPath()[0]?.matches?.('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, p = this.post, { app } = this;
+      const act = {
+        ArrowLeft: () => this.go(-1), ArrowRight: () => this.go(1), Escape: () => (app.closeMenu() ? 0 : this.close()), ' ': () => this.toggleSlide(),
+        d: () => app.download([p]), s: () => app.star([p]).then(() => this.el && this.renderSide()), f: () => app.canFav(p) && app.siteFav(p), o: () => open(p.url, '_blank', 'noopener'), i: () => this.toggleSide(), n: () => this.toggleNotes(),
+        w: () => { this.mode = this.mode === 'width' ? 'fit' : 'width'; this.fit(); }, Home: () => this.list[0] && this.show(this.list[0]),
+        '+': () => this.zoom(1.25, this.stage.clientWidth / 2, this.stage.clientHeight / 2), '=': () => this.zoom(1.25, this.stage.clientWidth / 2, this.stage.clientHeight / 2), '-': () => this.zoom(0.8, this.stage.clientWidth / 2, this.stage.clientHeight / 2),
+      }[k];
+      e.stopImmediatePropagation();
+      if (act) { e.preventDefault(); act(); }
+    }
+    toggleSide() { this.side.hidden = !this.side.hidden; if (innerWidth > 760) this.app.savePref({ infoPane: !this.side.hidden }, true); }
+
+    // ---------- 放映 ----------
+    toggleSlide() { this.sliding ? this.stopSlide() : this.startSlide(); }
+    startSlide() { this.sliding = true; this.playBtn.replaceChildren(icon('pause', 17)); this.app.toast(`自动放映，每 ${BM.settings.slideSec} 秒一张`); if (this.media?.tagName === 'VIDEO') this.media.loop = false; else this.armSlide(); }
+    stopSlide() { this.sliding = false; clearTimeout(this.timer); this.playBtn?.replaceChildren(icon('play', 17)); if (this.media?.tagName === 'VIDEO') this.media.loop = true; }
+    armSlide() { clearTimeout(this.timer); if (this.sliding) this.timer = setTimeout(() => this.go(1), BM.settings.slideSec * 1000); }
+
+    // ---------- 图上译注 ----------
+    async toggleNotes() {
+      this.stage.querySelectorAll('.nt').forEach((n) => BM.drop(n));
+      if (this.notesOn) return void (this.notesOn = false);
+      const post = this.post;
+      try {
+        const list = (await this.app.source.notes(post)) || [];
+        if (this.post !== post) return;
+        if (!list.length) return this.app.toast('这张图没有译注');
+        this.notesOn = true;
+        for (const n of list) {
+          const el = h('div', { class: 'nt' }, h('span', {}, n.text.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')));
+          el._n = n;
+          this.stage.append(el);
+        }
+        this.placeNotes();
+      } catch (e) { this.app.toast(e.message, true); }
+    }
+    placeNotes() {
+      for (const el of this.stage.querySelectorAll('.nt')) {
+        const n = el._n;
+        Object.assign(el.style, { left: this.x + n.x * this.s + 'px', top: this.y + n.y * this.s + 'px', width: n.w * this.s + 'px', height: n.h * this.s + 'px' });
+      }
+    }
+
+    // ---------- 右栏 ----------
+    renderSide() {
+      const p = this.post, { app } = this, site = BM.siteOf(p.site);
+      const kv = (k, v) => v ? [h('dt', {}, k), h('dd', {}, v)] : [];
+      const btn = (ic, label, fn, props = {}) => h('button', { type: 'button', onclick: fn, ...props }, icon(ic, 15), label);
+      const rating = { g: p.levels3 ? '安全' : '全年龄', s: '轻微', q: '存疑', e: '限制级' }[p.rating];
+      let srcLink = '';
+      if (/^https?:/.test(p.source || '')) try { srcLink = h('a', { href: p.source, target: '_blank', rel: 'noopener noreferrer' }, new URL(p.source).host.replace(/^www\./, '')); } catch {}
+      const artist = p.byType?.artist?.filter((a) => !/^(banned_artist|conditional_dnp|sound_warning)$/.test(a)) || [];
+      const groups = {};
+      for (const t of p.tags) (groups[BM.typeOf(t, p)] ||= []).push(t);
+      BM.wantTr(p.tags.filter((t) => BM.typeOf(t, p) !== 'artist'));
+      const found = h('div', { class: 'found' });
+      const starBtn = btn('star', app.starred.has(p.key) ? '已收藏' : '本地收藏', async () => { await app.star([p]); this.renderSide(); }, { 'aria-pressed': String(app.starred.has(p.key)), title: '存在浏览器里，不用登录（S）' });
+      const keep = this.side.scrollTop;
+      this.side.replaceChildren(
+        h('h3', {}, h('span', { style: { width: '9px', height: '9px', borderRadius: '50%', background: BM.RC[p.rating] || '#888' } }), `${site?.short || p.site} #${p.id}`),
+        h('div', { class: 'acts' },
+          btn('down', '下载原图', () => app.download([p]), { title: 'D' }), starBtn,
+          app.canFav(p) && btn('heart', '站内收藏', () => app.siteFav(p), { title: '要登录（F）' }),
+          btn('open', '原站页面', () => open(p.url, '_blank', 'noopener'), { title: 'O' }),
+          btn('search', '以图搜图', (e) => app.menu(e.currentTarget, BM.reverseLinks(p))),
+          btn('globe', '别站有吗', () => this.findElsewhere(p, found), { title: '用 MD5 在其他站找同一张图' }),
+          btn('copy', '复制标签', (e) => app.menu(e.currentTarget, [
+            { label: '原样标签（空格分隔）', run: () => app.copy(p.tags.join(' ')) }, { label: 'AI 提示词（逗号分隔）', run: () => app.copy(BM.toPrompt(p)) },
+            { label: '图片地址', run: () => app.copy(p.file || p.sample) }, { label: '页面地址', run: () => app.copy(p.url) }]))),
+        found,
+        h('dl', { class: 'kv' },
+          kv('画师', artist.length ? artist.map((a, i) => [i ? '、' : '', h('a', { href: '#', class: 't-artist', onclick: (e) => { e.preventDefault(); this.jumpTag(a); } }, a.replace(/_/g, ' '))]).flat() : ''),
+          kv('分级', rating), kv('评分', p.score != null ? `${p.score}${p.fav != null ? `，${p.fav} 人收藏` : ''}` : ''), kv('尺寸', p.w ? `${p.w} × ${p.h}` : ''), kv('文件', [p.ext?.toUpperCase(), BM.fmtSize(p.size), BM.fmtDur(p.duration)].filter(Boolean).join('，')),
+          kv('上传', [BM.fmtDate(p.created), p.uploader].filter(Boolean).join('，')), kv('来源', srcLink || p.source),
+          kv('同组', p.parent || p.hasChildren ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.jumpTag(`parent:${p.parent || p.id}`); } }, '看这一组') : ''),
+          kv('同图', p.twins ? p.twins.map((t) => h('a', { href: t.url, target: '_blank', rel: 'noopener', style: { marginRight: '8px' } }, BM.siteOf(t.site)?.short)) : '')),
+        h('div', { class: 'tags' }, BM.TYPES.filter((t) => groups[t]).flatMap((ty) => [h('h4', {}, BM.TYPE_NAMES[ty]), ...groups[ty].map((t) => BM.tagRow({ ...app.tagApi, setState: () => this.jumpTag(t) }, t, ty))])),
+        h('details', {}, h('summary', {}, '快捷键'), h('dl', { class: 'kv' }, HELP.map(([k, v]) => kv(k, v)))));
+      this.side.scrollTop = keep;
+    }
+    jumpTag(t) { this.close(); this.app.jumpTag(t); }
+    async findElsewhere(p, box) {
+      if (!p.md5) { try { await this.app.source.resolve(p); } catch {} }
+      if (!p.md5) return box.replaceChildren('这张图没有 MD5，没法比对。试试以图搜图。');
+      box.replaceChildren('正在查其他站…');
+      const sites = BM.allSites().filter((s) => s.host !== p.site && !s.apiKey && !BM.settings.disabled[s.host]);
+      const hits = [];
+      let bad = 0, left = sites.length;
+      const show = () => {
+        if (this.post !== p) return;
+        box.replaceChildren(...(hits.length ? ['也在：', ...hits.map(([s, x]) => h('a', { href: x.url, target: '_blank', rel: 'noopener', style: { marginRight: '10px' } }, `${s.short}（${x.tags} 个标签）`))] : left ? [] : [`查过的 ${sites.length - bad} 个站里没有同一个文件`]), left ? ` 还在查 ${left} 个站…` : '', !left && bad ? ` ${bad} 个站没查成` : '');
+      };
+      show();
+      await Promise.all(sites.map(async (s) => {
+        try { for (const x of (await Promise.race([BM.act.md5(s.host, p.md5), BM.sleep(10000).then(() => { throw 0; })])) || []) hits.push([s, x]); } catch { bad++; }
+        left--;
+        show();
+      }));
+    }
+  };
+})();
+
+// ===== app.js =====
+// 总控：状态 → 查询 → 抓取 → 本地筛选 → 图墙。站内页面和聚合页共用。
+(() => {
+  const BM = NS.BM, { h, icon } = BM;
+  const AUTO_PAGES = 8; // 本地筛得太狠时，最多自动连翻几页就停下来问
+
+  BM.App = class {
+    constructor(o) {
+      Object.assign(this, { site: null, canNative: false, canFollow: false, onUrl: () => {}, onNative: null, nativePosts: 0 }, o);
+      this.state = o.state || BM.emptyState();
+      this.reset();
+      this.picked = new Set(); this.starred = new Set(); this.seen = new Map(); this.expanded = new Set();
+      this.ovHost = h('div');
+      this.overlay = BM.shadow(this.ovHost);
+      this.toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
+      this.overlay.append(this.toasts);
+      this.viewer = new BM.Viewer(this);
+      this.grid = new BM.Grid(this);
+      this.panel = new BM.Panel(this);
+      this.learnedRatio = BM.debounce(() => (this.state.orient ? this.refilter() : 0), 300);
+      this.searchSoon = BM.debounce(() => this.search(), 260);
+      const retr = BM.debounce(() => { this.panel.sync(); this.panel.renderTags(this.visible); if (this.viewer.isOpen) this.viewer.renderSide(); }, 150);
+      BM.onTr(retr);
+      BM.store.on('settings', (v) => { // 别的标签页改了设置
+        const old = { ...BM.settings };
+        Object.assign(BM.settings, v);
+        if (['blacklist', 'blackMode', 'layout', 'cols', 'seen'].some((k) => old[k] !== BM.settings[k])) this.applyPref();
+        this.panel.sync();
+      });
+      BM.store.on('presets', () => this.panel.renderPresets());
+      BM.dl.onChange((ev) => this.dlPill(ev));
+      // 给看图器里的标签行用，排除"只搜它"以外的行为差异
+      this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加进搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p) };
+    }
+    get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
+    canFav(p) { return !!(this.canFavSite && p.site === this.site.host); }
+    reset() { this.posts = []; this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
+
+    // ---------- 状态 ----------
+    setState(patch, { from } = {}) {
+      const next = { ...this.state, ...patch };
+      if (BM.sameState(next, this.state)) { this.panel.sync(); return; }
+      const tagsChanged = JSON.stringify(next.tags) !== JSON.stringify(this.state.tags);
+      this.state = next;
+      this.tagApi.state = next;
+      if (BM.settings.sticky && !tagsChanged) this.savePref({ stickyState: this.filtersOnly() }, true);
+      this.panel.sync();
+      if (from === 'url') return;
+      tagsChanged ? this.search() : this.searchSoon();
+    }
+    filtersOnly() { const c = BM.compact(this.state); delete c.tags; return c; }
+    parse(text) { return (this.site ? BM.engineOf(this.site) : BM.engines.danbooru).parse(text); }
+    addTag(t) {
+      const name = t.replace(/^[-~]/, ''), rest = this.state.tags.filter((x) => x.replace(/^[-~]/, '') !== name);
+      this.setState({ tags: this.state.tags.includes(t) ? this.state.tags : [...rest, t] });
+    }
+    jumpTag(t) { this.setState({ tags: [t] }); scrollTo({ top: 0 }); }
+    async openTag(t) {
+      if (!this.site) return this.jumpTag(t);
+      const s = { ...this.state, tags: [t] };
+      BM.openTab(this.source.url(s, await this.source.plan(s), 1));
+    }
+    async jump(site) {
+      const src = new BM.SiteSource(site, BM.http);
+      BM.openTab(BM.buildListUrl(site, this.state, await src.plan(this.state)));
+    }
+    describe(s) {
+      const bits = s.tags.map((t) => { const n = t.replace(/^[-~]/, ''); return (t[0] === '-' ? '不要' : '') + (BM.tr(n) || n.replace(/_/g, ' ')); });
+      if (s.ratings.length) bits.push('分级 ' + s.ratings.join('').toUpperCase());
+      if (s.order) bits.push({ score: '按评分', fav: '按收藏', rank: '热度', random: '随机', comment: '按评论', updated: '按更新', mpixels: '按像素', filesize: '按大小' }[s.order]);
+      if (s.score) bits.push('评分 ' + s.score); if (s.fav) bits.push('收藏 ' + s.fav);
+      if (s.ageN) bits.push(`近 ${s.ageN}${{ d: '天', w: '周', m: '月', y: '年' }[s.ageU]}`);
+      if (s.orient) bits.push({ land: '横图', port: '竖图', square: '方图' }[s.orient]);
+      if (s.hires) bits.push('大图');
+      if (s.excl.length) bits.push('不看' + s.excl.map((k) => BM.EXCL[k]?.name).join('、'));
+      return bits.join('，') || '全部图片';
+    }
+
+    // ---------- 设置 ----------
+    async savePref(p, quiet) {
+      await BM.saveSettings(p);
+      if (quiet) return;
+      if ('limit' in p) { this.search(true); }
+      else this.applyPref();
+      this.panel.sync();
+      if ('pinned' in p) this.panel.renderPinned();
+    }
+    applyPref() {
+      const native = BM.settings.layout === 'native' && this.canNative;
+      if (native !== this.wasNative) { this.wasNative = native; this.onLayout?.(native); }
+      if (!native) { this.grid.cards.clear(); this.grid.render([], true); }
+      this.refilter();
+    }
+
+    // ---------- 查询 ----------
+    // silent：首次载入和前进后退时用，不改网址也不滚动。
+    async search(force, startPage = 1, { silent } = {}) {
+      const ask = (this.ask = (this.ask || 0) + 1);
+      let plan;
+      try { plan = await this.source.plan(this.state); } catch (e) { return this.fail(e); }
+      if (ask !== this.ask) return;
+      const same = !force && this.plan && plan.key === this.plan.key && !plan.random && this.page > 0;
+      const native = this.canNative && BM.settings.layout === 'native';
+      this.plan = same ? Object.assign(this.plan, { local: plan.local, cutoff: plan.cutoff, state: plan.state }) : plan;
+      if (!silent) this.onUrl(this.state, this.plan, startPage);
+      this.panel.sync();
+      if (native && !same && !silent) return this.onNativeSearch(this.state, plan);
+      this.remember();
+      if (same) return this.refilter(); // 只动了本地条件：不发请求，立刻出结果。正在翻的页也不作废
+      const seq = (this.seq = (this.seq || 0) + 1);
+      this.plan.onLate = () => seq === this.seq && !this.loading && this.loadMore();
+      this.abort?.abort();
+      this.abort = new AbortController();
+      this.reset();
+      this.page = startPage - 1;
+      this.expanded.clear();
+      this.picked.clear();
+      this.setPicking(false);
+      this.grid.wall.classList.add('stale');
+      if (!silent) { const top = this.grid.host.getBoundingClientRect().top; if (top < 0) scrollBy({ top: top - 8 }); }
+      await this.loadMore();
+      this.booted = true;
+    }
+    async loadMore() {
+      if (this.loading || !this.more) return this.pending;
+      return (this.pending = this.fetchPages());
+    }
+    async fetchPages() {
+      const seq = this.seq, signal = this.abort?.signal, before = this.visible.length;
+      this.loading = true; this.error = null; this.paused = false;
+      this.renderTail();
+      this.grid.status();
+      const deny = BM.settings.layout === 'native' && this.canNative;
+      try {
+        for (let i = 0; i < AUTO_PAGES; i++) {
+          const r = await this.source.page(this.plan, this.page + 1, signal);
+          if (seq !== this.seq) return;
+          if (!r.late) this.page++; // 迟到的站补交的图，不算新的一页
+          this.waiting = r.waiting || [];
+          const fresh = r.posts.filter((p) => !this.keys.has(p.key) && this.keys.add(p.key));
+          for (const p of fresh) p._page = this.page;
+          this.posts.push(...fresh);
+          // 随机排序每次重新抽，有的站（yande.re）一次可能一张都不给，连空 4 次才算到底。
+          this.dry = fresh.length ? 0 : this.dry + 1;
+          this.more = this.plan.random ? !r.done && this.dry < 4 : r.more;
+          for (const e of r.errors) this.toast(e, true);
+          await this.loadMarks(fresh);
+          if (seq !== this.seq) return;
+          this.loading = true;
+          this.grid.wall.classList.remove('stale');
+          this.refilter();
+          if (!this.more || deny || r.late || this.visible.length - before >= 8) break;
+          if (i === AUTO_PAGES - 1) this.paused = true;
+        }
+      } catch (e) {
+        if (e.name === 'AbortError' || seq !== this.seq) return;
+        this.error = e;
+      } finally {
+        if (seq === this.seq) {
+          this.loading = false;
+          this.grid.wall.classList.remove('stale');
+          this.renderTail();
+          this.grid.status();
+          this.panel.renderTags(this.visible);
+          this.grid.render(this.visible);
+          if (this.plan.hasLate?.()) setTimeout(this.plan.onLate);
+          else if (this.grid.near && BM.settings.infinite && !this.error && !this.paused && this.more && !deny) setTimeout(() => seq === this.seq && this.grid.near && this.loadMore(), 150);
+        }
+      }
+    }
+    onTail() { if (this.page && BM.settings.infinite && !this.loading && this.more && !this.error && !this.paused && !(this.canNative && BM.settings.layout === 'native')) this.loadMore(); }
+    fail(e) { this.error = e; this.loading = false; this.renderTail(); }
+
+    refilter() {
+      if (!this.plan) return;
+      const S = BM.settings, native = this.canNative && S.layout === 'native';
+      const black = BM.parseBlacklist(S.blacklist), blur = S.blackMode === 'blur';
+      const seen = S.seen === 'hide' ? this.seenBefore : null;
+      const test = BM.makeFilter(this.state, { localTags: this.plan.local });
+      const stats = { black: 0, cond: 0, seen: 0, dup: 0 };
+      let out = [];
+      for (const p of this.posts) {
+        p.blur = false;
+        const b = black.length && black.some((r) => BM.matchAll(r, p));
+        const why = b && !blur ? 'black' : seen?.get(p.site)?.has(String(p.id)) ? 'seen' : test(p);
+        if (b) p.blur = true;
+        if (why) { stats[why]++; if (!this.reveal) continue; p.blur ||= why === 'black'; }
+        out.push(p);
+      }
+      if (this.state.dedupe && !this.reveal) { const r = BM.stackFamilies(out, this.expanded); out = r.out; stats.dup = r.folded; }
+      else for (const p of out) p.stack = null;
+      this.visible = out; this.stats = stats;
+      if (native) this.onNative?.(this.posts, new Set(out.map((p) => p.id)), this);
+      else this.grid.render(out);
+      this.grid.status();
+      if (!this.loading) { this.renderTail(); this.panel.renderTags(out); }
+    }
+    toggleReveal() { this.reveal = !this.reveal; this.refilter(); }
+    expandStack(p) { this.expanded.add(p.key); this.refilter(); }
+
+    renderTail() {
+      const g = this.grid, btn = (label, fn) => h('button', { type: 'button', onclick: fn }, label);
+      if (this.error) {
+        const e = this.error, acts = [btn('重试', () => { this.error = null; this.loadMore(); })];
+        if (e.timeout && !this.state.ageN) acts.unshift(btn('只搜最近一年', () => this.setState({ ageN: 1, ageU: 'y' })), btn('只搜最近一月', () => this.setState({ ageN: 1, ageU: 'm' })));
+        return g.setTail(h('div', { class: 'err' }, e.message || '网络请求失败'), h('div', { class: 'set' }, acts));
+      }
+      if (this.loading) return g.setTail(h('div', { class: 'spin', 'aria-label': '加载中' }), this.page > 0 && h('div', {}, `正在看第 ${this.page + 1} 页`));
+      if (this.paused) return g.setTail(h('div', {}, `连翻了 ${AUTO_PAGES} 页，符合条件的很少（共看了 ${this.posts.length} 张）`), btn('接着找', () => this.loadMore()));
+      const hidden = Object.values(this.stats).reduce((a, b) => a + b, 0);
+      if (!this.visible.length) {
+        return g.setTail(h('div', { class: 'empty' }, hidden ? `找到 ${hidden} 张，但都被本地条件滤掉了` : '没有符合条件的图'), hidden ? btn('先显示出来', () => this.toggleReveal()) : null,
+          this.state.tags.length > 1 && btn(`去掉最后一个标签「${this.state.tags.at(-1)}」`, () => this.setState({ tags: this.state.tags.slice(0, -1) })), BM.compact(this.filtersOnly()) && Object.keys(this.filtersOnly()).length ? btn('只留标签，清空筛选', () => this.setState({ ...BM.emptyState(), tags: this.state.tags })) : null);
+      }
+      g.setTail(this.more ? (BM.settings.infinite ? null : btn('加载下一页', () => this.loadMore())) : h('div', {}, '到底了'));
+    }
+
+    remember() {
+      if (!this.state.tags.length || !this.site) return;
+      BM.store.get('history', []).then((l) => BM.store.set('history', [BM.compact(this.state), ...l.filter((x) => JSON.stringify(x.tags) !== JSON.stringify(this.state.tags))].slice(0, 30)));
+    }
+
+    // ---------- 看过 / 收藏 标记 ----------
+    async loadMarks(posts) {
+      const hosts = [...new Set(posts.map((p) => p.site))].filter((x) => !this.seen.has(x));
+      const got = BM.kv.get([...hosts.map((x) => `seen:${x}`), ...posts.map((p) => `c:${p.key}`)]);
+      this.seenBefore ||= new Map();
+      for (const x of hosts) { const ids = got[`seen:${x}`] || []; this.seen.set(x, new Set(ids)); this.seenBefore.set(x, new Set(ids)); }
+      for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
+    }
+    isSeen(p) { return !!this.seen.get(p.site)?.has(String(p.id)); }
+    markSeen(p) {
+      if (BM.settings.seen === 'off' || this.isSeen(p)) return;
+      if (!this.seen.has(p.site)) this.seen.set(p.site, new Set());
+      this.seen.get(p.site).add(String(p.id));
+      BM.act.seen(p.site, String(p.id));
+    }
+    async star(posts) {
+      const add = posts.some((p) => !this.starred.has(p.key));
+      try {
+        if (add) for (const p of posts) if (p.partial) await this.source.resolve(p);
+        BM.act.star(add, posts.map(BM.packPost));
+      } catch (e) { return this.toast(e.message, true); }
+      for (const p of posts) { add ? this.starred.add(p.key) : this.starred.delete(p.key); this.grid.refresh(p); }
+      this.toast(add ? (posts.length > 1 ? `已收藏 ${posts.length} 张` : '已加入本地收藏') : '已从本地收藏移除', false, 'star');
+      if (!add) this.onUnstar?.(posts);
+    }
+    async siteFav(p) {
+      try { this.toast(await BM.engineOf(this.site).favorite(this.site, p.id)); } catch (e) { this.toast(e.message, true); }
+    }
+
+    // ---------- 下载 ----------
+    async download(posts, zip) {
+      const items = [];
+      let bad = 0, n = 0;
+      for (const p of posts) {
+        n++;
+        if (p.partial || !p.file || (!p.byType?.artist && /\{artist\}/.test(BM.settings.nameTpl))) {
+          if (posts.length > 1) this.toast(`正在取原图地址 ${n} / ${posts.length}`, false, 'dl');
+          try { await this.source.resolve(p); } catch {}
+        }
+        const url = p.file || p.sample;
+        if (!url) { bad++; continue; }
+        items.push({ url, filename: BM.fileName(p, BM.settings.nameTpl), tags: BM.settings.sidecar ? p.tags.join(', ') : null });
+      }
+      if (items.length > 1 && !zip && !BM.dlFolders() && !(await BM.store.get('dlHint', 0))) { BM.store.set('dlHint', 1); this.toast('浏览器问能不能下载多个文件时，选「允许」。不想被问就用「打包 zip」', true); }
+      if (items.length) BM.dl.add(items, zip);
+      if (!items.length || bad) this.toast(items.length ? `${bad} 张拿不到原图，其余照常下载` : '拿不到原图地址，可能要登录', true, 'dl');
+      else BM.drop(this.toasts.querySelector('[data-slot=dl]'));
+    }
+    // 左下角的进度条：下完自己消失，有失败的留着等重试。
+    dlPill(ev) {
+      if (ev?.error) return this.toast(ev.error, true);
+      if (ev?.finished) this.toast(`下载完成，共 ${ev.finished} 张`);
+      const s = BM.dl.state, b = (t, fn) => h('button', { type: 'button', onclick: fn }, t);
+      BM.drop(this.pill); this.pill = null;
+      if (!s.waiting && !s.fail) return;
+      this.pill = h('div', { class: 'pill', role: 'status' },
+        s.waiting ? [h('div', { class: 'spin' }), ev?.zipping ? '正在打包…' : `正在下载 ${s.done} / ${s.total}`, s.waiting > 3 && b('停止', () => BM.dl.cancel())] : [`${s.fail} 张下载失败：${s.why}`, b('重试', () => BM.dl.retry()), b('算了', () => BM.dl.drop())]);
+      this.overlay.append(this.pill);
+    }
+
+    // ---------- 多选 ----------
+    setPicking(on) {
+      this.picking = on;
+      if (!on) this.picked.clear();
+      this.grid.wall.classList.toggle('picking', on);
+      this.grid.refreshAll(); this.grid.status(); this.pickBar();
+    }
+    pick(p) { this.picked.has(p.key) ? this.picked.delete(p.key) : this.picked.add(p.key); this.afterPick(); this.grid.refresh(p); }
+    pickMany(list) { for (const p of list) this.picked.add(p.key); this.afterPick(); this.grid.refreshAll(); }
+    afterPick() { if (!this.picking) { this.picking = true; this.grid.wall.classList.add('picking'); this.grid.status(); } this.pickBar(); }
+    pickBar() {
+      BM.drop(this.bar); this.bar = null;
+      if (!this.picking) return;
+      const get = () => this.visible.filter((p) => this.picked.has(p.key)), n = get().length;
+      const b = (ic, label, fn) => h('button', { type: 'button', disabled: !n && fn !== all, onclick: fn }, ic && icon(ic, 15), label);
+      const all = () => (n === this.visible.length ? (this.picked.clear(), this.grid.refreshAll(), this.pickBar()) : this.pickMany(this.visible));
+      const zip = b('down', '打包 zip', () => this.download(get(), true)), one = b(BM.dlFolders() ? 'down' : null, '逐张下载', () => this.download(get()));
+      this.bar = h('div', { class: 'pickbar' }, h('b', {}, n ? `选了 ${n} 张` : '点图选择，Shift 连选'), b(null, n && n === this.visible.length ? '全不选' : '全选', all),
+        ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', '收藏', () => this.star(get())), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
+        h('button', { type: 'button', 'aria-label': '退出多选', onclick: () => this.setPicking(false) }, icon('close', 15)));
+      this.overlay.append(this.bar);
+    }
+
+    // ---------- 杂项 ----------
+    open(p) { this.viewer.open(p); }
+    slideshow() { if (!this.visible.length) return this.toast('还没有图', true); this.viewer.open(this.visible.find((p) => !this.isSeen(p)) || this.visible[0]); this.viewer.startSlide(); }
+    viewerClosed(p) {
+      const c = this.grid.cards.get(p.key);
+      this.grid.refreshAll();
+      if (c?.isConnected) { const r = c.getBoundingClientRect(); if (r.bottom < 60 || r.top > innerHeight - 60) c.scrollIntoView({ block: 'center' }); }
+    }
+    async follow() {
+      try {
+        const name = this.describe(this.state);
+        BM.act.follow({ host: this.site.host, name, state: BM.compact(this.state), last: Math.max(0, ...this.posts.map((p) => +p.id)) });
+        this.toast(`已追更「${name}」，有新图时面板的「追更」会显示数字`);
+      } catch (e) { this.toast(e.message, true); }
+    }
+    askPage(anchor) {
+      const i = h('input', { type: 'text', inputmode: 'numeric', placeholder: '页码，回车跳转' });
+      i.addEventListener('keydown', (e) => { const n = parseInt(i.value); if (e.key === 'Enter' && n > 0) { this.closeMenu(); this.search(true, n); } if (e.key === 'Escape') this.closeMenu(); });
+      this.menu(anchor, [], i);
+      i.focus();
+    }
+    copy(t) {
+      navigator.clipboard.writeText(t).catch(() => { if (typeof GM_setClipboard !== 'function') throw 0; GM_setClipboard(t); }).then(() => this.toast('已复制'), () => this.toast('浏览器不允许写剪贴板', true));
+    }
+    toast(t, bad, slot) {
+      const old = slot && this.toasts.querySelector(`[data-slot=${slot}]`);
+      const el = h('div', { class: `toast${bad ? ' bad' : ''}`, dataset: slot ? { slot } : {} }, t);
+      old ? old.replaceWith(el) : this.toasts.append(el);
+      this.overlay.append(this.toasts);
+      while (this.toasts.children.length > 3) BM.drop(this.toasts.firstChild);
+      setTimeout(() => BM.drop(el), bad ? 5000 : 2400);
+    }
+    menu(anchor, items, extra) {
+      this.closeMenu();
+      const r = anchor.getBoundingClientRect();
+      const m = h('div', { class: 'menu' }, extra, items.map((it) => it.href ? h('a', { href: it.href, target: '_blank', rel: 'noopener noreferrer', onclick: () => this.closeMenu() }, it.label) : h('button', { type: 'button', onclick: () => { this.closeMenu(); it.run(); } }, it.label)));
+      this.overlay.append(m);
+      m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
+      m.style.top = Math.max(6, r.bottom + 4 + m.offsetHeight > innerHeight ? r.top - m.offsetHeight - 4 : r.bottom + 4) + 'px';
+      m.style.maxHeight = '80vh'; m.style.overflow = 'auto';
+      this._menu = m;
+      this._away = (e) => { if (!e.composedPath().includes(m)) this.closeMenu(); };
+      setTimeout(() => this._menu === m && addEventListener('pointerdown', this._away, true));
+    }
+    closeMenu() { if (!this._menu) return false; BM.drop(this._menu); this._menu = null; removeEventListener('pointerdown', this._away, true); return true; }
+
+    // 滚远了以后，把整个面板挪进左侧抽屉；关掉再放回原位。
+    toggleDrawer(focus) {
+      if (this.drawer) { this.home.replaceWith(this.panel.host); BM.drop(this.drawer); BM.drop(this.scrim); this.drawer = null; return; }
+      this.home = h('div', { style: { height: this.panel.host.offsetHeight + 'px' } });
+      if (this.panel.host.isConnected) this.panel.host.replaceWith(this.home);
+      this.scrim = h('div', { class: 'scrim', onclick: () => this.toggleDrawer() });
+      this.drawer = h('div', { class: 'drawer' }, this.panel.host);
+      this.overlay.append(this.scrim, this.drawer);
+      this.drawer.addEventListener('keydown', (e) => e.key === 'Escape' && this.toggleDrawer());
+      if (focus) this.panel.search.input.focus();
+    }
+    watchPanel() {
+      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting; }).observe(this.panel.host);
+      // 滚动时记下看到第几页，写回网址，刷新后回到附近。
+      addEventListener('scroll', BM.debounce(() => {
+        if (!this.visible.length || this.viewer.isOpen) return;
+        // 多试几个点：一个点可能正好落在图和图的缝隙里。
+        const r = this.grid.host.getBoundingClientRect();
+        let p;
+        for (const [fx, y] of [[0.5, 160], [0.45, 190], [0.3, 240], [0.7, 300]]) if ((p = this.grid.root.elementFromPoint(r.left + r.width * fx, Math.min(innerHeight - 5, y))?.closest?.('.card')?._post)) break;
+        if (p?._page && p._page !== this.viewPage) { this.viewPage = p._page; this.grid.status(); this.onUrl(this.state, this.plan, p._page, true); }
+      }, 250), { passive: true });
+    }
+  };
+})();
+
+// ===== hub-css.js =====
+// 聚合页的样式，叠加在 styles.js 的通用样式上。
+(() => {
+  NS.BM.HUB_CSS = `
+.page{font:14px/1.55 "Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;background:var(--bg);color:var(--fg);min-height:100vh;text-align:left}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--ctl);border:0;border-radius:6px;height:30px;padding:0 12px;cursor:pointer}button:hover{background:var(--ctl2)}
+button.main{background:var(--acc);color:var(--on)}
+button[aria-pressed=true],button[aria-selected=true]{background:var(--acc);color:var(--on)}
+button:disabled{opacity:.4;cursor:default}
+input[type=text],input[type=password],input[type=number],select,textarea{background:var(--ctl);border:1px solid var(--line);border-radius:6px;padding:0 9px;height:32px;width:100%}
+select option{background:var(--bg)}
+textarea{height:auto;padding:8px 9px;font:12.5px/1.5 Consolas,"Cascadia Mono",monospace;resize:vertical}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);margin:0;flex:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+a{color:var(--acc)}
+.dim{color:var(--dim)}.small{font-size:12px}
+.sub{display:grid;grid-template-columns:1fr auto auto;gap:2px 6px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.sub .nm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:none;padding:0;height:auto;font-weight:500}.sub .nm:hover{text-decoration:underline;background:none}
+.sub .n{background:#d9443f;color:#fff;border-radius:9px;padding:0 7px;font-size:12px;line-height:18px}
+.sub .m{grid-column:1/-1}.sub .th{grid-column:1/-1;display:flex;gap:4px}.sub .th img{height:64px;border-radius:4px;background:var(--ctl)}
+.sub .rm{background:none;padding:0 6px;height:24px;color:var(--dim)}
+
+.sw{display:flex;align-items:center;gap:8px;cursor:pointer}
+
+header{display:flex;gap:18px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0;font-weight:600}
+nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:hover{background:var(--ctl)}nav button[aria-selected=true]{background:var(--acc)}
+.cols{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;padding:14px 20px}
+.srcs{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}.srcs button{height:28px;padding:0 10px}
+.pagebody{max-width:820px;margin:0 auto;padding:22px 20px 80px}
+.pagebody h2{font-size:17px;margin:30px 0 8px;font-weight:600}.pagebody h2:first-child{margin-top:0}
+.pagebody p{margin:4px 0 10px;max-width:68ch}
+.f{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 16px;align-items:center;margin:9px 0}
+.f .h{grid-column:2;font-size:12.5px;color:var(--dim)}
+.f code,.pagebody code{background:var(--ctl);border-radius:4px;padding:1px 5px;font:12.5px Consolas,monospace;overflow-wrap:anywhere}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 14px}
+.bars{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.bars button{display:block;background:none;padding:0;height:24px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bars button:hover{text-decoration:underline;background:none}
+.bars i{display:block;height:10px;border-radius:0 3px 3px 0;background:var(--acc)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+@media(max-width:820px){.cols{grid-template-columns:1fr}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
+`;
+})();
+
+// ===== hub.js =====
+// 聚合页：多站一起搜、本地收藏、追更、口味、设置。
+// 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
+(() => {
+  const BM = NS.BM, { h } = BM;
+  const HASH = '#bmhub=';
+  BM.isHub = () => location.hash.startsWith(HASH);
+  // Danbooru、e621 的安全策略不让页面显示别站的图，这时借用 Safebooru.org。
+  BM.hubUrl = (view, state) => {
+    const here = BM.siteOf(location.host), ok = here && !here.custom && /^(moebooru|gelbooru|gelbooru02|safebooru)$/.test(here.engine), site = ok ? here : BM.siteOf('safebooru.org');
+    const q = state && BM.compact(state);
+    return site.base + (site.engine === 'moebooru' ? '/static/more' : '/index.php?page=help&topic=cheatsheet') + HASH + view + (q && Object.keys(q).length ? '=' + encodeURIComponent(JSON.stringify(q)) : '');
+  };
+
+  BM.runHub = async () => {
+  const css = () => { const dark = matchMedia('(prefers-color-scheme: dark)').matches; BM.setTheme(dark ? { bg: '#1e1f2b', fg: '#d9dbe6', acc: '#3b9ce8', on: '#fff', dark } : { bg: '#fbfbfd', fg: '#262832', acc: '#0b6bc2', on: '#fff', dark }); };
+  css();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', css);
+  document.head.append(h('meta', { name: 'referrer', content: 'no-referrer' })); // 有的站看到别站来源就不给图
+  document.querySelectorAll('link[rel~=icon]').forEach((l) => BM.drop(l));
+  document.head.append(h('link', { rel: 'icon', href: BM.ICON }));
+
+  const host = h('div'), root = BM.shadow(host), main = h('main'), nav = h('nav', { role: 'tablist' });
+  BM.addCss(root, BM.HUB_CSS);
+  // 图站自己的样式会盖过影子根外壳，所以背景画在里面这一层上。
+  root.append(h('div', { class: 'page' }, h('header', {}, h('h1', {}, 'Booru 伴侣'), nav), main));
+  host.style.setProperty('margin', '0', 'important');
+  host.style.setProperty('padding', '0', 'important');
+  document.documentElement.append(host);
+
+  const VIEWS = { search: '多站一起搜', stars: '本地收藏', subs: '追更', taste: '我的口味', settings: '设置' };
+  const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => (location.hash = HASH + k) }, v)]));
+  nav.append(...Object.values(tabs));
+
+  const allStars = async () => Object.entries(BM.kv.get(null)).filter(([k]) => k.startsWith('c:')).map(([, v]) => BM.makePost({ ...v }));
+
+  // ---------- 图墙：搜索和收藏共用一个 App ----------
+  let app, mode;
+  const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' });
+  wrap.append(left, right);
+  const usable = BM.allSites().filter((s) => !BM.settings.disabled[s.host] && (!s.apiKey || BM.settings.creds[s.host]?.key));
+  let picked = (await BM.store.get('hubSites', ['safebooru.donmai.us', 'yande.re', 'safebooru.org', 'gelbooru.com'])).filter((x) => usable.some((s) => s.host === x));
+  const multi = () => new BM.MultiSource(usable.filter((s) => picked.includes(s.host)), BM.http);
+  const drawSrcs = () => srcs.replaceChildren(...usable.map((s) => h('button', { type: 'button', 'aria-pressed': String(picked.includes(s.host)), title: s.host, onclick: async () => {
+    const next = picked.includes(s.host) ? picked.filter((x) => x !== s.host) : [...picked, s.host];
+    if (!next.length) return app.toast('至少留一个站', true);
+    picked = next;
+    BM.store.set('hubSites', picked);
+    drawSrcs();
+    app.source = multi();
+    app.panel.sync();
+    app.search(true);
+  } }, s.short)));
+  drawSrcs();
+  const saveHash = (st) => history.replaceState(null, '', `${HASH}${mode}${Object.keys(BM.compact(st)).length ? '=' + encodeURIComponent(JSON.stringify(BM.compact(st))) : ''}`);
+
+  function wall(m, state) {
+    main.replaceChildren(wrap);
+    if (!app) {
+      app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: () => mode === 'stars' && app.search(true) });
+      document.documentElement.append(app.ovHost);
+      left.append(srcs, app.panel.host);
+      right.append(app.grid.host);
+      app.watchPanel();
+    }
+    srcs.hidden = m !== 'search';
+    if (mode === m && !state) return;
+    mode = m;
+    app.source = m === 'search' ? multi() : new BM.LocalSource(allStars, BM.http);
+    app.state = state || BM.emptyState();
+    app.tagApi.state = app.state;
+    app.panel.sync();
+    app.plan = null;
+    app.search(true, 1, { silent: true });
+  }
+
+  // ---------- 口味 ----------
+  async function taste(box) {
+    const posts = await allStars();
+    if (posts.length < 5) return box.append(h('h2', {}, '我的口味'), h('p', {}, `这里按你的本地收藏统计常看的画师、角色和标签，再据此推荐搜索。现在有 ${posts.length} 张收藏，到 5 张就能用。`));
+    const cnt = { artist: new Map(), character: new Map(), copyright: new Map(), general: new Map() };
+    for (const p of posts) for (const t of p.tags) { const ty = BM.typeOf(t, p); if (cnt[ty]) cnt[ty].set(t, (cnt[ty].get(t) || 0) + 1); }
+    const top = (m, n) => [...m].filter(([t]) => !/^(original|highres)$/.test(t)).sort((a, b) => b[1] - a[1]).slice(0, n);
+    // 一般标签按"比全站平均多多少"排，否则永远是 1girl 和 solo。
+    let general = top(cnt.general, 90), lifted = false;
+    try {
+      const all = await BM.engines.danbooru.counts(BM.SITES[0], general.map((x) => x[0]), BM.http), TOTAL = 9.5e6;
+      general = general.filter(([t, n]) => n >= Math.max(2, posts.length * 0.03) && all[t]).map(([t, n]) => [t, n, n / posts.length / (all[t] / TOTAL)]).sort((a, b) => b[2] * Math.sqrt(b[1]) - a[2] * Math.sqrt(a[1]));
+      lifted = true;
+    } catch {}
+    general = general.slice(0, 15);
+    const go = (tags) => (location.hash = `${HASH}search=${encodeURIComponent(JSON.stringify({ tags }))}`);
+    const chart = (title, list) => {
+      if (!list.length) return [];
+      const max = Math.max(...list.map((x) => x[1]));
+      return [h('h2', {}, title), h('div', { class: 'bars' }, list.flatMap(([t, n]) => [h('button', { type: 'button', title: `搜 ${t}`, onclick: () => go([t]) }, BM.tr(t) || t.replace(/_/g, ' ')), h('i', { style: { width: `${(n / max) * 100}%` } }), h('span', { class: 'dim small' }, `${n} 张`)]))];
+    };
+    const A = top(cnt.artist, 12), C = top(cnt.character, 12), W = top(cnt.copyright, 8);
+    const pick = (l) => { let r = Math.random() * l.reduce((a, x) => a + x[1], 0); for (const x of l) if ((r -= x[1]) <= 0) return x[0]; return l[0]?.[0]; };
+    const lucky = () => { const r = Math.random(); if (r < 0.4 && A.length) return go([pick(A)]); if (r < 0.7 && C.length) return go([pick(C)]); const a = pick(general), b = pick(general.filter((x) => x[0] !== a)); go([a, b].filter(Boolean)); };
+    box.append(h('h2', {}, '我的口味'), h('p', {}, `根据 ${posts.length} 张本地收藏统计，只在你的浏览器里算。点名字就去搜。`), h('div', { class: 'acts' }, h('button', { class: 'main', type: 'button', onclick: lucky }, '按口味抽一组')),
+      ...chart('常收藏的画师', A), ...chart('常收藏的角色', C), ...chart('常收藏的作品', W), ...chart(lifted ? '比别人更偏爱的标签' : '常出现的标签', general));
+  }
+
+  // ---------- 设置 ----------
+  async function settings(box) {
+    const S = BM.settings, save = (p) => BM.saveSettings(p);
+    const text = (key, props = {}) => h('input', { type: 'text', value: String(S[key]), onchange: (e) => save({ [key]: e.target.value }), ...props });
+    const num = (key, min, max) => h('input', { type: 'number', min: String(min), max: String(max), value: String(S[key]), style: { width: '110px' }, onchange: async (e) => { const v = Math.min(max, Math.max(min, +e.target.value || min)); e.target.value = v; await save({ [key]: v }); } });
+    const ck = (key, label) => h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: S[key], onchange: (e) => save({ [key]: e.target.checked }) }), label);
+    const folders = BM.dlFolders(), shown = (n) => (folders ? n : BM.flatName(n));
+    const demo = BM.makePost({ site: 'yande.re', id: 12345, md5: '9593c6f5c5362c50797fd1367ef03026', tags: 'hatsune_miku vocaloid sheep_artist twintails', byType: { artist: ['sheep_artist'], character: ['hatsune_miku'], copyright: ['vocaloid'], general: ['twintails'] }, rating: 'g', score: 88, w: 2000, h: 3000, ext: 'png', created: Date.now() });
+    const show = h('code', {});
+    const tpl = text('nameTpl', { oninput: (e) => (show.textContent = shown(BM.fileName(demo, e.target.value))) });
+    show.textContent = shown(BM.fileName(demo, S.nameTpl));
+    const F = (label, ctl, hint) => h('div', { class: 'f' }, h('span', {}, label), ctl, hint && h('div', { class: 'h' }, hint));
+
+    box.append(h('h2', {}, '下载'),
+      F('文件名', tpl, ['保存为 ', show]),
+      F('', h('div', { class: 'small dim' }, '可用：{site} {id} {md5} {artist} {character} {copyright} {rating} {score} {date} {w} {h} {tags} {ext}，斜杠分文件夹')),
+      F('', h('div', { class: 'small dim' }, folders ? '油猴的下载模式是「浏览器 API」，会按斜杠存进子文件夹。' : '油猴现在的下载模式存不了子文件夹，斜杠会换成横杠。想分文件夹：批量下载时用「打包 zip」，或到油猴的设置里（配置模式选「高级」）把下载模式改成「浏览器 API」。')),
+      F('', ck('sidecar', '同时存一个同名 .txt，写入全部标签')),
+      h('p', { class: 'small dim' }, '逐张下载时，浏览器第一次会问能不能下载多个文件，选允许；如果每张都弹保存窗口，到浏览器的下载设置里关掉「下载前询问每个文件的保存位置」。'),
+      h('h2', {}, '看图和追更'), h('p', { class: 'small dim' }, '追更只在你开着任意一个图站页面时检查。'), F('放映间隔（秒）', num('slideSec', 1, 120)), F('追更检查间隔（分钟）', num('subsMinutes', 15, 1440)),
+      F('联网查标签中文名', ck('onlineZh', '内置词典没有时，把标签名发给 Danbooru 百科查别名')));
+
+    box.append(h('h2', {}, 'API 密钥'), h('p', {}, 'Gelbooru 填了以后能按时间和尺寸筛；Rule34 填了以后能拿到完整信息，也能加入多站一起搜。不填也能用网页方式浏览。密钥只存在这个浏览器里。'));
+    for (const s of BM.allSites().filter((x) => x.keyOpt)) {
+      const c = S.creds[s.host] || {}, user = h('input', { type: 'text', value: c.user || '', placeholder: 'user_id' }), key = h('input', { type: 'password', value: c.key || '', placeholder: 'api_key', autocomplete: 'off' });
+      const put = () => save({ creds: { ...BM.settings.creds, [s.host]: { user: user.value.trim(), key: key.value.trim() } } });
+      user.onchange = key.onchange = put;
+      box.append(F(s.short, h('div', { style: { display: 'grid', gridTemplateColumns: '120px 1fr', gap: '6px' } }, user, key), ['在 ', h('a', { href: `${s.base}/index.php?page=account&s=options`, target: '_blank', rel: 'noopener' }, '账号选项页'), ' 底部可以找到']));
+    }
+
+    box.append(h('h2', {}, '在哪些站启用'), h('div', { class: 'checks' }, BM.allSites().map((s) => h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !S.disabled[s.host], onchange: (e) => { const d = { ...BM.settings.disabled }; e.target.checked ? delete d[s.host] : (d[s.host] = true); save({ disabled: d }); } }), s.short))),
+      h('p', { class: 'small dim' }, '其他用同类程序搭的站：到油猴里打开本脚本的「设置」，在「用户匹配」里加上 https://网址/*，再打开那个站的图片列表，会自动识别。'));
+
+    const file = h('input', { type: 'file', accept: '.json', hidden: true, onchange: async () => {
+      try {
+        const d = JSON.parse(await file.files[0].text());
+        if (d.app !== 'booru-mate') throw new Error('不是 Booru 伴侣导出的文件');
+        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+|seen:.+)$/.test(k)));
+        if (keep.settings) keep.settings = { ...keep.settings, creds: BM.settings.creds };
+        BM.kv.set(keep);
+        msg.textContent = `已导入 ${Object.keys(keep).filter((k) => k.startsWith('c:')).length} 张收藏和其他设置，刷新后生效`;
+      } catch (e) { msg.textContent = `导入失败：${e.message}`; }
+    } });
+    const msg = h('span', { class: 'dim' });
+    box.append(h('h2', {}, '备份'), h('div', { class: 'acts' },
+      h('button', { type: 'button', onclick: async () => {
+        const all = BM.kv.get(null);
+        for (const k of ['trCache', 'trPause', 'subsAt']) delete all[k];
+        if (all.settings) all.settings = { ...all.settings, creds: {} }; // 密钥不进备份文件
+        BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
+        msg.textContent = '已导出（不含 API 密钥）';
+      } }, '导出收藏和设置'), h('button', { type: 'button', onclick: () => file.click() }, '导入'), file,
+      h('button', { type: 'button', onclick: () => { BM.kv.remove(GM_listValues().filter((x) => x.startsWith('seen:') || x === 'history')); msg.textContent = '已清除'; } }, '清除看过记录和搜索历史'), msg));
+  }
+
+  // ---------- 切换 ----------
+  async function route() {
+    const [v, q] = location.hash.slice(HASH.length).split(/=(.*)/s), view = VIEWS[v] ? v : 'search';
+    for (const k in tabs) tabs[k].setAttribute('aria-selected', String(k === view));
+    document.title = `${VIEWS[view]} - Booru 伴侣`;
+    let st = null;
+    if (q) try { st = BM.expand(JSON.parse(decodeURIComponent(q))); } catch {}
+    if (view === 'search' || view === 'stars') return wall(view, st);
+    mode = null;
+    const box = h('div', { class: 'pagebody' });
+    main.replaceChildren(box);
+    if (view === 'taste') await taste(box);
+    else if (view === 'settings') await settings(box);
+    else {
+      const l = h('div', {}), now = h('button', { type: 'button', onclick: async () => { now.disabled = true; now.textContent = '检查中…'; await BM.act.checkSubs(); now.disabled = false; now.textContent = '现在检查'; BM.renderSubs(l); } }, '现在检查');
+      box.append(h('h2', {}, '追更'), h('p', {}, `开着图站页面时，每 ${BM.settings.subsMinutes} 分钟检查一次。点名字打开搜索，并标为已看。`), h('div', { class: 'acts' }, now), l);
+      BM.renderSubs(l);
+      redrawSubs = () => l.isConnected && BM.renderSubs(l);
+    }
+  }
+  let redrawSubs = () => {};
+  BM.store.on('subs', () => redrawSubs());
+  addEventListener('hashchange', () => (BM.isHub() ? route() : location.reload()));
+  route();
+  };
+})();
+
+// ===== main.js =====
+// 入口：判断页面类型，把面板和图墙挂到站点自己的位置上。
+(async () => {
+  const BM = NS.BM, root = document.documentElement;
+  if (window.top !== window.self || !root || root.dataset.booruMate) return;
+  const hub = BM.isHub();
+  // 聚合页借用图站的页面：尽早把原内容藏掉，不闪。
+  if (hub) BM.addCss(document, 'html{margin:0!important;padding:0!important;height:auto!important;overflow:auto!important;background:none!important}body{display:none!important}');
+  if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
+  if (!document.body) return;
+  await BM.loadSettings();
+
+  let site = BM.siteOf(location.host), isNew = false;
+  if (!site && !hub) {
+    // 用户在油猴里给别的站加了匹配：认得出程序就记下来，认不出就不插手。
+    const engine = BM.detectEngine(document);
+    if (!engine) return;
+    BM.store.update('customSites', [], (l) => (BM.customSites = [...l.filter((c) => c.host !== location.host), { host: location.host, engine }]));
+    site = BM.siteOf(location.host); isNew = true;
+  }
+
+  // ---------- 油猴菜单 ----------
+  const menu = (label, fn, id) => { if (typeof GM_registerMenuCommand === 'function') return GM_registerMenuCommand(label, fn, { id, autoClose: true }); };
+  for (const [v, t] of [['search', '多站一起搜'], ['stars', '本地收藏'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
+  const subsMenu = (l) => { const n = BM.freshCount(l); menu(n ? `追更（${n} 张新图）` : '追更', () => BM.openTab(BM.hubUrl('subs')), 'subs'); };
+  subsMenu(await BM.store.get('subs', []));
+  BM.store.on('subs', subsMenu);
+  const off = site && BM.settings.disabled[site.host];
+  if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
+
+  // 老图站没适配手机，浏览器会把整页缩到看不清。补上这一句，按手机宽度排版。
+  const narrow = Math.min(innerWidth, screen.width) <= 760;
+  const fitPhone = async () => {
+    if (document.querySelector('meta[name=viewport]')) return;
+    document.head.append(BM.h('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' }));
+    for (let i = 0; i < 10 && innerWidth > 760; i++) await BM.sleep(30);
+  };
+  if (narrow && hub) await fitPhone();
+  if (hub) { root.dataset.booruMate = '1'; BM.watchSubs(); return BM.runHub(); }
+  addEventListener('hashchange', () => BM.isHub() && location.reload());
+  if (off) return;
+  site.base = location.origin;
+  const e = BM.engineOf(site), $ = (s) => { for (const x of s ? s.split(/,\s*/) : []) { const el = document.querySelector(x); if (el) return el; } return null; };
+
+  const list = BM.readListUrl(site, location.href), postId = e.readPost(new URL(location.href));
+  if (!list && !postId) { if (BM.settings.uiZh) BM.translateUi(document); return; }
+  // 人机验证页、维护页上没有这些元素，不插手。
+  const thumb0 = document.querySelector('span.thumb, .thumb, article[data-id]');
+  // 没有搜索结果的页面不会有图墙容器，退到提示文字的位置，面板照样要有。
+  const anchor = list && ($(e.dom.gridBefore) || thumb0?.parentElement || $(e.dom.emptyBefore));
+  if (list && !anchor) return;
+  root.dataset.booruMate = '1';
+  if (narrow && list && BM.settings.layout !== 'native') await fitPhone();
+  BM.watchSubs();
+  const get = BM.http, source = new BM.SiteSource(site, get);
+  BM.setTheme(BM.readTheme(document));
+  const retheme = BM.debounce(() => BM.setTheme(BM.readTheme(document)), 200);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
+  new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
+  new MutationObserver(retheme).observe(document.body, { attributes: true, attributeFilter: ['class', 'data-current-user-theme', 'data-theme'] });
+
+  // 站点标签栏：记下分类，补上中文。
+  const lists = () => e.dom.tagList.flatMap((s) => [...document.querySelectorAll(s)]);
+  for (const l of lists()) { const by = BM.parseTagTypes(l.outerHTML); for (const t in by) for (const n of by[t]) BM.tagTypes.set(n, t); }
+  const annotate = () => {
+    if (!BM.settings.tagZh) return;
+    const want = [];
+    for (const a of lists().flatMap((l) => [...l.querySelectorAll('a[href*="tags="]')])) {
+      if (a.dataset.bmZh || !/[a-z0-9]/i.test(a.textContent)) continue;
+      const t = new URL(a.href).searchParams.get('tags')?.trim();
+      if (!t || /\s|^[-~]/.test(t)) continue;
+      const zh = BM.tr(t);
+      if (!zh) { want.push(t); continue; }
+      a.dataset.bmZh = '1';
+      a.after(BM.h('span', { style: { opacity: '.62', marginLeft: '5px', fontSize: '.92em' } }, zh));
+    }
+    BM.wantTr(want);
+  };
+
+  if (postId) return postPage();
+  await listPage();
+
+  // ---------- 列表页 ----------
+  async function listPage() {
+    let state = list.state;
+    if (BM.settings.sticky && BM.settings.stickyState && !list.fromHash) {
+      const { tags, ...own } = BM.compact(state);
+      if (!Object.keys(own).length) state = { ...BM.expand(BM.settings.stickyState), tags: state.tags };
+    }
+    // 网址里直接写了中文标签（比如从地址栏搜过来的）：先换成英文标签。
+    const zhTags = state.tags.filter((t) => BM.hasCJK(t));
+    if (zhTags.length) state = { ...state, tags: await Promise.all(state.tags.map(async (t) => {
+      const neg = /^[-~]/.exec(t)?.[0] || '', w = t.slice(neg.length);
+      if (!BM.hasCJK(w)) return t;
+      const own = BM.searchZh(w), hit = own[0]?.exact ? own[0] : (await BM.act.zhSuggest(w).catch(() => []))?.[0] || own[0];
+      return hit ? neg + hit.name : t;
+    })) };
+
+    const side = narrow && document.querySelector(e.dom.side || 'no-side');
+    const natives = [...new Set([...(side ? [side] : []), ...e.dom.native.flatMap((s) => [...document.querySelectorAll(s)]), anchor])];
+    BM.addCss(document, `${e.dom.css}\n[data-bm-off]{display:none!important}${side ? '\n#post-list,#container{display:block!important}#post-list .content{margin:0!important;width:auto!important;float:none!important;padding:0 6px!important}' : ''}`);
+    const off = (els, on) => { for (const x of els) x.toggleAttribute('data-bm-off', on); };
+
+    let moved = false;
+    const app = new BM.App({
+      site, source, state, canNative: true, canFollow: true,
+      onUrl(st, plan, page, replace) {
+        const url = source.url(st, plan, page);
+        if (url === location.href) return;
+        moved = true;
+        history[replace ? 'replaceState' : 'pushState'](history.state, '', url);
+      },
+      onLayout(native) {
+        if (native && moved) return location.reload();
+        source.nativeLimit = native ? list.native.per : 0;
+        off([...natives, ...lists()], !native);
+        app.grid.host.hidden = false;
+        app.grid.wall.hidden = app.grid.tail.hidden = native;
+        if (!native && app.booted) app.search(true);
+      },
+      onNativeSearch: (st, plan) => location.assign(source.url(st, plan, 1)),
+      onNative(posts, ok) {
+        for (const p of posts) {
+          const el = document.querySelector(`#post_${p.id}, #p${p.id}, #s${p.id}, article[data-id="${p.id}"]`);
+          const box = el?.closest('article, li, .thumb') || el;
+          if (box) { box.toggleAttribute('data-bm-off', !ok.has(p.id)); box.style.opacity = BM.settings.seen === 'dim' && app.isSeen(p) ? '.45' : ''; }
+        }
+      },
+    });
+    document.documentElement.append(app.ovHost);
+
+    // 手机这样的窄屏上侧栏会叠在图的上面，面板改放进抽屉。
+    const slot = !narrow && $(e.dom.panelBefore);
+    if (slot && slot.offsetParent !== null) {
+      slot.before(app.panel.host);
+      off(e.dom.hide.map($).filter(Boolean), true);
+    } else app.grid.fBtn.hidden = false;
+
+    // 自己的第一页准备好之前，站点原来的图先留着，不闪白。
+    anchor.before(app.grid.host);
+    const native = BM.settings.layout === 'native';
+    app.wasNative = native;
+    if (native) { source.nativeLimit = list.native.per; app.grid.wall.hidden = app.grid.tail.hidden = true; }
+    if (isNew) app.toast(`认出 ${site.host} 用的是 ${e.name} 程序，已启用`);
+    await app.search(false, native ? list.native.page : list.page, { silent: !zhTags.length });
+    if (!native && !(app.error && !app.posts.length)) off([...natives, ...lists()], true);
+    app.grid.fit();
+    app.watchPanel();
+
+    addEventListener('popstate', () => {
+      if (BM.isHub()) return;
+      const l = BM.readListUrl(site, location.href);
+      if (!l || native) return location.reload();
+      app.setState({ ...BM.emptyState(), ...l.state }, { from: 'url' });
+      app.search(true, l.page, { silent: true });
+    });
+    addEventListener('keydown', (ev) => {
+      if (ev.target.closest?.('input, textarea, select, [contenteditable]') || ev.target.dataset?.bm !== undefined || ev.ctrlKey || ev.metaKey || ev.altKey || app.viewer.isOpen) return;
+      if (ev.key === '/' || ev.key === 'q') {
+        ev.preventDefault(); ev.stopImmediatePropagation();
+        const h = app.panel.host, r = h.getBoundingClientRect();
+        if (!h.isConnected || !h.offsetParent || r.bottom < 80) app.toggleDrawer(true); else app.panel.search.input.focus();
+      }
+    }, true);
+    if (BM.settings.uiZh) { BM.translateUi(document); setTimeout(() => BM.translateUi(document), 1200); }
+    if (native) { annotate(); BM.onTr(annotate); }
+  }
+
+  // ---------- 单图页 ----------
+  async function postPage() {
+    if (BM.settings.uiZh) BM.translateUi(document);
+    annotate();
+    BM.onTr(annotate);
+    const app = new BM.App({ site, source, state: BM.emptyState() });
+    app.more = false;
+    app.jumpTag = async (t) => { const s = { ...BM.emptyState(), tags: [t] }; location.assign(source.url(s, await source.plan(s), 1)); };
+    document.documentElement.append(app.ovHost);
+    let post;
+    try { post = await e.getPost(site, postId, get); } catch { return; }
+    await app.loadMarks([post]);
+    app.markSeen(post);
+    const { h, icon } = BM;
+    const btn = (ic, title, fn) => h('button', { type: 'button', title, 'aria-label': title, onclick: fn, style: { width: '32px', height: '30px', padding: '0' } }, icon(ic, 17));
+    const star = btn('star', '本地收藏', async () => { await app.star([post]); paint(); });
+    const paint = () => star.setAttribute('aria-pressed', String(app.starred.has(post.key)));
+    paint();
+    app.overlay.append(h('div', { class: 'dock' },
+      h('button', { type: 'button', title: '缩放、译注、在别站找同图', onclick: () => app.viewer.open(post, [post]) }, icon('grid', 15), '看图器'),
+      btn('down', '下载原图（按模板命名）', () => app.download([post])), star,
+      btn('search', '以图搜图', (ev) => app.menu(ev.currentTarget, BM.reverseLinks(post))),
+      btn('copy', '复制标签', (ev) => app.menu(ev.currentTarget, [{ label: '原样标签', run: () => app.copy(post.tags.join(' ')) }, { label: 'AI 提示词', run: () => app.copy(BM.toPrompt(post)) }]))));
+  }
+})().catch((err) => console.error('[Booru 伴侣]', err));
+})();

@@ -1,0 +1,375 @@
+// 总控：状态 → 查询 → 抓取 → 本地筛选 → 图墙。站内页面和聚合页共用。
+(() => {
+  const BM = globalThis.BM, { h, icon } = BM;
+  const AUTO_PAGES = 8; // 本地筛得太狠时，最多自动连翻几页就停下来问
+
+  BM.App = class {
+    constructor(o) {
+      Object.assign(this, { site: null, canNative: false, canFollow: false, onUrl: () => {}, onNative: null, nativePosts: 0 }, o);
+      this.state = o.state || BM.emptyState();
+      this.reset();
+      this.picked = new Set(); this.starred = new Set(); this.seen = new Map(); this.expanded = new Set();
+      this.ovHost = h('div');
+      this.overlay = BM.shadow(this.ovHost);
+      this.toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
+      this.overlay.append(this.toasts);
+      this.viewer = new BM.Viewer(this);
+      this.grid = new BM.Grid(this);
+      this.panel = new BM.Panel(this);
+      this.learnedRatio = BM.debounce(() => (this.state.orient ? this.refilter() : 0), 300);
+      this.searchSoon = BM.debounce(() => this.search(), 260);
+      const retr = BM.debounce(() => { this.panel.sync(); this.panel.renderTags(this.visible); if (this.viewer.isOpen) this.viewer.renderSide(); }, 150);
+      BM.onTr(retr);
+      BM.store.on('settings', (v) => { // 别的标签页改了设置
+        const old = { ...BM.settings };
+        Object.assign(BM.settings, v);
+        if (['blacklist', 'blackMode', 'layout', 'cols', 'seen'].some((k) => old[k] !== BM.settings[k])) this.applyPref();
+        this.panel.sync();
+      });
+      BM.store.on('presets', () => this.panel.renderPresets());
+      BM.dl.onChange((ev) => this.dlPill(ev));
+      // 给看图器里的标签行用，排除"只搜它"以外的行为差异
+      this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加进搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p) };
+    }
+    get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
+    canFav(p) { return !!(this.canFavSite && p.site === this.site.host); }
+    reset() { this.posts = []; this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
+
+    // ---------- 状态 ----------
+    setState(patch, { from } = {}) {
+      const next = { ...this.state, ...patch };
+      if (BM.sameState(next, this.state)) { this.panel.sync(); return; }
+      const tagsChanged = JSON.stringify(next.tags) !== JSON.stringify(this.state.tags);
+      this.state = next;
+      this.tagApi.state = next;
+      if (BM.settings.sticky && !tagsChanged) this.savePref({ stickyState: this.filtersOnly() }, true);
+      this.panel.sync();
+      if (from === 'url') return;
+      tagsChanged ? this.search() : this.searchSoon();
+    }
+    filtersOnly() { const c = BM.compact(this.state); delete c.tags; return c; }
+    parse(text) { return (this.site ? BM.engineOf(this.site) : BM.engines.danbooru).parse(text); }
+    addTag(t) {
+      const name = t.replace(/^[-~]/, ''), rest = this.state.tags.filter((x) => x.replace(/^[-~]/, '') !== name);
+      this.setState({ tags: this.state.tags.includes(t) ? this.state.tags : [...rest, t] });
+    }
+    jumpTag(t) { this.setState({ tags: [t] }); scrollTo({ top: 0 }); }
+    async openTag(t) {
+      if (!this.site) return this.jumpTag(t);
+      const s = { ...this.state, tags: [t] };
+      BM.openTab(this.source.url(s, await this.source.plan(s), 1));
+    }
+    async jump(site) {
+      const src = new BM.SiteSource(site, BM.http);
+      BM.openTab(BM.buildListUrl(site, this.state, await src.plan(this.state)));
+    }
+    describe(s) {
+      const bits = s.tags.map((t) => { const n = t.replace(/^[-~]/, ''); return (t[0] === '-' ? '不要' : '') + (BM.tr(n) || n.replace(/_/g, ' ')); });
+      if (s.ratings.length) bits.push('分级 ' + s.ratings.join('').toUpperCase());
+      if (s.order) bits.push({ score: '按评分', fav: '按收藏', rank: '热度', random: '随机', comment: '按评论', updated: '按更新', mpixels: '按像素', filesize: '按大小' }[s.order]);
+      if (s.score) bits.push('评分 ' + s.score); if (s.fav) bits.push('收藏 ' + s.fav);
+      if (s.ageN) bits.push(`近 ${s.ageN}${{ d: '天', w: '周', m: '月', y: '年' }[s.ageU]}`);
+      if (s.orient) bits.push({ land: '横图', port: '竖图', square: '方图' }[s.orient]);
+      if (s.hires) bits.push('大图');
+      if (s.excl.length) bits.push('不看' + s.excl.map((k) => BM.EXCL[k]?.name).join('、'));
+      return bits.join('，') || '全部图片';
+    }
+
+    // ---------- 设置 ----------
+    async savePref(p, quiet) {
+      await BM.saveSettings(p);
+      if (quiet) return;
+      if ('limit' in p) { this.search(true); }
+      else this.applyPref();
+      this.panel.sync();
+      if ('pinned' in p) this.panel.renderPinned();
+    }
+    applyPref() {
+      const native = BM.settings.layout === 'native' && this.canNative;
+      if (native !== this.wasNative) { this.wasNative = native; this.onLayout?.(native); }
+      if (!native) { this.grid.cards.clear(); this.grid.render([], true); }
+      this.refilter();
+    }
+
+    // ---------- 查询 ----------
+    // silent：首次载入和前进后退时用，不改网址也不滚动。
+    async search(force, startPage = 1, { silent } = {}) {
+      const ask = (this.ask = (this.ask || 0) + 1);
+      let plan;
+      try { plan = await this.source.plan(this.state); } catch (e) { return this.fail(e); }
+      if (ask !== this.ask) return;
+      const same = !force && this.plan && plan.key === this.plan.key && !plan.random && this.page > 0;
+      const native = this.canNative && BM.settings.layout === 'native';
+      this.plan = same ? Object.assign(this.plan, { local: plan.local, cutoff: plan.cutoff, state: plan.state }) : plan;
+      if (!silent) this.onUrl(this.state, this.plan, startPage);
+      this.panel.sync();
+      if (native && !same && !silent) return this.onNativeSearch(this.state, plan);
+      this.remember();
+      if (same) return this.refilter(); // 只动了本地条件：不发请求，立刻出结果。正在翻的页也不作废
+      const seq = (this.seq = (this.seq || 0) + 1);
+      this.plan.onLate = () => seq === this.seq && !this.loading && this.loadMore();
+      this.abort?.abort();
+      this.abort = new AbortController();
+      this.reset();
+      this.page = startPage - 1;
+      this.expanded.clear();
+      this.picked.clear();
+      this.setPicking(false);
+      this.grid.wall.classList.add('stale');
+      if (!silent) { const top = this.grid.host.getBoundingClientRect().top; if (top < 0) scrollBy({ top: top - 8 }); }
+      await this.loadMore();
+      this.booted = true;
+    }
+    async loadMore() {
+      if (this.loading || !this.more) return this.pending;
+      return (this.pending = this.fetchPages());
+    }
+    async fetchPages() {
+      const seq = this.seq, signal = this.abort?.signal, before = this.visible.length;
+      this.loading = true; this.error = null; this.paused = false;
+      this.renderTail();
+      this.grid.status();
+      const deny = BM.settings.layout === 'native' && this.canNative;
+      try {
+        for (let i = 0; i < AUTO_PAGES; i++) {
+          const r = await this.source.page(this.plan, this.page + 1, signal);
+          if (seq !== this.seq) return;
+          if (!r.late) this.page++; // 迟到的站补交的图，不算新的一页
+          this.waiting = r.waiting || [];
+          const fresh = r.posts.filter((p) => !this.keys.has(p.key) && this.keys.add(p.key));
+          for (const p of fresh) p._page = this.page;
+          this.posts.push(...fresh);
+          // 随机排序每次重新抽，有的站（yande.re）一次可能一张都不给，连空 4 次才算到底。
+          this.dry = fresh.length ? 0 : this.dry + 1;
+          this.more = this.plan.random ? !r.done && this.dry < 4 : r.more;
+          for (const e of r.errors) this.toast(e, true);
+          await this.loadMarks(fresh);
+          if (seq !== this.seq) return;
+          this.loading = true;
+          this.grid.wall.classList.remove('stale');
+          this.refilter();
+          if (!this.more || deny || r.late || this.visible.length - before >= 8) break;
+          if (i === AUTO_PAGES - 1) this.paused = true;
+        }
+      } catch (e) {
+        if (e.name === 'AbortError' || seq !== this.seq) return;
+        this.error = e;
+      } finally {
+        if (seq === this.seq) {
+          this.loading = false;
+          this.grid.wall.classList.remove('stale');
+          this.renderTail();
+          this.grid.status();
+          this.panel.renderTags(this.visible);
+          this.grid.render(this.visible);
+          if (this.plan.hasLate?.()) setTimeout(this.plan.onLate);
+          else if (this.grid.near && BM.settings.infinite && !this.error && !this.paused && this.more && !deny) setTimeout(() => seq === this.seq && this.grid.near && this.loadMore(), 150);
+        }
+      }
+    }
+    onTail() { if (this.page && BM.settings.infinite && !this.loading && this.more && !this.error && !this.paused && !(this.canNative && BM.settings.layout === 'native')) this.loadMore(); }
+    fail(e) { this.error = e; this.loading = false; this.renderTail(); }
+
+    refilter() {
+      if (!this.plan) return;
+      const S = BM.settings, native = this.canNative && S.layout === 'native';
+      const black = BM.parseBlacklist(S.blacklist), blur = S.blackMode === 'blur';
+      const seen = S.seen === 'hide' ? this.seenBefore : null;
+      const test = BM.makeFilter(this.state, { localTags: this.plan.local });
+      const stats = { black: 0, cond: 0, seen: 0, dup: 0 };
+      let out = [];
+      for (const p of this.posts) {
+        p.blur = false;
+        const b = black.length && black.some((r) => BM.matchAll(r, p));
+        const why = b && !blur ? 'black' : seen?.get(p.site)?.has(String(p.id)) ? 'seen' : test(p);
+        if (b) p.blur = true;
+        if (why) { stats[why]++; if (!this.reveal) continue; p.blur ||= why === 'black'; }
+        out.push(p);
+      }
+      if (this.state.dedupe && !this.reveal) { const r = BM.stackFamilies(out, this.expanded); out = r.out; stats.dup = r.folded; }
+      else for (const p of out) p.stack = null;
+      this.visible = out; this.stats = stats;
+      if (native) this.onNative?.(this.posts, new Set(out.map((p) => p.id)), this);
+      else this.grid.render(out);
+      this.grid.status();
+      if (!this.loading) { this.renderTail(); this.panel.renderTags(out); }
+    }
+    toggleReveal() { this.reveal = !this.reveal; this.refilter(); }
+    expandStack(p) { this.expanded.add(p.key); this.refilter(); }
+
+    renderTail() {
+      const g = this.grid, btn = (label, fn) => h('button', { type: 'button', onclick: fn }, label);
+      if (this.error) {
+        const e = this.error, acts = [btn('重试', () => { this.error = null; this.loadMore(); })];
+        if (e.timeout && !this.state.ageN) acts.unshift(btn('只搜最近一年', () => this.setState({ ageN: 1, ageU: 'y' })), btn('只搜最近一月', () => this.setState({ ageN: 1, ageU: 'm' })));
+        return g.setTail(h('div', { class: 'err' }, e.message || '网络请求失败'), h('div', { class: 'set' }, acts));
+      }
+      if (this.loading) return g.setTail(h('div', { class: 'spin', 'aria-label': '加载中' }), this.page > 0 && h('div', {}, `正在看第 ${this.page + 1} 页`));
+      if (this.paused) return g.setTail(h('div', {}, `连翻了 ${AUTO_PAGES} 页，符合条件的很少（共看了 ${this.posts.length} 张）`), btn('接着找', () => this.loadMore()));
+      const hidden = Object.values(this.stats).reduce((a, b) => a + b, 0);
+      if (!this.visible.length) {
+        return g.setTail(h('div', { class: 'empty' }, hidden ? `找到 ${hidden} 张，但都被本地条件滤掉了` : '没有符合条件的图'), hidden ? btn('先显示出来', () => this.toggleReveal()) : null,
+          this.state.tags.length > 1 && btn(`去掉最后一个标签「${this.state.tags.at(-1)}」`, () => this.setState({ tags: this.state.tags.slice(0, -1) })), BM.compact(this.filtersOnly()) && Object.keys(this.filtersOnly()).length ? btn('只留标签，清空筛选', () => this.setState({ ...BM.emptyState(), tags: this.state.tags })) : null);
+      }
+      g.setTail(this.more ? (BM.settings.infinite ? null : btn('加载下一页', () => this.loadMore())) : h('div', {}, '到底了'));
+    }
+
+    remember() {
+      if (!this.state.tags.length || !this.site) return;
+      BM.store.get('history', []).then((l) => BM.store.set('history', [BM.compact(this.state), ...l.filter((x) => JSON.stringify(x.tags) !== JSON.stringify(this.state.tags))].slice(0, 30)));
+    }
+
+    // ---------- 看过 / 收藏 标记 ----------
+    async loadMarks(posts) {
+      const hosts = [...new Set(posts.map((p) => p.site))].filter((x) => !this.seen.has(x));
+      const got = BM.kv.get([...hosts.map((x) => `seen:${x}`), ...posts.map((p) => `c:${p.key}`)]);
+      this.seenBefore ||= new Map();
+      for (const x of hosts) { const ids = got[`seen:${x}`] || []; this.seen.set(x, new Set(ids)); this.seenBefore.set(x, new Set(ids)); }
+      for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
+    }
+    isSeen(p) { return !!this.seen.get(p.site)?.has(String(p.id)); }
+    markSeen(p) {
+      if (BM.settings.seen === 'off' || this.isSeen(p)) return;
+      if (!this.seen.has(p.site)) this.seen.set(p.site, new Set());
+      this.seen.get(p.site).add(String(p.id));
+      BM.act.seen(p.site, String(p.id));
+    }
+    async star(posts) {
+      const add = posts.some((p) => !this.starred.has(p.key));
+      try {
+        if (add) for (const p of posts) if (p.partial) await this.source.resolve(p);
+        BM.act.star(add, posts.map(BM.packPost));
+      } catch (e) { return this.toast(e.message, true); }
+      for (const p of posts) { add ? this.starred.add(p.key) : this.starred.delete(p.key); this.grid.refresh(p); }
+      this.toast(add ? (posts.length > 1 ? `已收藏 ${posts.length} 张` : '已加入本地收藏') : '已从本地收藏移除', false, 'star');
+      if (!add) this.onUnstar?.(posts);
+    }
+    async siteFav(p) {
+      try { this.toast(await BM.engineOf(this.site).favorite(this.site, p.id)); } catch (e) { this.toast(e.message, true); }
+    }
+
+    // ---------- 下载 ----------
+    async download(posts, zip) {
+      const items = [];
+      let bad = 0, n = 0;
+      for (const p of posts) {
+        n++;
+        if (p.partial || !p.file || (!p.byType?.artist && /\{artist\}/.test(BM.settings.nameTpl))) {
+          if (posts.length > 1) this.toast(`正在取原图地址 ${n} / ${posts.length}`, false, 'dl');
+          try { await this.source.resolve(p); } catch {}
+        }
+        const url = p.file || p.sample;
+        if (!url) { bad++; continue; }
+        items.push({ url, filename: BM.fileName(p, BM.settings.nameTpl), tags: BM.settings.sidecar ? p.tags.join(', ') : null });
+      }
+      if (items.length > 1 && !zip && !BM.dlFolders() && !(await BM.store.get('dlHint', 0))) { BM.store.set('dlHint', 1); this.toast('浏览器问能不能下载多个文件时，选「允许」。不想被问就用「打包 zip」', true); }
+      if (items.length) BM.dl.add(items, zip);
+      if (!items.length || bad) this.toast(items.length ? `${bad} 张拿不到原图，其余照常下载` : '拿不到原图地址，可能要登录', true, 'dl');
+      else BM.drop(this.toasts.querySelector('[data-slot=dl]'));
+    }
+    // 左下角的进度条：下完自己消失，有失败的留着等重试。
+    dlPill(ev) {
+      if (ev?.error) return this.toast(ev.error, true);
+      if (ev?.finished) this.toast(`下载完成，共 ${ev.finished} 张`);
+      const s = BM.dl.state, b = (t, fn) => h('button', { type: 'button', onclick: fn }, t);
+      BM.drop(this.pill); this.pill = null;
+      if (!s.waiting && !s.fail) return;
+      this.pill = h('div', { class: 'pill', role: 'status' },
+        s.waiting ? [h('div', { class: 'spin' }), ev?.zipping ? '正在打包…' : `正在下载 ${s.done} / ${s.total}`, s.waiting > 3 && b('停止', () => BM.dl.cancel())] : [`${s.fail} 张下载失败：${s.why}`, b('重试', () => BM.dl.retry()), b('算了', () => BM.dl.drop())]);
+      this.overlay.append(this.pill);
+    }
+
+    // ---------- 多选 ----------
+    setPicking(on) {
+      this.picking = on;
+      if (!on) this.picked.clear();
+      this.grid.wall.classList.toggle('picking', on);
+      this.grid.refreshAll(); this.grid.status(); this.pickBar();
+    }
+    pick(p) { this.picked.has(p.key) ? this.picked.delete(p.key) : this.picked.add(p.key); this.afterPick(); this.grid.refresh(p); }
+    pickMany(list) { for (const p of list) this.picked.add(p.key); this.afterPick(); this.grid.refreshAll(); }
+    afterPick() { if (!this.picking) { this.picking = true; this.grid.wall.classList.add('picking'); this.grid.status(); } this.pickBar(); }
+    pickBar() {
+      BM.drop(this.bar); this.bar = null;
+      if (!this.picking) return;
+      const get = () => this.visible.filter((p) => this.picked.has(p.key)), n = get().length;
+      const b = (ic, label, fn) => h('button', { type: 'button', disabled: !n && fn !== all, onclick: fn }, ic && icon(ic, 15), label);
+      const all = () => (n === this.visible.length ? (this.picked.clear(), this.grid.refreshAll(), this.pickBar()) : this.pickMany(this.visible));
+      const zip = b('down', '打包 zip', () => this.download(get(), true)), one = b(BM.dlFolders() ? 'down' : null, '逐张下载', () => this.download(get()));
+      this.bar = h('div', { class: 'pickbar' }, h('b', {}, n ? `选了 ${n} 张` : '点图选择，Shift 连选'), b(null, n && n === this.visible.length ? '全不选' : '全选', all),
+        ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', '收藏', () => this.star(get())), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
+        h('button', { type: 'button', 'aria-label': '退出多选', onclick: () => this.setPicking(false) }, icon('close', 15)));
+      this.overlay.append(this.bar);
+    }
+
+    // ---------- 杂项 ----------
+    open(p) { this.viewer.open(p); }
+    slideshow() { if (!this.visible.length) return this.toast('还没有图', true); this.viewer.open(this.visible.find((p) => !this.isSeen(p)) || this.visible[0]); this.viewer.startSlide(); }
+    viewerClosed(p) {
+      const c = this.grid.cards.get(p.key);
+      this.grid.refreshAll();
+      if (c?.isConnected) { const r = c.getBoundingClientRect(); if (r.bottom < 60 || r.top > innerHeight - 60) c.scrollIntoView({ block: 'center' }); }
+    }
+    async follow() {
+      try {
+        const name = this.describe(this.state);
+        BM.act.follow({ host: this.site.host, name, state: BM.compact(this.state), last: Math.max(0, ...this.posts.map((p) => +p.id)) });
+        this.toast(`已追更「${name}」，有新图时面板的「追更」会显示数字`);
+      } catch (e) { this.toast(e.message, true); }
+    }
+    askPage(anchor) {
+      const i = h('input', { type: 'text', inputmode: 'numeric', placeholder: '页码，回车跳转' });
+      i.addEventListener('keydown', (e) => { const n = parseInt(i.value); if (e.key === 'Enter' && n > 0) { this.closeMenu(); this.search(true, n); } if (e.key === 'Escape') this.closeMenu(); });
+      this.menu(anchor, [], i);
+      i.focus();
+    }
+    copy(t) {
+      navigator.clipboard.writeText(t).catch(() => { if (typeof GM_setClipboard !== 'function') throw 0; GM_setClipboard(t); }).then(() => this.toast('已复制'), () => this.toast('浏览器不允许写剪贴板', true));
+    }
+    toast(t, bad, slot) {
+      const old = slot && this.toasts.querySelector(`[data-slot=${slot}]`);
+      const el = h('div', { class: `toast${bad ? ' bad' : ''}`, dataset: slot ? { slot } : {} }, t);
+      old ? old.replaceWith(el) : this.toasts.append(el);
+      this.overlay.append(this.toasts);
+      while (this.toasts.children.length > 3) BM.drop(this.toasts.firstChild);
+      setTimeout(() => BM.drop(el), bad ? 5000 : 2400);
+    }
+    menu(anchor, items, extra) {
+      this.closeMenu();
+      const r = anchor.getBoundingClientRect();
+      const m = h('div', { class: 'menu' }, extra, items.map((it) => it.href ? h('a', { href: it.href, target: '_blank', rel: 'noopener noreferrer', onclick: () => this.closeMenu() }, it.label) : h('button', { type: 'button', onclick: () => { this.closeMenu(); it.run(); } }, it.label)));
+      this.overlay.append(m);
+      m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
+      m.style.top = Math.max(6, r.bottom + 4 + m.offsetHeight > innerHeight ? r.top - m.offsetHeight - 4 : r.bottom + 4) + 'px';
+      m.style.maxHeight = '80vh'; m.style.overflow = 'auto';
+      this._menu = m;
+      this._away = (e) => { if (!e.composedPath().includes(m)) this.closeMenu(); };
+      setTimeout(() => this._menu === m && addEventListener('pointerdown', this._away, true));
+    }
+    closeMenu() { if (!this._menu) return false; BM.drop(this._menu); this._menu = null; removeEventListener('pointerdown', this._away, true); return true; }
+
+    // 滚远了以后，把整个面板挪进左侧抽屉；关掉再放回原位。
+    toggleDrawer(focus) {
+      if (this.drawer) { this.home.replaceWith(this.panel.host); BM.drop(this.drawer); BM.drop(this.scrim); this.drawer = null; return; }
+      this.home = h('div', { style: { height: this.panel.host.offsetHeight + 'px' } });
+      if (this.panel.host.isConnected) this.panel.host.replaceWith(this.home);
+      this.scrim = h('div', { class: 'scrim', onclick: () => this.toggleDrawer() });
+      this.drawer = h('div', { class: 'drawer' }, this.panel.host);
+      this.overlay.append(this.scrim, this.drawer);
+      this.drawer.addEventListener('keydown', (e) => e.key === 'Escape' && this.toggleDrawer());
+      if (focus) this.panel.search.input.focus();
+    }
+    watchPanel() {
+      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting; }).observe(this.panel.host);
+      // 滚动时记下看到第几页，写回网址，刷新后回到附近。
+      addEventListener('scroll', BM.debounce(() => {
+        if (!this.visible.length || this.viewer.isOpen) return;
+        // 多试几个点：一个点可能正好落在图和图的缝隙里。
+        const r = this.grid.host.getBoundingClientRect();
+        let p;
+        for (const [fx, y] of [[0.5, 160], [0.45, 190], [0.3, 240], [0.7, 300]]) if ((p = this.grid.root.elementFromPoint(r.left + r.width * fx, Math.min(innerHeight - 5, y))?.closest?.('.card')?._post)) break;
+        if (p?._page && p._page !== this.viewPage) { this.viewPage = p._page; this.grid.status(); this.onUrl(this.state, this.plan, p._page, true); }
+      }, 250), { passive: true });
+    }
+  };
+})();

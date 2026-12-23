@@ -1,0 +1,183 @@
+// 图墙：瀑布流 / 方格，顶栏状态，悬停操作，多选。
+(() => {
+  const BM = globalThis.BM, { h, icon } = BM;
+
+  BM.pickThumb = (p, px) => {
+    const q = BM.settings.quality, t = [...p.thumbs].sort((a, b) => (a.w || 0) - (b.w || 0));
+    if (!t.length) return p.kind === 'still' ? p.sample || p.file || '' : '';
+    if (q === 'low') return t[0].url;
+    const need = px * (q === 'high' ? 1.5 : 0.85);
+    return (t.find((x) => (x.w || 0) >= need) || t[t.length - 1]).url;
+  };
+
+  BM.Grid = class {
+    constructor(app) {
+      this.app = app;
+      this.host = h('div');
+      this.root = BM.shadow(this.host);
+      this.cols = 4; this.list = []; this.heights = []; this.colEls = []; this.cards = new Map(); this.lastPick = null;
+      this.stat = h('div', { class: 'stat', role: 'status' });
+      const b = (ic, label, fn, title) => h('button', { type: 'button', onclick: fn, title }, icon(ic, 15), label);
+      this.fBtn = b('filter', '筛选', () => app.toggleDrawer(), '打开筛选面板');
+      this.fBtn.hidden = true;
+      this.pickBtn = b('check', '多选', () => app.setPicking(!app.picking), '点选多张后批量下载或收藏。也可以直接 Shift 点图');
+      this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat,
+        b('play', '放映', () => app.slideshow(), '全屏自动播放'),
+        app.canFollow && b('bell', '追更', () => app.follow(), '定时检查这个搜索有没有新图'),
+        this.pickBtn);
+      this.wall = h('div', { class: 'wall' });
+      this.tail = h('div', { class: 'tail' });
+      this.root.append(this.bar, this.wall, this.tail);
+
+      new ResizeObserver(BM.debounce(() => this.fit(), 120)).observe(this.host);
+      new IntersectionObserver((es) => { this.near = es.some((e) => e.isIntersecting); if (this.near) app.onTail(); }, { rootMargin: '1400px 0px' }).observe(this.tail);
+      this.wall.addEventListener('click', (e) => this.click(e));
+      this.wall.addEventListener('mouseover', (e) => this.hover(e));
+    }
+
+    autoCols() {
+      const w = this.host.clientWidth || 900;
+      return BM.settings.cols || Math.min(10, Math.max(2, Math.round(w / 235)));
+    }
+    fit() {
+      if (!this.host.clientWidth || BM.settings.layout === 'native') return;
+      if (this.autoCols() !== this.cols || !this.colEls.length) this.render(this.list, true);
+    }
+
+    // 新列表若只是旧列表后面多了几张，就只追加，滚动位置和已加载的图都不动。
+    render(list, force) {
+      const old = this.list, cols = this.autoCols();
+      const square = BM.settings.layout === 'square';
+      const prefix = !force && cols === this.cols && square === this.square && this.colEls.length && old.length <= list.length && old.every((p, i) => p === list[i]);
+      this.list = list;
+      if (!prefix) {
+        this.cols = cols; this.square = square;
+        this.wall.className = `wall${square ? ' sq' : ''}${this.app.picking ? ' picking' : ''}`;
+        this.colEls = BM.times(cols, () => h('div', { class: 'col' }));
+        this.heights = Array(cols).fill(0);
+        this.wall.replaceChildren(...this.colEls);
+      }
+      this.px = ((this.host.clientWidth || 900) / cols) * (globalThis.devicePixelRatio || 1);
+      for (const p of prefix ? list.slice(old.length) : list) this.place(p);
+      if (prefix) for (const p of old) this.refresh(p);
+      this.markLevels();
+      if (!list.length) { this.wall.replaceChildren(); this.colEls = []; }
+    }
+    place(p) {
+      const i = this.square ? this.heights.reduce((m, x, k) => (x < this.heights[m] ? k : m), 0) : this.heights.indexOf(Math.min(...this.heights));
+      this.heights[i] += this.square ? 1 : 1 / Math.max(0.42, p.ratio || 0.8) + 0.03;
+      let c = this.cards.get(p.key);
+      if (!c || c._post !== p) { c = this.card(p); this.cards.set(p.key, c); }
+      this.refresh(p);
+      this.colEls[i].append(c);
+    }
+
+    card(p) {
+      const { app } = this;
+      const src = BM.pickThumb(p, this.px);
+      const long = p.ratio && p.ratio < 0.42;
+      const box = !this.square && p.ratio ? { aspectRatio: String(Math.max(0.42, p.ratio)) } : {};
+      let media;
+      if (src) {
+        media = h('img', { alt: p.tags.slice(0, 8).join(' '), loading: 'lazy', decoding: 'async', style: box, draggable: 'false' });
+        const big = p.guess && BM.settings.quality !== 'low' && this.px > 320 ? p.guess : '';
+        media.addEventListener('error', () => { if (big && media.src !== src) media.src = src; else media.replaceWith(h('div', { class: 'missing' }, '缩略图加载失败')); });
+        media.addEventListener('load', () => {
+          // Gelbooru 网页不给尺寸，用缩略图的比例补上，横竖筛选才能用。
+          if (!p.ratio && media.naturalWidth) { p.ratio = media.naturalWidth / media.naturalHeight; app.learnedRatio(); }
+        });
+        media.src = big || src;
+      } else media = h('div', { class: 'missing' }, p.file ? '没有缩略图' : '这张要登录或更高会员等级才能看');
+      const a = h('a', { href: p.url, target: app.site ? null : '_blank', rel: 'noreferrer' }, media);
+      const act = (ic, title, name, on) => h('button', { type: 'button', title, 'aria-label': title, dataset: { act: name }, 'aria-pressed': on }, icon(ic, 16));
+      const c = h('div', { class: 'card', dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
+        h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
+        h('div', { class: 'ov' }, h('span', {}, [p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
+          app.canFav(p) && act('heart', '加入这个站的收藏（要登录）', 'fav'), act('star', '本地收藏', 'star', 'false'), act('down', '下载原图', 'down')));
+      c._post = p; c._long = long;
+      return c;
+    }
+    refresh(p) {
+      const c = this.cards.get(p.key), { app } = this;
+      if (!c) return;
+      c.classList.toggle('seen', BM.settings.seen === 'dim' && app.isSeen(p));
+      c.classList.toggle('blur', !!p.blur);
+      c.classList.toggle('sel', app.picked.has(p.key));
+      const star = app.starred.has(p.key);
+      c.classList.toggle('on-star', star);
+      c.querySelector('[data-act=star]')?.setAttribute('aria-pressed', String(star));
+      const tags = [];
+      if (!app.site) tags.push(h('span', { class: 'badge' }, BM.siteOf(p.site)?.short || p.site));
+      if (p.kind === 'video') tags.push(h('span', { class: 'badge' }, '▶ ' + (BM.fmtDur(p.duration) || '视频')));
+      else if (p.kind === 'gif') tags.push(h('span', { class: 'badge' }, '动图'));
+      if (c._long) tags.push(h('span', { class: 'badge' }, '长图'));
+      if (p.stack?.length) tags.push(h('button', { class: 'badge stack', type: 'button', dataset: { act: 'stack' }, title: '展开同组的图' }, `叠 ${p.stack.length + 1}`));
+      const sig = tags.map((t) => t.textContent).join();
+      if (c._sig !== sig) { c._sig = sig; c.querySelector('.top').replaceChildren(...tags); }
+    }
+    // 只看一个分级时，角上的分级点没有信息量，收起来。
+    markLevels() { this.wall.classList.toggle('one', new Set(this.list.map((p) => p.rating)).size < 2); }
+    refreshAll() { for (const p of this.list) this.refresh(p); }
+
+    click(e) {
+      const c = e.target.closest?.('.card');
+      if (!c) return;
+      const p = c._post, act = e.target.closest('[data-act]')?.dataset.act, { app } = this;
+      if (act) {
+        e.preventDefault();
+        if (act === 'down') app.download([p]);
+        else if (act === 'star') app.star([p]);
+        else if (act === 'fav') app.siteFav(p);
+        else if (act === 'stack') app.expandStack(p);
+        else if (act === 'pick') app.pick(p);
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.button) return; // 交还给浏览器：新标签打开
+      if (app.picking || e.shiftKey) {
+        e.preventDefault();
+        if (e.shiftKey && this.lastPick && this.list.includes(this.lastPick)) {
+          const [i, j] = [this.list.indexOf(this.lastPick), this.list.indexOf(p)].sort((x, y) => x - y);
+          app.pickMany(this.list.slice(i, j + 1));
+        } else app.pick(p);
+        this.lastPick = p;
+        return;
+      }
+      if (BM.settings.openIn === 'viewer') { e.preventDefault(); app.open(p); } else app.markSeen(p);
+    }
+    hover(e) {
+      const c = e.target.closest?.('.card');
+      if (!c || c === this.hot) return;
+      this.hot = c;
+      const p = c._post, a = c.querySelector('a');
+      if (!BM.settings.hoverPlay || (p.kind !== 'video' && p.kind !== 'gif')) return;
+      const off = () => { clearTimeout(t); BM.drop(c._play); c._play = null; const i = a.querySelector('img'); if (i) i.style.display = ''; if (this.hot === c) this.hot = null; };
+      const t = setTimeout(async () => {
+        try { if (p.partial) await this.app.source.resolve(p); } catch { return; }
+        const src = p.kind === 'video' || BM.extOf(p.sample) === 'webm' || BM.extOf(p.sample) === 'mp4' ? (BM.extOf(p.sample) === 'webm' ? p.sample : p.file) : p.file;
+        if (this.hot !== c || !src || p.ext === 'zip' && !/\.(webm|mp4)/.test(src)) return;
+        const vid = /\.(webm|mp4)(\?|$)/.test(src), img = a.querySelector('img');
+        const el = vid ? h('video', { src, muted: true, loop: true, autoplay: true, playsInline: true }) : h('img', { src });
+        el.style.aspectRatio = this.square ? '' : String(p.ratio || '');
+        el.addEventListener(vid ? 'playing' : 'load', () => { if (img) img.style.display = 'none'; el.style.position = ''; el.style.visibility = ''; }, { once: true });
+        el.style.position = 'absolute'; el.style.visibility = 'hidden';
+        a.append((c._play = el));
+        if (vid) el.play().catch(() => {});
+      }, 180);
+      c.addEventListener('mouseleave', off, { once: true });
+    }
+
+    status() {
+      const { app } = this, s = app.stats, n = app.visible.length;
+      const names = { black: '黑名单', cond: '不符合条件', seen: '看过', dup: '重复' };
+      const hid = Object.entries(s).filter(([, v]) => v), total = hid.reduce((a, [, v]) => a + v, 0);
+      if (app.loading && !app.posts.length) return this.stat.replaceChildren('正在搜索…');
+      const parts = [h('span', {}, h('b', {}, n), ' 张')];
+      if (app.page) parts.push(h('button', { type: 'button', title: '跳到指定页', onclick: (e) => app.askPage(e.currentTarget) }, `第 ${app.viewPage || app.page} 页`));
+      if (total || app.reveal) parts.push(h('button', { type: 'button', title: `${hid.map(([k, v]) => `${names[k]} ${v}`).join('，')}\n点击${app.reveal ? '重新隐藏' : '临时显示'}`, onclick: () => app.toggleReveal() }, app.reveal ? '正在显示被滤掉的图' : `滤掉 ${total}`));
+      if (app.waiting?.length) parts.push(h('span', {}, `还在等 ${app.waiting.join('、')}`));
+      this.stat.replaceChildren(...parts);
+      this.pickBtn.setAttribute('aria-pressed', String(app.picking));
+    }
+    setTail(...kids) { this.tail.replaceChildren(...kids.filter(Boolean)); }
+  };
+})();

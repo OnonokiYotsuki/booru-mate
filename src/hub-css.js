@@ -1,0 +1,43 @@
+// 聚合页的样式，叠加在 styles.js 的通用样式上。
+(() => {
+  globalThis.BM.HUB_CSS = `
+.page{font:14px/1.55 "Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;background:var(--bg);color:var(--fg);min-height:100vh;text-align:left}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--ctl);border:0;border-radius:6px;height:30px;padding:0 12px;cursor:pointer}button:hover{background:var(--ctl2)}
+button.main{background:var(--acc);color:var(--on)}
+button[aria-pressed=true],button[aria-selected=true]{background:var(--acc);color:var(--on)}
+button:disabled{opacity:.4;cursor:default}
+input[type=text],input[type=password],input[type=number],select,textarea{background:var(--ctl);border:1px solid var(--line);border-radius:6px;padding:0 9px;height:32px;width:100%}
+select option{background:var(--bg)}
+textarea{height:auto;padding:8px 9px;font:12.5px/1.5 Consolas,"Cascadia Mono",monospace;resize:vertical}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);margin:0;flex:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+a{color:var(--acc)}
+.dim{color:var(--dim)}.small{font-size:12px}
+.sub{display:grid;grid-template-columns:1fr auto auto;gap:2px 6px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.sub .nm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:none;padding:0;height:auto;font-weight:500}.sub .nm:hover{text-decoration:underline;background:none}
+.sub .n{background:#d9443f;color:#fff;border-radius:9px;padding:0 7px;font-size:12px;line-height:18px}
+.sub .m{grid-column:1/-1}.sub .th{grid-column:1/-1;display:flex;gap:4px}.sub .th img{height:64px;border-radius:4px;background:var(--ctl)}
+.sub .rm{background:none;padding:0 6px;height:24px;color:var(--dim)}
+
+.sw{display:flex;align-items:center;gap:8px;cursor:pointer}
+
+header{display:flex;gap:18px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0;font-weight:600}
+nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:hover{background:var(--ctl)}nav button[aria-selected=true]{background:var(--acc)}
+.cols{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;padding:14px 20px}
+.srcs{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}.srcs button{height:28px;padding:0 10px}
+.pagebody{max-width:820px;margin:0 auto;padding:22px 20px 80px}
+.pagebody h2{font-size:17px;margin:30px 0 8px;font-weight:600}.pagebody h2:first-child{margin-top:0}
+.pagebody p{margin:4px 0 10px;max-width:68ch}
+.f{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 16px;align-items:center;margin:9px 0}
+.f .h{grid-column:2;font-size:12.5px;color:var(--dim)}
+.f code,.pagebody code{background:var(--ctl);border-radius:4px;padding:1px 5px;font:12.5px Consolas,monospace;overflow-wrap:anywhere}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 14px}
+.bars{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.bars button{display:block;background:none;padding:0;height:24px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bars button:hover{text-decoration:underline;background:none}
+.bars i{display:block;height:10px;border-radius:0 3px 3px 0;background:var(--acc)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+@media(max-width:820px){.cols{grid-template-columns:1fr}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
+`;
+})();

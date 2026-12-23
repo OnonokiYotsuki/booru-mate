@@ -1,0 +1,2 @@
+# 构建产物要和 build.js 写出的逐字节一致，统一用 LF
+* text=auto eol=lf
