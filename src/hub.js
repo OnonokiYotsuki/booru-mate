@@ -47,19 +47,21 @@
   const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), toast: (...a) => app.toast(...a) });
   wrap.append(left, right);
   const usable = BM.allSites().filter((s) => !BM.settings.disabled[s.host] && (!s.apiKey || BM.settings.creds[s.host]?.key));
-  let picked = (await BM.store.get('hubSites', ['safebooru.donmai.us', 'yande.re', 'safebooru.org', 'gelbooru.com'])).filter((x) => usable.some((s) => s.host === x));
+  const canUse = (x) => usable.some((s) => s.host === x);
+  let saved = await BM.store.get('hubSites', ['safebooru.donmai.us', 'yande.re', 'safebooru.org', 'gelbooru.com']), picked = saved.filter(canUse);
   const multi = () => new BM.MultiSource(usable.filter((s) => picked.includes(s.host)), BM.http);
   const drawSrcs = () => srcs.replaceChildren(...usable.map((s) => h('button', { type: 'button', 'aria-pressed': String(picked.includes(s.host)), title: s.host, onclick: async () => {
     const next = picked.includes(s.host) ? picked.filter((x) => x !== s.host) : [...picked, s.host];
     if (!next.length) return app.toast('至少留一个站', true);
     picked = next;
-    BM.store.set('hubSites', picked);
+    BM.store.set('hubSites', (saved = [...picked, ...saved.filter((x) => !canUse(x))])); // 这台电脑用不了的站也留着，别的电脑可能在用
     drawSrcs();
     app.source = multi();
     app.panel.sync();
     app.search(true);
   } }, s.short)));
   drawSrcs();
+  BM.store.on('hubSites', (v) => { saved = v || []; picked = saved.filter(canUse); drawSrcs(); });
   const saveHash = (st) => history.replaceState(null, '', `${HASH}${mode}${Object.keys(BM.compact(st)).length ? '=' + encodeURIComponent(JSON.stringify(BM.compact(st))) : ''}`);
 
   function wall(m, state) {
@@ -152,22 +154,25 @@
       try {
         const d = JSON.parse(await file.files[0].text());
         if (d.app !== 'booru-mate') throw new Error('不是 Booru 伴侣导出的文件');
-        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+|seen:.+)$/.test(k)));
-        if (keep.settings) keep.settings = { ...keep.settings, creds: BM.settings.creds };
+        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+)$/.test(k)));
+        BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
+        if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
         BM.kv.set(keep);
         msg.textContent = `已导入 ${Object.keys(keep).filter((k) => k.startsWith('c:')).length} 张收藏和其他设置，刷新后生效`;
       } catch (e) { msg.textContent = `导入失败：${e.message}`; }
     } });
+    box.append(...BM.syncBox(F));
     const msg = h('span', { class: 'dim' });
     box.append(h('h2', {}, '备份'), h('div', { class: 'acts' },
       h('button', { type: 'button', onclick: async () => {
         const all = BM.kv.get(null);
-        for (const k in all) if (/^(trCache|trPause|subsAt|f:.+)$/.test(k)) delete all[k]; // 能重新查到的不进备份
+        for (const k in all) if (/^(trCache|trPause|subsAt|setAt|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
         if (all.settings) all.settings = { ...all.settings, creds: {} }; // 密钥不进备份文件
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
       } }, '导出收藏和设置'), h('button', { type: 'button', onclick: () => file.click() }, '导入'), file,
-      h('button', { type: 'button', onclick: () => { BM.kv.remove(GM_listValues().filter((x) => x.startsWith('seen:') || x === 'history')); msg.textContent = '已清除'; } }, '清除看过记录和搜索历史'), msg));
+      h('button', { type: 'button', onclick: () => { BM.clearSeen(); msg.textContent = '已清除看过的记录'; } }, '清除看过的记录'),
+      h('button', { type: 'button', onclick: () => { BM.clearHistory(); msg.textContent = '已清除搜索历史'; } }, '清除搜索历史'), msg));
   }
 
   // ---------- 切换 ----------

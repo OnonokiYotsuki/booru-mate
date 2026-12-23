@@ -8,10 +8,11 @@
       Object.assign(this, { site: null, canNative: false, canFollow: false, onUrl: () => {}, onNative: null, nativePosts: 0 }, o);
       this.state = o.state || BM.emptyState();
       this.reset();
-      this.picked = new Set(); this.starred = new Set(); this.seen = new Map(); this.expanded = new Set();
+      this.picked = new Set(); this.starred = new Set(); this.seen = new Set(); this.seenBefore = new Set(); this.expanded = new Set();
       this.ovHost = h('div');
       this.overlay = BM.shadow(this.ovHost);
       this.toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
+      BM.say = (...a) => this.toast(...a);
       this.overlay.append(this.toasts);
       this.viewer = new BM.Viewer(this);
       this.grid = new BM.Grid(this);
@@ -196,7 +197,7 @@
       for (const p of this.posts) {
         p.blur = false;
         const b = black.length && black.some((r) => BM.matchAll(r, p));
-        const why = b && !blur ? 'black' : seen?.get(p.site)?.has(String(p.id)) ? 'seen' : test(p);
+        const why = b && !blur ? 'black' : seen?.has(p.key) ? 'seen' : test(p);
         if (b) p.blur = true;
         if (why) { stats[why]++; if (!this.reveal) continue; p.blur ||= why === 'black'; }
         out.push(p);
@@ -259,18 +260,16 @@
 
     // ---------- 看过 / 收藏 标记 ----------
     async loadMarks(posts) {
-      const hosts = [...new Set(posts.map((p) => p.site))].filter((x) => !this.seen.has(x));
-      const got = BM.kv.get([...hosts.map((x) => `seen:${x}`), ...posts.map((p) => `c:${p.key}`)]);
-      this.seenBefore ||= new Map();
-      for (const x of hosts) { const ids = got[`seen:${x}`] || []; this.seen.set(x, new Set(ids)); this.seenBefore.set(x, new Set(ids)); }
+      const got = BM.kv.get(posts.map((p) => `c:${p.key}`));
+      // seenBefore 只算打开这一页之前看过的：选了「隐藏看过的」时，刚看完的图不会当场消失。
+      for (const k of BM.seenAmong(posts)) if (!this.seen.has(k)) { this.seen.add(k); this.seenBefore.add(k); }
       for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
     }
-    isSeen(p) { return !!this.seen.get(p.site)?.has(String(p.id)); }
+    isSeen(p) { return this.seen.has(p.key); }
     markSeen(p) {
       if (BM.settings.seen === 'off' || this.isSeen(p)) return;
-      if (!this.seen.has(p.site)) this.seen.set(p.site, new Set());
-      this.seen.get(p.site).add(String(p.id));
-      BM.act.seen(p.site, String(p.id));
+      this.seen.add(p.key);
+      BM.act.seen(p.site, p.id);
     }
     async star(posts) {
       const add = posts.some((p) => !this.starred.has(p.key));

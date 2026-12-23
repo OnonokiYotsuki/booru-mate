@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.3.1
+// @version      0.3.2
 // @author       booru-mate
 // @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、关注和批量下载
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -47,6 +47,7 @@
 // @connect      e621.net
 // @connect      e926.net
 // @connect      aibooru.download
+// @connect      api.github.com
 // @connect      *
 // ==/UserScript==
 
@@ -162,15 +163,18 @@ const NS = {}; // 不往页面上挂任何全局变量
       for (const k of keys === null ? GM_listValues() : [].concat(keys)) { const v = GM_getValue(k); if (v !== undefined) out[k] = v; }
       return out;
     },
-    set(obj) { for (const k in obj) GM_setValue(k, obj[k]); },
-    remove(keys) { for (const k of [].concat(keys)) GM_deleteValue(k); },
+    set(obj) { for (const k in obj) GM_setValue(k, obj[k]); BM.touch(Object.keys(obj)); },
+    remove(keys) { for (const k of [].concat(keys)) GM_deleteValue(k); BM.touch([].concat(keys)); },
   };
+  BM.touch = () => {}; // 哪些键刚改过，sync.js 会接过去
+  const hooks = {};
   BM.store = {
     async get(key, def) { const v = GM_getValue(key); return v === undefined ? def : v; },
-    async set(key, val) { GM_setValue(key, val); },
+    async set(key, val) { GM_setValue(key, val); BM.touch([key]); },
     // 读和写之间不等待，别的标签页插不进来，不会互相盖掉。
-    update(key, def, fn) { const v = GM_getValue(key), n = fn(v === undefined ? def : v); GM_setValue(key, n); return n; },
-    on(key, fn) { if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(key, (k, old, val) => fn(val, old)); },
+    update(key, def, fn) { const v = GM_getValue(key), n = fn(v === undefined ? def : v); GM_setValue(key, n); BM.touch([key]); return n; },
+    fire(key, val) { for (const fn of hooks[key] || []) fn(val); },
+    on(key, fn) { (hooks[key] ||= []).push(fn); if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(key, (k, old, val) => fn(val, old)); },
   };
   BM.loadSettings = async () => {
     Object.assign(BM.settings, await BM.store.get('settings', {}));
@@ -181,17 +185,20 @@ const NS = {}; // 不往页面上挂任何全局变量
   BM.saveSettings = async (patch) => {
     Object.assign(BM.settings, patch);
     BM.store.update('settings', {}, (cur) => ({ ...cur, ...patch }));
+    BM.stampSettings(Object.keys(patch));
   };
+  // 每项设置记下改的时间，几台电脑同步时后改的算数。
+  BM.stampSettings = (keys) => BM.store.update('setAt', {}, (cur) => ({ ...cur, ...Object.fromEntries(keys.map((k) => [k, Date.now()])) }));
   // 开新标签页走油猴接口：中间等过网络请求时，window.open 会被当成弹窗拦掉。
   BM.openTab = (url) => { if (typeof GM_openInTab === 'function') GM_openInTab(url, { active: true, insert: true, setParent: true }); else open(url, '_blank', 'noopener'); };
 
   // ---------- 网络 ----------
   // 本站请求用 fetch（带登录状态）；别的站只能走油猴的跨域接口。两边返回同样的 {status, ok, body}。
-  const gmFetch = (url, { signal, headers, ms, blob, onprogress }) => new Promise((ok, no) => {
+  const gmFetch = (url, { signal, headers, ms, blob, onprogress, method = 'GET', data, own }) => new Promise((ok, no) => {
     const host = new URL(url).host, stop = () => { req?.abort?.(); no(new DOMException('已取消', 'AbortError')); };
     const fail = (e) => no(Object.assign(new Error(/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) ? `油猴没有放行 ${host}。弹出询问时选「总是允许」，再重试` : `连不上 ${host}，检查一下网络`), { net: !/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) }));
     const req = GM_xmlhttpRequest({
-      method: 'GET', url, headers, timeout: ms, responseType: blob ? 'blob' : 'text', onprogress,
+      method, url, headers, data, timeout: ms, responseType: blob ? 'blob' : 'text', onprogress, ...(own ? { anonymous: true, nocache: true } : {}),
       onload: (r) => ok({ status: r.status, ok: r.status >= 200 && r.status < 300, body: blob ? r.response : r.responseText ?? r.response ?? '' }),
       onerror: fail, ontimeout: () => no(new Error(`${host} 等了 ${ms / 1000} 秒没有回应`)), onabort: () => no(new DOMException('已取消', 'AbortError')),
     });
@@ -215,6 +222,11 @@ const NS = {}; // 不往页面上挂任何全局变量
       signal?.throwIfAborted();
       return fn();
     }
+  };
+  // 自动同步用：不带 cookie、不用浏览器缓存，内容一律按 UTF-8 读。
+  BM.send = async (url, opt) => {
+    const r = await gmFetch(url, { ms: 120000, ...opt, blob: true, own: true }), b = r.body; // 成功时是 Blob；404 之类失败的回复，油猴给的是文字
+    return { ...r, body: typeof b === 'string' ? b : typeof b?.text === 'function' ? await b.text() : '' };
   };
   // 图片文件放在各站的 CDN 上，一律走跨域接口。
   // Gelbooru 的图片服务器要看到请求来自它自己的页面才给图，否则转到一个网页。
@@ -1675,8 +1687,39 @@ summary:hover{color:var(--fg)}
   const BM = NS.BM, DAN = BM.SITES[0], { store } = BM;
   const pageOf = async (site, state) => { const src = new BM.SiteSource(site, BM.http), plan = await src.plan(state); return { src, plan, r: await src.page(plan, 1) }; };
 
+  // 看过的记录：每张图只占一个字符，所以不设上限。图的编号每 32768 个分一块，在块里的位置换成一个字符，存进这一块的字符串。
+  // 看一张只改一小块，打开页面也只读用得到的几块。字符取 U+3400 往后这一段，存取和导出都不会走样。
+  const SPAN = 32768, FROM = 0x3400;
+  const cell = (site, id) => [`seen:${site}:${Math.floor(id / SPAN)}`, String.fromCharCode(FROM + (id % SPAN))];
+  const addSeen = (key, chars) => store.update(key, '', (s) => { let out = s; for (const c of chars) if (!out.includes(c)) out += c; return out; });
+  // 这些图里哪些看过，返回图的 key。
+  BM.seenAmong = (posts) => {
+    const at = posts.map((p) => cell(p.site, p.id)), got = BM.kv.get([...new Set(at.map((x) => x[0]))]);
+    return posts.filter((p, i) => got[at[i][0]]?.includes(at[i][1])).map((p) => p.key);
+  };
+  // 并入备份里的记录。
+  BM.mergeSeen = (data) => {
+    for (const [k, v] of Object.entries(data)) {
+      if (typeof v === 'string') { addSeen(k, v); continue; }
+      const by = {}; // 0.3.1 以前：一个站一份编号列表
+      for (const id of v) { const [key, c] = cell(k.slice(5), +id); by[key] = (by[key] || '') + c; }
+      for (const key in by) addSeen(key, by[key]);
+    }
+  };
+  // 旧格式转成新格式，每次打开顺带看一眼。
+  BM.fixSeen = () => {
+    const old = GM_listValues().filter((k) => k.startsWith('seen:') && Array.isArray(GM_getValue(k)));
+    if (!old.length) return;
+    BM.mergeSeen(BM.kv.get(old));
+    BM.kv.remove(old);
+  };
+
+  // 清空也要同步出去，所以记下时间。
+  BM.clearSeen = () => { BM.kv.remove(GM_listValues().filter((k) => k.startsWith('seen:'))); BM.store.set('clearSeen', Date.now()); };
+  BM.clearHistory = () => { BM.kv.remove('history'); BM.store.set('clearHistory', Date.now()); };
+
   BM.act = {
-    seen: (site, id) => store.update(`seen:${site}`, [], (l) => (l.includes(id) ? l : [...l, id].slice(-8000))),
+    seen: (site, id) => addSeen(...cell(site, id)),
     star(add, posts) {
       if (add) BM.kv.set(Object.fromEntries(posts.map((p) => [`c:${p.site}:${p.id}`, { ...p, savedAt: Date.now() }])));
       else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));
@@ -1720,6 +1763,13 @@ summary:hover{color:var(--fg)}
   // 只留用得着的几项；以前记的新图之类顺手清掉。
   const slim = ({ id, host, name, type, state, at = 0, err = '' }) => ({ id, host, name, type, state, at, err });
   const write = (fn) => { list = store.update('subs', [], (l) => fn(l).map(slim)); emit(); return list; };
+
+  // 换成同步来的名单：还在的保留更新时间，不在了的连存下的图一起清掉。
+  BM.putSubs = (next) => {
+    const gone = BM.subList().filter((s) => !next.some((x) => x.id === s.id));
+    write((l) => next.map((s) => ({ ...l.find((x) => x.id === s.id), ...s })));
+    BM.kv.remove(gone.map((s) => `f:${s.id}`));
+  };
 
   // 把一组条件说成人话
   BM.describe = (s) => {
@@ -1886,6 +1936,373 @@ summary:hover{color:var(--fg)}
       return changed;
     },
   });
+})();
+
+// ===== sync.js =====
+// 自动同步：把数据存到自己的 GitHub 私有仓库，几台电脑之间合并。
+// 云端三个文件，哪份变了只传哪份。本机记着「上次同步完是什么样」（syncBase），拿它和本机、云端比，
+// 就分得清一条记录是这边删的、那边删的，还是谁新加的。
+(() => {
+  const BM = NS.BM, { h } = BM, MIN = 6e4, DIR = 'booru-mate', V = 2;
+  const get = (k, def) => { const v = GM_getValue(k); return v === undefined ? def : v; };
+  const put = (k, v) => GM_setValue(k, v); // 同步自己写的不算「有改动」，所以不走 BM.store
+  const sig = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+  const keysOf = (head) => GM_listValues().filter((k) => k.startsWith(head));
+  const oops = (msg, more) => Object.assign(new Error(msg), more); // stop: 要用户处理，别再自动重试；clash: 云端刚被别的电脑改过
+
+  // ---------- 合并 ----------
+  // 两份名单合成一份。was 是上次同步完的样子：那时有、现在一边没了，就是那边删的；那时没有、现在有，就是新加的。
+  // 同一条两边都改了：给了 twin 就两条都留，本机这条用 twin 换个名字；没给就听本机的。
+  const join = (was, mine, theirs, key, twin) => {
+    const map = (l) => new Map((l || []).map((x) => [key(x), x])), W = map(was), M = map(mine), T = map(theirs), out = [], both = [];
+    for (const [k, t] of T) {
+      const m = M.get(k), w = W.get(k);
+      if (m === undefined) { if (w === undefined || sig(w) !== sig(t)) out.push(t); continue; }
+      const mineNew = w === undefined || sig(m) !== sig(w), theirsNew = w === undefined || sig(t) !== sig(w);
+      if (twin && mineNew && theirsNew && sig(m) !== sig(t)) { out.push(t); both.push(m); } else out.push(w !== undefined && mineNew ? m : t);
+    }
+    for (const [k, m] of M) if (!T.has(k) && (!W.has(k) || sig(W.get(k)) !== sig(m))) out.push(m);
+    for (const m of both) out.push(twin(m, out));
+    return out;
+  };
+  // 「壁纸」已经有了就叫「壁纸（2）」
+  const rename = (p, all) => {
+    const has = new Set(all.map((x) => x.name)), base = p.name.replace(/（\d+）$/, '');
+    let n = 2;
+    while (has.has(`${base}（${n}）`)) n++;
+    return { ...p, name: `${base}（${n}）` };
+  };
+  // 这几项设置里装着一串东西，拆开一条一条合，两边加的都留下。
+  const lines = (v) => String(v || '').split('\n').map((x) => x.trim()).filter(Boolean), self = (x) => x;
+  const SPLIT = {
+    blacklist: [lines, (l) => l.join('\n')],
+    pinned: [(v) => v || [], self],
+    disabled: [(v) => Object.keys(v || {}), (l) => Object.fromEntries(l.map((k) => [k, true]))],
+  };
+  const joinSetting = (k, was, mine, theirs) => {
+    const [cut, glue] = SPLIT[k], l = join(cut(was), cut(mine), cut(theirs), self), as = sig(l);
+    return as === sig(cut(theirs)) ? theirs : as === sig(cut(mine)) ? mine : glue(l); // 内容没变就原样留着，空行之类的写法不动
+  };
+  // 面板里改黑名单时用：打字的时候同步取回了新的，保存时别把它们盖掉。
+  BM.mergeBlacklist = (was, mine, theirs) => joinSetting('blacklist', was, mine, theirs);
+  // 两串字符并在一起。云端的放前面，它已经包含本机的就原样返回，两台电脑不会来回改顺序。
+  const union = (a = '', b = '') => {
+    if (a === b || a.startsWith(b)) return a;
+    if (b.startsWith(a)) return b;
+    const have = new Set(a);
+    return a + [...b].filter((c) => !have.has(c)).join('');
+  };
+
+  const LISTS = { subs: (x) => x.id, presets: (x) => x.name, hubSites: (x) => x, customSites: (x) => x.host };
+  const LOCAL = ['creds', 'sticky', 'stickyState']; // 密钥不上传；「保持筛选」是这台电脑眼下的状态
+  const drop = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !LOCAL.includes(k)));
+  const starKey = (p) => `c:${p.site}:${p.id}`;
+
+  const PARTS = {
+    main: {
+      file: 'settings.json', keys: /^(settings|setAt|subs|presets|hubSites|customSites)$/,
+      norm: (d) => ({ settings: drop(d.settings), setAt: drop(d.setAt), ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, d[k] || []])) }),
+      read() { return this.norm({ ...BM.kv.get(['settings', 'setAt', 'presets', 'hubSites', 'customSites']), subs: BM.subList().map(({ at, err, ...s }) => s) }); },
+      empty: (d) => !Object.keys(d.settings).length && !Object.keys(LISTS).some((k) => d[k].length),
+      keep: (d) => d,
+      same: (was, d) => sig(was) === sig(d),
+      merge(was, mine, theirs) {
+        // 设置一项一项比，后改的算数；都没记时间的（旧版本留下的）听云端的。没改过的项按默认值算。
+        const at = (d, k) => (k in d.settings ? d.setAt[k] || 1 : 0), m = { settings: { ...theirs.settings }, setAt: { ...theirs.setAt } };
+        for (const k in mine.settings) if (!(k in SPLIT) && at(mine, k) > at(theirs, k)) { m.settings[k] = mine.settings[k]; if (mine.setAt[k]) m.setAt[k] = mine.setAt[k]; }
+        for (const k in SPLIT) {
+          if (!(k in mine.settings) && !(k in theirs.settings)) continue;
+          const of = (d) => (d && k in d.settings ? d.settings[k] : BM.DEFAULTS[k]), t = Math.max(mine.setAt[k] || 0, theirs.setAt[k] || 0);
+          m.settings[k] = joinSetting(k, of(was), of(mine), of(theirs));
+          if (t) m.setAt[k] = t;
+        }
+        for (const k in LISTS) m[k] = join(was?.[k], mine[k], theirs[k], LISTS[k], k === 'presets' && rename);
+        return { m, up: sig(m) !== sig(theirs) };
+      },
+      write(m, mine) {
+        const cur = get('settings', {}), next = { ...cur, ...m.settings };
+        put('setAt', { ...get('setAt', {}), ...m.setAt });
+        if (sig(next) !== sig(cur)) { put('settings', next); BM.store.fire('settings', next); Object.assign(BM.settings, next); }
+        if (sig(m.subs) !== sig(mine.subs)) BM.putSubs(m.subs);
+        for (const k of ['presets', 'hubSites', 'customSites']) if (sig(m[k]) !== sig(mine[k]) && (m[k].length || k !== 'hubSites')) {
+          put(k, m[k]);
+          if (k === 'customSites') BM.customSites = m[k];
+          BM.store.fire(k, m[k]);
+        }
+      },
+      text: (d) => JSON.stringify(d, null, 1),
+    },
+    stars: {
+      file: 'stars.json', keys: /^c:/,
+      norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map((p) => [starKey(p), p])),
+      read: () => BM.kv.get(keysOf('c:')),
+      empty: (d) => !Object.keys(d).length,
+      keep: (d) => Object.keys(d), // 只记编号就够比了
+      same: (was, d) => { const now = Object.keys(d), W = new Set(was); return now.length === W.size && now.every((k) => W.has(k)); },
+      merge(was, mine, theirs) {
+        const W = new Set(was || []), m = {};
+        let up = false;
+        for (const k in theirs) {
+          const a = mine[k], b = theirs[k];
+          if (!a && W.has(k)) { up = true; continue; } // 本机取消了收藏
+          m[k] = a && (a.savedAt || 0) > (b.savedAt || 0) ? ((up = true), a) : b;
+        }
+        for (const k in mine) if (!(k in theirs) && !W.has(k)) { m[k] = mine[k]; up = true; }
+        return { m, up };
+      },
+      write(m, mine) {
+        for (const k in m) if (!mine[k] || mine[k].savedAt !== m[k].savedAt) put(k, m[k]);
+        for (const k in mine) if (!(k in m)) GM_deleteValue(k);
+      },
+      text: (d) => `[\n${Object.values(d).sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0)).map((p) => JSON.stringify(p)).join(',\n')}\n]`, // 一张一行，云端存历史版本时省地方
+    },
+    // 看过的记录和搜索历史各是各的，可以分别关掉。clearAt 是最后一次清空的时间，谁后清空听谁的。
+    history: {
+      file: 'history.json', v: 2, slow: true, keys: /^(history|clearHistory)$/,
+      // 早先看过的记录也在这个文件里（那时格式是 1），取到了就挪到它自己的文件去。
+      norm: (d) => ({ clearAt: d.clearAt || 0, history: d.history || [], ...(d.seen ? { old: { clearAt: d.clearAt || 0, seen: d.seen } } : {}) }),
+      read() { return this.norm({ clearAt: get('clearHistory', get('clearAt', 0)), history: get('history', []) }); },
+      empty: (d) => !d.clearAt && !d.history.length,
+      keep: ({ clearAt, history }) => ({ clearAt, history }),
+      same(was, d) { return sig(was) === sig(this.keep(d)); },
+      merge(was, mine, theirs) {
+        if (mine.clearAt !== theirs.clearAt) return mine.clearAt > theirs.clearAt ? { m: mine, up: true } : { m: this.keep(theirs), up: !!theirs.old };
+        const key = (x) => JSON.stringify(x.tags || []), had = new Set((was?.history || []).map(key)), got = new Set();
+        const history = [...mine.history.filter((x) => !had.has(key(x))), ...theirs.history].filter((x) => !got.has(key(x)) && got.add(key(x))).slice(0, 30);
+        return { m: { clearAt: theirs.clearAt, history }, up: !!theirs.old || sig(history) !== sig(theirs.history) };
+      },
+      write(m, mine, theirs, cfg) {
+        if (m.clearAt !== mine.clearAt) put('clearHistory', m.clearAt);
+        if (sig(m.history) !== sig(mine.history)) put('history', m.history);
+        if (!theirs.old || !cfg.seen) return;
+        const p = PARTS.seen, now = p.read();
+        p.write(p.merge(null, now, theirs.old).m, now);
+        BM.touch(['seen:']);
+      },
+      text: (d) => JSON.stringify(d, null, 1),
+    },
+    seen: {
+      file: 'seen.json', v: 2, slow: true, keys: /^(seen:|clearSeen$)/,
+      norm: (d) => ({ clearAt: d.clearAt || 0, seen: d.seen || {} }),
+      read() { return this.norm({ clearAt: get('clearSeen', get('clearAt', 0)), seen: Object.fromEntries(Object.entries(BM.kv.get(keysOf('seen:'))).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k.slice(5), v])) }); },
+      empty: (d) => !d.clearAt && !Object.keys(d.seen).length,
+      keep: (d) => ({ clearAt: d.clearAt, len: Object.fromEntries(Object.entries(d.seen).map(([k, v]) => [k, v.length])) }), // 只增不减，比长度就知道变没变
+      same(was, d) { return sig(was) === sig(this.keep(d)); },
+      merge(was, mine, theirs) {
+        if (mine.clearAt !== theirs.clearAt) return mine.clearAt > theirs.clearAt ? { m: mine, up: true } : { m: theirs, up: false };
+        const seen = { ...theirs.seen };
+        for (const k in mine.seen) seen[k] = union(theirs.seen[k], mine.seen[k]);
+        return { m: { clearAt: theirs.clearAt, seen }, up: Object.keys(seen).some((k) => seen[k] !== theirs.seen[k]) };
+      },
+      write(m, mine) {
+        if (m.clearAt !== mine.clearAt) put('clearSeen', m.clearAt);
+        for (const k in mine.seen) if (!(k in m.seen)) GM_deleteValue(`seen:${k}`);
+        for (const k in m.seen) if (m.seen[k] !== mine.seen[k]) put(`seen:${k}`, m.seen[k]);
+      },
+      text: (d) => JSON.stringify(d, null, 1),
+    },
+  };
+  const wrapUp = (p, d) => `{"app":"booru-mate","v":${p.v || 1},"data":${p.text(d)}}\n`;
+  const unwrap = (p, text) => {
+    let d;
+    try { d = JSON.parse(text); } catch {}
+    if (d?.app !== 'booru-mate' || !d.data) throw oops(`云端的 ${DIR}/${p.file} 打不开，没有动它。把它删掉再同步，会用本机的数据重新存一份`, { stop: true });
+    if (d.v > V) throw oops('云端的数据是新版脚本存的，先把这台电脑上的脚本更新一下', { stop: true });
+    return p.norm(d.data);
+  };
+
+  // ---------- 云端 ----------
+  // list() 看有哪些文件和各自的版本，read() 取，write() 存（版本对不上说明别的电脑刚存过）。
+  const b64 = (s) => { const u = new TextEncoder().encode(s); let out = ''; for (let i = 0; i < u.length; i += 0x8000) out += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(out); };
+  const github = ({ repo, token }) => {
+    const call = async (path, { headers, ...opt } = {}) => {
+      const r = await BM.send(`https://api.github.com/repos/${repo}${path}`, { ...opt, headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', Authorization: `Bearer ${token}`, ...headers } });
+      if (r.status === 401) throw oops('GitHub 说令牌不对，或者已经过期。重新生成一个填进来', { stop: true });
+      if (r.status === 429 || (r.status === 403 && /rate limit/i.test(r.body))) throw oops('GitHub 嫌请求太多，过会儿再试');
+      if (r.status === 403) throw oops('令牌没有读写这个仓库的权限：Contents 要选「Read and write」', { stop: true });
+      if (r.status >= 500) throw oops(`GitHub 暂时出错（${r.status}），过会儿再试`);
+      return r;
+    };
+    const check = async () => {
+      const r = await call('');
+      if (!r.ok) throw oops(`找不到仓库 ${repo}，或者令牌没有选中它`, { stop: true });
+      if (!JSON.parse(r.body).private) throw oops('这个仓库是公开的，谁都能看到你的数据。换一个私有仓库', { stop: true });
+    };
+    return {
+      check,
+      async list() {
+        const r = await call(`/contents/${DIR}`);
+        if (r.status === 404) { await check(); return {}; } // 还没存过
+        if (!r.ok) throw oops(`GitHub 返回 ${r.status}`);
+        return Object.fromEntries([].concat(JSON.parse(r.body)).map((f) => [f.name, f.sha]));
+      },
+      async read(file, rev) {
+        const r = await call(`/git/blobs/${rev}`, { headers: { Accept: 'application/vnd.github.raw+json' } });
+        if (!r.ok) throw oops(`从 GitHub 取 ${file} 失败（${r.status}）`);
+        return r.body;
+      },
+      async write(file, text, rev) {
+        const r = await call(`/contents/${DIR}/${file}`, { method: 'PUT', data: JSON.stringify({ message: `同步 ${file}`, content: b64(text), ...(rev ? { sha: rev } : {}) }) });
+        if (r.status === 409 || r.status === 422) throw oops('云端刚被别的电脑改过，稍后再试', { clash: true });
+        if (r.status === 404) throw oops('令牌没有写这个仓库的权限：Contents 要选「Read and write」', { stop: true });
+        if (!r.ok) throw oops(`存到 GitHub 失败（${r.status}）`);
+        return JSON.parse(r.body).content.sha;
+      },
+    };
+  };
+
+  // ---------- 什么时候传 ----------
+  const VER = typeof GM_info === 'object' ? GM_info.script?.version || '' : '';
+  // 早先看过的记录和搜索历史合用一个开关 log
+  const cfgOf = () => { const c = get('sync', null), both = c?.log !== false; return c && { repo: c.repo, token: c.token, seen: c.seen ?? both, history: c.history ?? both }; };
+  const state = () => ({ at: 0, ok: 0, err: '', fails: 0, sent: {}, pushed: {}, ...get('syncState', {}) });
+  const patch = (o) => put('syncState', { ...state(), ...o });
+  const target = (c) => `github ${c.repo.toLowerCase()}`;
+  const baseOf = (name, cfg) => { const b = get(`syncBase:${name}`, null); return b?.to === target(cfg) ? b : null; };
+  const parts = (cfg) => Object.entries(PARTS).filter(([name]) => cfg[name] !== false);
+  // 看过的记录和搜索历史变得最勤，收藏多了文件也大，这几种最多 10 分钟传一次。
+  const wait = (name, st) => Date.now() - (st.pushed[name]?.at || 0) < (PARTS[name].slow || st.pushed[name]?.size > 5e5 ? 10 * MIN : 0);
+
+  BM.touch = (keys) => { // 存东西的时候顺手记一笔：哪一份有改动
+    if (!cfgOf()) return;
+    for (const name in PARTS) if (keys.some((k) => PARTS[name].keys.test(k))) put(`syncMod:${name}`, Date.now() + Math.random());
+  };
+  const due = (leaving) => {
+    const cfg = cfgOf(), st = state(), ago = Math.abs(Date.now() - st.at);
+    if (!cfg) return false;
+    if (st.stop) return st.by !== VER; // 停下来等用户处理；脚本更新过就再试一次
+    if (st.err) return ago > Math.min(60, 5 * 2 ** (st.fails - 1)) * MIN; // 出错了就越等越久
+    if (!leaving && ago > 10 * MIN) return true;
+    return parts(cfg).some(([name, p]) => {
+      const mod = get(`syncMod:${name}`, 0), base = baseOf(name, cfg);
+      if (!mod || mod === st.sent[name] || (!leaving && Date.now() - mod < 45e3) || wait(name, st)) return false;
+      if (!base || !p.same(base.data, p.read())) return true;
+      patch({ sent: { ...state().sent, [name]: mod } }); // 改了又改回去，或者只是更新了缓存
+      return false;
+    });
+  };
+
+  // 几个标签页同时开着，只让一个来传。
+  const ME = Math.random().toString(36).slice(2);
+  const lock = async () => {
+    const l = get('syncLock', null), now = Date.now();
+    if (l && l.who !== ME && l.until > now && l.until < now + 4 * MIN) return false;
+    put('syncLock', { who: ME, until: now + 3 * MIN });
+    if (l?.who === ME || globalThis.document?.hidden) return true; // 续一下就行；页面正要关掉时也别等
+    await BM.sleep(60); // 等一下，看有没有别的标签页同时来抢
+    return get('syncLock', null)?.who === ME;
+  };
+
+  async function syncPart(name, p, cloud, revs, cfg, force) {
+    for (let n = 0; ; n++) {
+      const rev = revs[p.file], base = baseOf(name, cfg), hold = !force && wait(name, state());
+      if (rev && rev === base?.prev && Date.now() - (state().pushed[name]?.at || 0) < 5 * MIN) return; // 刚传完，云端还没反应过来，给的是旧版本：别当成有人删了东西
+      const save = (r, d, prev) => put(`syncBase:${name}`, { to: target(cfg), rev: r, prev, data: p.keep(d) }), done = (mod) => patch({ sent: { ...state().sent, [name]: mod } });
+      let m, mod;
+      if (rev && base?.rev === rev) { // 云端没动过
+        m = p.read(); mod = get(`syncMod:${name}`, 0);
+        if (p.same(base.data, m)) return done(mod);
+      } else if (rev) {
+        const theirs = unwrap(p, await cloud.read(p.file, rev)); // 从这句往下到存好为止都不等待，本机的改动插不进来
+        const was = base?.next && p.same(base.next, theirs) ? base.next : base?.data; // 上次其实传上去了，只是页面关得快，没等到回音
+        const mine = p.read(), r = p.merge(was, mine, theirs);
+        p.write(r.m, mine, theirs, cfg); save(rev, theirs);
+        m = r.m; mod = get(`syncMod:${name}`, 0);
+        if (!r.up) return done(mod);
+      } else { // 云端还没有这一份
+        m = p.read(); mod = get(`syncMod:${name}`, 0);
+        if (p.empty(m)) return done(mod);
+      }
+      if (hold) return;
+      try {
+        const text = wrapUp(p, m);
+        put(`syncBase:${name}`, { ...(baseOf(name, cfg) || { to: target(cfg) }), next: p.keep(m) });
+        const now = await cloud.write(p.file, text, rev);
+        save(now, m, rev); done(mod);
+        return patch({ pushed: { ...state().pushed, [name]: { at: Date.now(), size: text.length } } });
+      } catch (e) {
+        if (!e.clash || n >= 2) throw e;
+        revs = await cloud.list(); // 别的电脑抢先存了：拿它的再合一次
+      }
+    }
+  }
+  let busy = null;
+  // 返回 false 表示别的标签页正在同步。出错会记下来，也会抛出来。
+  BM.syncNow = (force) => (busy ||= (async () => {
+    const cfg = cfgOf();
+    if (!cfg || !(await lock())) return false;
+    try {
+      const cloud = github(cfg), revs = await cloud.list();
+      for (const [name, p] of parts(cfg)) { await lock(); await syncPart(name, p, cloud, revs, cfg, force); }
+      patch({ at: Date.now(), ok: Date.now(), err: '', stop: false, fails: 0, told: false });
+      return true;
+    } catch (e) {
+      patch({ at: Date.now(), err: e.message, stop: !!e.stop, by: VER, fails: state().fails + 1 });
+      throw e;
+    } finally { if (get('syncLock', null)?.who === ME) GM_deleteValue('syncLock'); }
+  })().finally(() => (busy = null)));
+
+  BM.startSync = () => {
+    const go = (leaving) => due(leaving) && BM.syncNow().catch(() => {});
+    const tick = () => {
+      if (document.hidden) return;
+      const st = state();
+      // 要用户处理的，或者一整天都没成功的，说一声；同一件事只说一次。
+      if (cfgOf() && st.err && !st.told && (st.stop || Date.now() - st.ok > 1440 * MIN) && BM.say) { patch({ told: true }); BM.say(`自动同步停了：${st.err}（面板 → 设置 → 自动同步）`, true); }
+      go();
+    };
+    setTimeout(tick, 3000);
+    setInterval(tick, 20000);
+    document.addEventListener('visibilitychange', () => (document.hidden ? go(true) : tick())); // 切走或关掉时，把还没传的先传了
+  };
+
+  // ---------- 设置页里的一栏 ----------
+  BM.syncBox = (F) => {
+    const cur = cfgOf() || {}, link = (href, t) => h('a', { href, target: '_blank', rel: 'noopener' }, t);
+    const input = (key, props) => h('input', { type: 'text', value: cur[key] || '', autocomplete: 'off', spellcheck: false, ...props });
+    const repo = input('repo', { placeholder: '用户名/booru-mate-data' }), token = input('token', { type: 'password', placeholder: 'github_pat_…' });
+    const ck = (key) => h('input', { type: 'checkbox', checked: cur[key] !== false, onchange: () => { const c = cfgOf(); if (c) put('sync', { ...c, seen: seen.checked, history: past.checked }); } }), seen = ck('seen'), past = ck('history');
+    const go = h('button', { class: 'main', type: 'button' }), off = h('button', { type: 'button' }, '断开'), msg = h('span', { role: 'status' });
+    const say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'bad' : 'dim'; };
+    const status = () => { const st = state(), d = new Date(st.ok); if (cfgOf()) say(st.err || (st.ok ? `上次同步 ${d.getMonth() + 1} 月 ${d.getDate()} 日 ${d.toTimeString().slice(0, 5)}` : ''), !!st.err); };
+    const draw = () => { off.hidden = !cfgOf(); go.textContent = cfgOf() ? '立即同步' : '连接并同步'; };
+    // 从输入框读出一份配置；少填了就抛错。
+    const read = () => {
+      const name = repo.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/(\.git)?\/*$/, '');
+      if (!/^[\w.-]+\/[\w.-]+$/.test(name)) throw new Error('仓库要写成「用户名/仓库名」');
+      if (!token.value.trim()) throw new Error('还没填令牌');
+      return { repo: name, token: token.value.trim(), seen: seen.checked, history: past.checked };
+    };
+    const run = async () => {
+      go.disabled = true;
+      say('正在同步…');
+      try {
+        const cfg = read(), old = cfgOf();
+        if (sig(cfg) !== sig(old)) {
+          await github(cfg).check(); // 连得上才存
+          put('sync', cfg);
+          put('syncState', old && target(old) === target(cfg) ? { ...state(), err: '', stop: false, fails: 0, told: false } : {});
+        }
+        if (await BM.syncNow(true)) status(); else say('别的标签页正在同步，等一下再点');
+      } catch (e) { say(e.message, true); }
+      go.disabled = false;
+      draw();
+    };
+    go.onclick = run;
+    off.onclick = () => {
+      for (const k of keysOf('sync')) GM_deleteValue(k);
+      token.value = '';
+      draw();
+      say('已断开。本机和 GitHub 上的数据都还在');
+    };
+    draw();
+    status();
+    return [h('h2', {}, '自动同步'), h('p', {}, '关注、本地收藏、预设和设置自动存到你自己的 GitHub 私有仓库。别的电脑上装好脚本，在这里填同样的信息就能接上，两边的改动会合并。API 密钥和这里填的令牌不会上传。'),
+      F('仓库', repo, ['还没有就先', link('https://github.com/new?name=booru-mate-data&visibility=private', '新建一个'), '，选 Private（私有）']),
+      F('令牌', token, [link('https://github.com/settings/personal-access-tokens/new?name=booru-mate&description=booru-mate+sync&expires_in=366&contents=write', '生成一个'), '：Repository access 选「Only select repositories」，勾上这个仓库，别的不用改。令牌一年后到期，到时会提醒']),
+      F('这些也同步', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过的记录'), h('label', { class: 'sw' }, past, '搜索历史')), '开关只管这台电脑。关掉后不再上传，已经传上去的要自己到 GitHub 删：看过的记录是 seen.json，搜索历史是 history.json'),
+      h('div', { class: 'acts' }, go, off, msg)];
+  };
 })();
 
 // ===== download.js =====
@@ -2165,7 +2582,8 @@ summary:hover{color:var(--fg)}
     }
     buildBlack() {
       const { app } = this;
-      const bl = h('textarea', { rows: 5, spellcheck: 'false', 'aria-label': '黑名单', placeholder: '一行一条规则\nmonochrome\nguro\nfurry rating:e', onchange: () => app.savePref({ blacklist: bl.value }) });
+      let from = BM.settings.blacklist; // 开始改的时候是什么样
+      const bl = h('textarea', { rows: 5, spellcheck: 'false', 'aria-label': '黑名单', placeholder: '一行一条规则\nmonochrome\nguro\nfurry rating:e', onfocus: () => (from = bl.value), onchange: () => { const v = BM.mergeBlacklist(from, bl.value, BM.settings.blacklist); bl.value = from = v; app.savePref({ blacklist: v }); } });
       this.syncs.push(() => { if (this.root.activeElement !== bl) bl.value = BM.settings.blacklist; });
       const black = { class: 'def' };
       return this.fold('屏蔽', () => { const n = BM.parseBlacklist(BM.settings.blacklist).length; return n ? `${n} 条黑名单` : '没有黑名单'; },
@@ -2912,10 +3330,11 @@ summary:hover{color:var(--fg)}
       Object.assign(this, { site: null, canNative: false, canFollow: false, onUrl: () => {}, onNative: null, nativePosts: 0 }, o);
       this.state = o.state || BM.emptyState();
       this.reset();
-      this.picked = new Set(); this.starred = new Set(); this.seen = new Map(); this.expanded = new Set();
+      this.picked = new Set(); this.starred = new Set(); this.seen = new Set(); this.seenBefore = new Set(); this.expanded = new Set();
       this.ovHost = h('div');
       this.overlay = BM.shadow(this.ovHost);
       this.toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
+      BM.say = (...a) => this.toast(...a);
       this.overlay.append(this.toasts);
       this.viewer = new BM.Viewer(this);
       this.grid = new BM.Grid(this);
@@ -3100,7 +3519,7 @@ summary:hover{color:var(--fg)}
       for (const p of this.posts) {
         p.blur = false;
         const b = black.length && black.some((r) => BM.matchAll(r, p));
-        const why = b && !blur ? 'black' : seen?.get(p.site)?.has(String(p.id)) ? 'seen' : test(p);
+        const why = b && !blur ? 'black' : seen?.has(p.key) ? 'seen' : test(p);
         if (b) p.blur = true;
         if (why) { stats[why]++; if (!this.reveal) continue; p.blur ||= why === 'black'; }
         out.push(p);
@@ -3163,18 +3582,16 @@ summary:hover{color:var(--fg)}
 
     // ---------- 看过 / 收藏 标记 ----------
     async loadMarks(posts) {
-      const hosts = [...new Set(posts.map((p) => p.site))].filter((x) => !this.seen.has(x));
-      const got = BM.kv.get([...hosts.map((x) => `seen:${x}`), ...posts.map((p) => `c:${p.key}`)]);
-      this.seenBefore ||= new Map();
-      for (const x of hosts) { const ids = got[`seen:${x}`] || []; this.seen.set(x, new Set(ids)); this.seenBefore.set(x, new Set(ids)); }
+      const got = BM.kv.get(posts.map((p) => `c:${p.key}`));
+      // seenBefore 只算打开这一页之前看过的：选了「隐藏看过的」时，刚看完的图不会当场消失。
+      for (const k of BM.seenAmong(posts)) if (!this.seen.has(k)) { this.seen.add(k); this.seenBefore.add(k); }
       for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
     }
-    isSeen(p) { return !!this.seen.get(p.site)?.has(String(p.id)); }
+    isSeen(p) { return this.seen.has(p.key); }
     markSeen(p) {
       if (BM.settings.seen === 'off' || this.isSeen(p)) return;
-      if (!this.seen.has(p.site)) this.seen.set(p.site, new Set());
-      this.seen.get(p.site).add(String(p.id));
-      BM.act.seen(p.site, String(p.id));
+      this.seen.add(p.key);
+      BM.act.seen(p.site, p.id);
     }
     async star(posts) {
       const add = posts.some((p) => !this.starred.has(p.key));
@@ -3355,7 +3772,7 @@ textarea{height:auto;padding:8px 9px;font:12.5px/1.5 Consolas,"Cascadia Mono",mo
 input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);margin:0;flex:none}
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 a{color:var(--acc)}
-.dim{color:var(--dim)}.small{font-size:12px}
+.dim{color:var(--dim)}.bad{color:#d9443f}.acts span{align-self:center}.small{font-size:12px}
 .subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
 .sub{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;margin:0 -7px}
 .sub .nm{flex:1;min-width:0;justify-content:flex-start;gap:7px;height:28px;padding:0 7px;background:none}.sub .nm span{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}.sub .nm small{flex:0 9 auto;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--dim)}.sub .nm[aria-pressed=true] small{color:inherit}
@@ -3501,19 +3918,21 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), toast: (...a) => app.toast(...a) });
   wrap.append(left, right);
   const usable = BM.allSites().filter((s) => !BM.settings.disabled[s.host] && (!s.apiKey || BM.settings.creds[s.host]?.key));
-  let picked = (await BM.store.get('hubSites', ['safebooru.donmai.us', 'yande.re', 'safebooru.org', 'gelbooru.com'])).filter((x) => usable.some((s) => s.host === x));
+  const canUse = (x) => usable.some((s) => s.host === x);
+  let saved = await BM.store.get('hubSites', ['safebooru.donmai.us', 'yande.re', 'safebooru.org', 'gelbooru.com']), picked = saved.filter(canUse);
   const multi = () => new BM.MultiSource(usable.filter((s) => picked.includes(s.host)), BM.http);
   const drawSrcs = () => srcs.replaceChildren(...usable.map((s) => h('button', { type: 'button', 'aria-pressed': String(picked.includes(s.host)), title: s.host, onclick: async () => {
     const next = picked.includes(s.host) ? picked.filter((x) => x !== s.host) : [...picked, s.host];
     if (!next.length) return app.toast('至少留一个站', true);
     picked = next;
-    BM.store.set('hubSites', picked);
+    BM.store.set('hubSites', (saved = [...picked, ...saved.filter((x) => !canUse(x))])); // 这台电脑用不了的站也留着，别的电脑可能在用
     drawSrcs();
     app.source = multi();
     app.panel.sync();
     app.search(true);
   } }, s.short)));
   drawSrcs();
+  BM.store.on('hubSites', (v) => { saved = v || []; picked = saved.filter(canUse); drawSrcs(); });
   const saveHash = (st) => history.replaceState(null, '', `${HASH}${mode}${Object.keys(BM.compact(st)).length ? '=' + encodeURIComponent(JSON.stringify(BM.compact(st))) : ''}`);
 
   function wall(m, state) {
@@ -3606,22 +4025,25 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       try {
         const d = JSON.parse(await file.files[0].text());
         if (d.app !== 'booru-mate') throw new Error('不是 Booru 伴侣导出的文件');
-        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+|seen:.+)$/.test(k)));
-        if (keep.settings) keep.settings = { ...keep.settings, creds: BM.settings.creds };
+        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|c:.+)$/.test(k)));
+        BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
+        if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
         BM.kv.set(keep);
         msg.textContent = `已导入 ${Object.keys(keep).filter((k) => k.startsWith('c:')).length} 张收藏和其他设置，刷新后生效`;
       } catch (e) { msg.textContent = `导入失败：${e.message}`; }
     } });
+    box.append(...BM.syncBox(F));
     const msg = h('span', { class: 'dim' });
     box.append(h('h2', {}, '备份'), h('div', { class: 'acts' },
       h('button', { type: 'button', onclick: async () => {
         const all = BM.kv.get(null);
-        for (const k in all) if (/^(trCache|trPause|subsAt|f:.+)$/.test(k)) delete all[k]; // 能重新查到的不进备份
+        for (const k in all) if (/^(trCache|trPause|subsAt|setAt|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
         if (all.settings) all.settings = { ...all.settings, creds: {} }; // 密钥不进备份文件
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
       } }, '导出收藏和设置'), h('button', { type: 'button', onclick: () => file.click() }, '导入'), file,
-      h('button', { type: 'button', onclick: () => { BM.kv.remove(GM_listValues().filter((x) => x.startsWith('seen:') || x === 'history')); msg.textContent = '已清除'; } }, '清除看过记录和搜索历史'), msg));
+      h('button', { type: 'button', onclick: () => { BM.clearSeen(); msg.textContent = '已清除看过的记录'; } }, '清除看过的记录'),
+      h('button', { type: 'button', onclick: () => { BM.clearHistory(); msg.textContent = '已清除搜索历史'; } }, '清除搜索历史'), msg));
   }
 
   // ---------- 切换 ----------
@@ -3662,6 +4084,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     stop();
   }
   await BM.loadSettings();
+  BM.fixSeen();
   const narrow = Math.min(innerWidth, screen.width) <= 760;
 
   // ---------- 抢在页面前面 ----------
@@ -3718,9 +4141,10 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     for (let i = 0; i < 10 && innerWidth > 760; i++) await BM.sleep(30);
   };
   if (narrow && hub) await fitPhone();
-  if (hub) { root.dataset.booruMate = '1'; return BM.runHub(); }
+  if (hub) { root.dataset.booruMate = '1'; BM.startSync(); return BM.runHub(); }
   addEventListener('hashchange', () => BM.isHub() && location.reload());
   if (off) return;
+  BM.startSync();
   site.base = location.origin;
   const e = BM.engineOf(site), $ = (s) => { for (const x of s ? s.split(/,\s*/) : []) { const el = document.querySelector(x); if (el) return el; } return null; };
 

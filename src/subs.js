@@ -16,6 +16,13 @@
   const slim = ({ id, host, name, type, state, at = 0, err = '' }) => ({ id, host, name, type, state, at, err });
   const write = (fn) => { list = store.update('subs', [], (l) => fn(l).map(slim)); emit(); return list; };
 
+  // 换成同步来的名单：还在的保留更新时间，不在了的连存下的图一起清掉。
+  BM.putSubs = (next) => {
+    const gone = BM.subList().filter((s) => !next.some((x) => x.id === s.id));
+    write((l) => next.map((s) => ({ ...l.find((x) => x.id === s.id), ...s })));
+    BM.kv.remove(gone.map((s) => `f:${s.id}`));
+  };
+
   // 把一组条件说成人话
   BM.describe = (s) => {
     const bits = s.tags.map((t) => { const n = t.replace(/^[-~]/, ''); return (t[0] === '-' ? '不要' : '') + (BM.tr(n) || n.replace(/_/g, ' ')); });

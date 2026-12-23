@@ -1,0 +1,219 @@
+// 自动同步：用内存代替油猴的存储，云端是假的 GitHub；几台「电脑」轮流用同一套代码，各有各的存储。
+const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), SRC = path.join(__dirname, '..');
+for (const f of ['core', 'query', 'engines', 'dict', 'source']) require(path.join(SRC, 'src', f + '.js'));
+const BM = globalThis.BM;
+let mem = {}, cloud, seq = 0, hook = () => {};
+const newCloud = () => { cloud = { files: {}, isPrivate: true, puts: 0, reads: 0, asks: 0 }; hook = () => {}; };
+const answer = ({ method = 'GET', url, headers, data }) => {
+  const p = url.replace('https://api.github.com/repos/me/data', ''), json = (status, x) => ({ status, body: JSON.stringify(x) });
+  cloud.asks++;
+  if (headers.Authorization !== 'Bearer good') return json(401, {});
+  if (p === '') return json(200, { private: cloud.isPrivate });
+  if (p === '/contents/booru-mate') return Object.keys(cloud.files).length ? json(200, Object.entries(cloud.files).map(([name, f]) => ({ name, sha: f.sha }))) : json(404, { message: 'Not Found' });
+  if (p.startsWith('/git/blobs/')) { cloud.reads++; return { status: 200, body: Object.values(cloud.files).find((f) => f.sha === p.slice(11)).text }; }
+  const name = p.replace('/contents/booru-mate/', ''), q = JSON.parse(data), old = cloud.files[name];
+  assert.equal(method, 'PUT');
+  if (old && !q.sha) return json(422, {});
+  if (old && q.sha !== old.sha) return json(409, {});
+  cloud.puts++;
+  cloud.files[name] = { sha: `s${++seq}`, text: Buffer.from(q.content, 'base64').toString('utf8') };
+  return json(200, { content: { sha: cloud.files[name].sha } });
+};
+Object.assign(globalThis, {
+  GM_getValue: (k) => (k in mem ? structuredClone(mem[k]) : undefined), GM_setValue: (k, v) => { mem[k] = structuredClone(v); }, GM_deleteValue: (k) => { delete mem[k]; }, GM_listValues: () => Object.keys(mem),
+  GM_xmlhttpRequest: (o) => { setImmediate(async () => { const early = await hook(o, 'before'); if (early) return o.onerror({ error: early }); const r = answer(o), late = await hook(o, 'after'); late ? o.onerror({ error: late }) : o.onload({ status: r.status, response: r.status < 300 ? new Blob([r.body]) : r.body, responseHeaders: '' }); /* 油猴遇到失败的回复，不管要什么格式都给文字 */ }); return { abort() {} }; },
+});
+for (const f of ['local', 'subs', 'sync']) require(path.join(SRC, 'src', f + '.js'));
+BM.sleep = () => Promise.resolve();
+
+const pc = (extra) => ({ sync: { repo: 'me/data', token: 'good' }, ...extra });
+const on = (m) => { mem = m; BM.store.fire('subs', m.subs); BM.settings = { ...structuredClone(BM.DEFAULTS), ...m.settings }; };
+const sync = async (m, force = true) => { on(m); return BM.syncNow(force); };
+const post = (id, x) => ({ site: 'yande.re', id, tags: ['a'], savedAt: id * 1000, ...x });
+const stars = (m) => Object.keys(m).filter((k) => k.startsWith('c:')).sort();
+const sub = (name) => ({ id: `yande.re|{"tags":["${name}"]}`, host: 'yande.re', name, state: { tags: [name] } });
+const names = (m) => (m.subs || []).map((s) => s.name);
+const cloudOf = (f) => JSON.parse(cloud.files[f].text).data;
+
+test('第二台电脑接上：两边的关注、收藏、预设、历史合在一起', async () => {
+  newCloud();
+  const A = pc({ settings: { cols: 5, creds: { x: { key: 'secret' } }, stickyState: { score: 9 } }, subs: [{ ...sub('甲'), at: 123, err: '超时' }], presets: [{ name: 'p', state: { tags: ['x'] } }], history: [{ tags: ['a'] }], 'c:yande.re:1': post(1), 'seen:yande.re:0': '\u3401\u3402' });
+  const B = pc({ settings: { cols: 3, quality: 'high' }, subs: [sub('乙')], history: [{ tags: ['b'] }], 'c:yande.re:2': post(2), 'seen:yande.re:0': '\u3402\u3403', 'seen:e621.net:9': '\u3400' });
+  await sync(A); await sync(B); await sync(A);
+  for (const m of [A, B]) {
+    assert.deepEqual(names(m).sort(), ['乙', '甲'].sort());
+    assert.deepEqual(stars(m), ['c:yande.re:1', 'c:yande.re:2']);
+    assert.deepEqual([...m['seen:yande.re:0']].sort(), ['\u3401', '\u3402', '\u3403']);
+    assert.equal(m['seen:e621.net:9'], '\u3400');
+    assert.equal(m.presets[0].name, 'p');
+    assert.equal(m.history.length, 2);
+    assert.equal(m.settings.cols, 5, '都没记时间的听云端的'); assert.equal(m.settings.quality, 'high');
+  }
+  assert.deepEqual(A.settings.creds, { x: { key: 'secret' } }); assert.equal(B.settings.creds, undefined);
+  assert.equal(A.subs.find((s) => s.name === '甲').at, 123, '更新时间留在本机');
+  const all = Object.values(cloud.files).map((f) => f.text).join('');
+  for (const x of ['secret', 'good', 'stickyState', '超时', '123']) assert.ok(!all.includes(x), `云端不该有 ${x}`);
+  const n = cloud.puts;
+  for (let i = 0; i < 3; i++) { await sync(A); await sync(B); }
+  assert.equal(cloud.puts, n, '合好以后不会来回传');
+});
+
+test('一边删了，另一边也跟着删；没见过的不会被删', async () => {
+  newCloud();
+  const A = pc({ subs: [sub('甲'), sub('乙')], 'c:yande.re:1': post(1), 'c:yande.re:2': post(2) }), B = pc({});
+  await sync(A); await sync(B);
+  B[`f:${sub('甲').id}`] = [post(9)];
+  on(A); BM.act.unfollow(sub('甲').id); BM.act.star(false, [post(1)]); await BM.syncNow(true);
+  on(B); BM.act.star(true, [post(3)]); await BM.syncNow(true);
+  await sync(A);
+  for (const m of [A, B]) { assert.deepEqual(names(m), ['乙']); assert.deepEqual(stars(m), ['c:yande.re:2', 'c:yande.re:3']); }
+  assert.ok(!(`f:${sub('甲').id}` in B), '存下的图一起清掉');
+  cloud.files = {}; // 云端被清空：用本机的重新存，不能当成全删了
+  await sync(A);
+  assert.deepEqual(names(A), ['乙']); assert.deepEqual(Object.values(cloudOf('stars.json')).map((p) => p.id), [2, 3]);
+});
+
+test('设置：每一项都是后改的算数', async () => {
+  newCloud();
+  const A = pc({}), B = pc({}), now = Date.now;
+  let t = 1e12; Date.now = () => (t += 1000);
+  try {
+    await sync(A); await sync(B);
+    on(A); await BM.saveSettings({ cols: 4, uiZh: false });
+    on(B); await BM.saveSettings({ cols: 6 }); await BM.syncNow(true);
+    await sync(A); await sync(B);
+  } finally { Date.now = now; }
+  for (const m of [A, B]) assert.deepEqual([m.settings.cols, m.settings.uiZh], [6, false]);
+});
+
+test('黑名单、常用标签、停用的站：两边加的都留下，删的也同步', async () => {
+  newCloud();
+  const A = pc({}), B = pc({}), def = BM.DEFAULTS.blacklist.split('\n');
+  await sync(A); await sync(B);
+  on(A); await BM.saveSettings({ blacklist: [...def.slice(1), 'monochrome', ''].join('\n'), pinned: ['1girl', 'scenery', 'highres', 'cat'], disabled: { 'e621.net': true } }); await BM.syncNow(true); // 去掉第一条，加一条
+  on(B); await BM.saveSettings({ blacklist: [...def, 'furry'].join('\n'), pinned: ['1girl', 'solo', 'scenery', 'highres', 'dog'], disabled: { 'yande.re': true } }); await BM.syncNow(true);
+  await sync(A);
+  for (const m of [A, B]) {
+    assert.deepEqual(m.settings.blacklist.split('\n').filter(Boolean).sort(), [...def.slice(1), 'monochrome', 'furry'].sort());
+    assert.deepEqual([...m.settings.pinned].sort(), ['1girl', 'cat', 'dog', 'highres', 'scenery']);
+    assert.deepEqual(m.settings.disabled, { 'e621.net': true, 'yande.re': true });
+  }
+  const n = cloud.puts; for (let i = 0; i < 3; i++) { await sync(A); await sync(B); } assert.equal(cloud.puts, n, '不会来回传');
+  on(B); await BM.saveSettings({ blacklist: '# 我的\n\nfurry\n' }); await BM.syncNow(true); await sync(A);
+  assert.equal(A.settings.blacklist, '# 我的\n\nfurry\n', '只有一边改时原样照搬，空行和注释都在');
+  // 正在框里打字时同步取回了新词
+  assert.deepEqual(BM.mergeBlacklist('a\nb', 'a\nc', 'a\nb\nnew').split('\n').sort(), ['a', 'c', 'new']);
+});
+
+test('同名的预设：内容不同就都留下，内容一样只留一个', async () => {
+  newCloud();
+  const P = (name, ...tags) => ({ name, state: { tags } }), A = pc({ presets: [P('壁纸', 'a'), P('同', 'x')] }), B = pc({ presets: [P('壁纸', 'b'), P('同', 'x')] }), C = pc({ presets: [P('壁纸', 'c')] });
+  for (let i = 0; i < 2; i++) for (const m of [A, B, C]) await sync(m);
+  const show = (m) => m.presets.map((p) => `${p.name}:${p.state.tags}`).sort(), want = ['壁纸:a', '壁纸（2）:b', '壁纸（3）:c', '同:x'].sort();
+  for (const m of [A, B, C]) assert.deepEqual(show(m), want);
+  on(A); await BM.store.set('presets', A.presets.map((p) => (p.name === '同' ? P('同', 'y') : p))); await BM.syncNow(true); await sync(B); // 只有一边改：直接更新，不多出一个
+  assert.deepEqual(show(B), want.map((x) => x.replace('同:x', '同:y')));
+  on(B); await BM.store.set('presets', B.presets.filter((p) => p.name !== '壁纸（2）')); await BM.syncNow(true); await sync(A); await sync(C);
+  for (const m of [A, B, C]) assert.equal(m.presets.length, 3, '删掉多余的，别处也删');
+  const n = cloud.puts; for (const m of [A, B, C, A, B, C]) await sync(m); assert.equal(cloud.puts, n);
+});
+
+test('清空看过的记录，别的电脑也清空；之后再看的照常记', async () => {
+  newCloud();
+  const A = pc({ history: [{ tags: ['a'] }], 'seen:yande.re:0': '\u3401' }), B = pc({ 'seen:yande.re:3': '\u3409' });
+  await sync(A); await sync(B);
+  on(A); BM.clearSeen(); BM.clearHistory(); BM.act.seen('yande.re', 7); await BM.syncNow(true);
+  await sync(B); await sync(A);
+  for (const m of [A, B]) assert.deepEqual([Object.keys(m).filter((k) => k.startsWith('seen:')), m['seen:yande.re:0'], m.history?.length || 0], [['seen:yande.re:0'], '\u3407', 0]);
+});
+
+test('看过的记录和搜索历史各管各的：分别关，分别清空', async () => {
+  newCloud();
+  const both = () => ({ history: [{ tags: ['a'] }], 'seen:yande.re:0': '\u3401' }), A = pc(both()), B = pc({});
+  A.sync.history = false; await sync(A);
+  assert.deepEqual(Object.keys(cloud.files), ['seen.json']); assert.ok(!cloud.files['seen.json'].text.includes('history'));
+  A.sync = { ...A.sync, seen: false, history: true }; on(A); BM.act.seen('yande.re', 9); await BM.syncNow(true);
+  assert.equal(cloudOf('seen.json').seen['yande.re:0'], '\u3401', '关掉以后不传'); assert.ok(!cloud.files['history.json'].text.includes('seen'));
+  A.sync.seen = true; await sync(A); await sync(B); assert.equal(B['seen:yande.re:0'], '\u3401\u3409', '重新打开就补上');
+  on(B); BM.clearHistory(); await BM.syncNow(true); await sync(A);
+  assert.deepEqual([A.history?.length || 0, A['seen:yande.re:0']], [0, '\u3401\u3409'], '只清搜索历史');
+  on(A); BM.clearSeen(); await BM.syncNow(true); await sync(B); assert.equal(B['seen:yande.re:0'], undefined);
+});
+
+test('旧版合在一起的文件自动拆开', async () => {
+  const old = (sync) => { newCloud(); cloud.files['history.json'] = { sha: 'old', text: JSON.stringify({ app: 'booru-mate', v: 1, data: { clearAt: 5, history: [{ tags: ['云端'] }], seen: { 'yande.re:0': '\u3401\u3402' } } }) }; return pc({ sync: { kind: 'github', repo: 'me/data', token: 'good', ...sync }, clearAt: 5, history: [{ tags: ['本机'] }], 'seen:yande.re:0': '\u3402\u3403', 'syncBase:log': { to: 'github me/data', rev: 'old', data: {} } }); };
+  const A = old({ log: true }), B = pc({}); await sync(A); await sync(B);
+  assert.deepEqual(cloudOf('history.json'), { clearAt: 5, history: [{ tags: ['本机'] }, { tags: ['云端'] }] }); assert.equal(JSON.parse(cloud.files['history.json'].text).v, 2, '旧版脚本看到会停下来提示更新');
+  for (const m of [A, B]) assert.deepEqual([...m['seen:yande.re:0']].sort(), ['\u3401', '\u3402', '\u3403']);
+  const n = cloud.puts; for (const m of [A, B, A, B]) await sync(m); assert.equal(cloud.puts, n);
+  const C = old({ log: false }); await sync(C); assert.equal(cloud.files['history.json'].sha, 'old', '以前关掉的还是关着'); assert.deepEqual(Object.keys(cloud.files), ['history.json']);
+});
+
+test('传得不勤：没变化不传，看过的记录 10 分钟一次', async () => {
+  newCloud();
+  const A = pc({ subs: [sub('甲')], 'seen:yande.re:0': '\u3401' });
+  await sync(A, false); assert.equal(cloud.puts, 2);
+  on(A); BM.act.seen('yande.re', 5); await BM.syncNow(); assert.equal(cloud.puts, 2, '看过的记录还没到时间');
+  BM.act.star(true, [post(1)]); await BM.syncNow(); assert.equal(cloud.puts, 3, '收藏照传');
+  A.syncState.pushed.seen.at -= 11 * 6e4; await BM.syncNow(); assert.equal(cloud.puts, 4);
+  const asks = cloud.asks, reads = cloud.reads; await BM.syncNow(); assert.deepEqual([cloud.puts, cloud.asks - asks, cloud.reads - reads], [4, 1, 0], '没变化时只问一句');
+  A.sync.seen = false; BM.act.seen('yande.re', 6); await BM.syncNow(true); assert.equal(cloud.puts, 4, '关掉以后不传看过的记录');
+});
+
+test('出问题时不丢东西', async () => {
+  newCloud();
+  const A = pc({ 'c:yande.re:1': post(1) }), B = pc({});
+  await sync(A); await sync(B);
+  // 两台同时传：晚到的那台拿对方的再合一次
+  on(A); BM.act.star(true, [post(2)]);
+  let once = true;
+  hook = (o, when) => { if (when === 'before' && o.method === 'PUT' && once) { once = false; const f = cloud.files['stars.json'], d = JSON.parse(f.text); d.data.push(post(5)); cloud.files['stars.json'] = { sha: `s${++seq}`, text: JSON.stringify(d) }; } };
+  await BM.syncNow(true);
+  assert.deepEqual(stars(A), ['c:yande.re:1', 'c:yande.re:2', 'c:yande.re:5']); assert.equal(cloudOf('stars.json').length, 3);
+  // 传上去了但没收到回音，接着取消收藏：不能又冒出来
+  BM.act.star(true, [post(6)]);
+  hook = (o, when) => (when === 'after' && o.method === 'PUT' ? 'gone' : null);
+  await assert.rejects(BM.syncNow(true), /连不上/);
+  hook = () => {}; BM.act.star(false, [post(6)]); await BM.syncNow(true);
+  assert.ok(!stars(A).includes('c:yande.re:6')); assert.ok(!cloudOf('stars.json').some((p) => p.id === 6));
+  // 刚传完，云端还给旧版本：别当成被删了
+  const old = cloud.files['stars.json']; BM.act.star(true, [post(7)]); await BM.syncNow(true);
+  const fresh = cloud.files['stars.json']; cloud.files['stars.json'] = old; await BM.syncNow(true); assert.ok(stars(A).includes('c:yande.re:7'));
+  cloud.files['stars.json'] = fresh; await sync(B); assert.deepEqual(stars(B), stars(A));
+  // 云端文件坏了：停下来，两边都不动
+  cloud.files['stars.json'] = { sha: 'bad', text: '{"app":"boo' }; await assert.rejects(sync(A), /打不开/);
+  assert.equal(stars(A).length, 4); assert.equal(cloud.files['stars.json'].sha, 'bad'); assert.equal(A.syncState.stop, true);
+  A.sync.token = 'old'; await assert.rejects(sync(A), /令牌不对/);
+  A.sync.token = 'good'; cloud.files = {}; cloud.isPrivate = false; await assert.rejects(sync(A), /公开/); assert.equal(cloud.files['stars.json'], undefined, '公开的仓库不传');
+});
+
+test('三台电脑随便折腾，最后都一样，一个不多一个不少', async () => {
+  let rnd = 7; const R = (n) => (rnd = (rnd * 48271) % 2147483647) % n;
+  for (let round = 0; round < 25; round++) {
+    newCloud();
+    const P = [pc({}), pc({}), pc({})], made = new Set(), dead = new Set(), subMade = new Set(), subDead = new Set(), seen = new Set(), ruleMade = new Set(BM.DEFAULTS.blacklist.split('\n')), ruleDead = new Set(), presetMade = new Set();
+    hook = (o, when) => (when === 'before' && R(12) === 0 ? 'net' : null);
+    for (let i = 1; i < 70; i++) {
+      const m = P[R(3)]; on(m);
+      const k = R(10), have = stars(m), fl = names(m);
+      if (k < 2) { BM.act.star(true, [post(i)]); made.add(`c:yande.re:${i}`); }
+      else if (k === 2 && have.length) { const x = have[R(have.length)]; BM.act.star(false, [m[x]]); dead.add(x); }
+      else if (k === 3) { mem.subs = [...(mem.subs || []), sub(`n${i}`)]; BM.store.fire('subs', mem.subs); BM.touch(['subs']); subMade.add(`n${i}`); }
+      else if (k === 4 && fl.length) { const x = fl[R(fl.length)]; BM.act.unfollow(sub(x).id); subDead.add(x); }
+      else if (k === 7) { await BM.saveSettings({ blacklist: `${BM.settings.blacklist}\nr${i}` }); ruleMade.add(`r${i}`); }
+      else if (k === 8) { const l = BM.settings.blacklist.split('\n').filter(Boolean), x = l[R(l.length)]; if (x) { await BM.saveSettings({ blacklist: l.filter((y) => y !== x).join('\n') }); ruleDead.add(x); } }
+      else if (k === 9) { const name = `p${R(3)}`; if (!(mem.presets || []).some((p) => p.name.startsWith(name))) { await BM.store.set('presets', [...(mem.presets || []), { name, state: { tags: [`t${i}`] } }]); presetMade.add(`t${i}`); } }
+      else if (k === 5) { BM.act.seen('yande.re', i); seen.add(i); }
+      else await BM.syncNow(true).catch(() => {});
+    }
+    hook = () => {};
+    for (let i = 0; i < 2; i++) for (const m of P) await sync(m);
+    const want = [...made].filter((x) => !dead.has(x)).sort(), wantSubs = [...subMade].filter((x) => !subDead.has(x)).sort(), wantRules = [...ruleMade].filter((x) => !ruleDead.has(x)).sort();
+    for (const m of P) {
+      assert.deepEqual(stars(m), want); assert.deepEqual(names(m).sort(), wantSubs);
+      assert.deepEqual((m.settings?.blacklist ?? BM.DEFAULTS.blacklist).split('\n').filter(Boolean).sort(), wantRules); assert.deepEqual((m.presets || []).map((p) => p.state.tags[0]).sort(), [...presetMade].sort()); assert.equal(new Set((m.presets || []).map((p) => p.name)).size, presetMade.size, '名字不重复');
+      on(m); assert.equal(BM.seenAmong([...seen].map((id) => ({ site: 'yande.re', id, key: id }))).length, seen.size);
+      assert.deepEqual(names(m), names(P[0]), '顺序也一样');
+    }
+  }
+});

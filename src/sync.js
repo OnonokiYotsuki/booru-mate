@@ -1,0 +1,365 @@
+// 自动同步：把数据存到自己的 GitHub 私有仓库，几台电脑之间合并。
+// 云端三个文件，哪份变了只传哪份。本机记着「上次同步完是什么样」（syncBase），拿它和本机、云端比，
+// 就分得清一条记录是这边删的、那边删的，还是谁新加的。
+(() => {
+  const BM = globalThis.BM, { h } = BM, MIN = 6e4, DIR = 'booru-mate', V = 2;
+  const get = (k, def) => { const v = GM_getValue(k); return v === undefined ? def : v; };
+  const put = (k, v) => GM_setValue(k, v); // 同步自己写的不算「有改动」，所以不走 BM.store
+  const sig = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+  const keysOf = (head) => GM_listValues().filter((k) => k.startsWith(head));
+  const oops = (msg, more) => Object.assign(new Error(msg), more); // stop: 要用户处理，别再自动重试；clash: 云端刚被别的电脑改过
+
+  // ---------- 合并 ----------
+  // 两份名单合成一份。was 是上次同步完的样子：那时有、现在一边没了，就是那边删的；那时没有、现在有，就是新加的。
+  // 同一条两边都改了：给了 twin 就两条都留，本机这条用 twin 换个名字；没给就听本机的。
+  const join = (was, mine, theirs, key, twin) => {
+    const map = (l) => new Map((l || []).map((x) => [key(x), x])), W = map(was), M = map(mine), T = map(theirs), out = [], both = [];
+    for (const [k, t] of T) {
+      const m = M.get(k), w = W.get(k);
+      if (m === undefined) { if (w === undefined || sig(w) !== sig(t)) out.push(t); continue; }
+      const mineNew = w === undefined || sig(m) !== sig(w), theirsNew = w === undefined || sig(t) !== sig(w);
+      if (twin && mineNew && theirsNew && sig(m) !== sig(t)) { out.push(t); both.push(m); } else out.push(w !== undefined && mineNew ? m : t);
+    }
+    for (const [k, m] of M) if (!T.has(k) && (!W.has(k) || sig(W.get(k)) !== sig(m))) out.push(m);
+    for (const m of both) out.push(twin(m, out));
+    return out;
+  };
+  // 「壁纸」已经有了就叫「壁纸（2）」
+  const rename = (p, all) => {
+    const has = new Set(all.map((x) => x.name)), base = p.name.replace(/（\d+）$/, '');
+    let n = 2;
+    while (has.has(`${base}（${n}）`)) n++;
+    return { ...p, name: `${base}（${n}）` };
+  };
+  // 这几项设置里装着一串东西，拆开一条一条合，两边加的都留下。
+  const lines = (v) => String(v || '').split('\n').map((x) => x.trim()).filter(Boolean), self = (x) => x;
+  const SPLIT = {
+    blacklist: [lines, (l) => l.join('\n')],
+    pinned: [(v) => v || [], self],
+    disabled: [(v) => Object.keys(v || {}), (l) => Object.fromEntries(l.map((k) => [k, true]))],
+  };
+  const joinSetting = (k, was, mine, theirs) => {
+    const [cut, glue] = SPLIT[k], l = join(cut(was), cut(mine), cut(theirs), self), as = sig(l);
+    return as === sig(cut(theirs)) ? theirs : as === sig(cut(mine)) ? mine : glue(l); // 内容没变就原样留着，空行之类的写法不动
+  };
+  // 面板里改黑名单时用：打字的时候同步取回了新的，保存时别把它们盖掉。
+  BM.mergeBlacklist = (was, mine, theirs) => joinSetting('blacklist', was, mine, theirs);
+  // 两串字符并在一起。云端的放前面，它已经包含本机的就原样返回，两台电脑不会来回改顺序。
+  const union = (a = '', b = '') => {
+    if (a === b || a.startsWith(b)) return a;
+    if (b.startsWith(a)) return b;
+    const have = new Set(a);
+    return a + [...b].filter((c) => !have.has(c)).join('');
+  };
+
+  const LISTS = { subs: (x) => x.id, presets: (x) => x.name, hubSites: (x) => x, customSites: (x) => x.host };
+  const LOCAL = ['creds', 'sticky', 'stickyState']; // 密钥不上传；「保持筛选」是这台电脑眼下的状态
+  const drop = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !LOCAL.includes(k)));
+  const starKey = (p) => `c:${p.site}:${p.id}`;
+
+  const PARTS = {
+    main: {
+      file: 'settings.json', keys: /^(settings|setAt|subs|presets|hubSites|customSites)$/,
+      norm: (d) => ({ settings: drop(d.settings), setAt: drop(d.setAt), ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, d[k] || []])) }),
+      read() { return this.norm({ ...BM.kv.get(['settings', 'setAt', 'presets', 'hubSites', 'customSites']), subs: BM.subList().map(({ at, err, ...s }) => s) }); },
+      empty: (d) => !Object.keys(d.settings).length && !Object.keys(LISTS).some((k) => d[k].length),
+      keep: (d) => d,
+      same: (was, d) => sig(was) === sig(d),
+      merge(was, mine, theirs) {
+        // 设置一项一项比，后改的算数；都没记时间的（旧版本留下的）听云端的。没改过的项按默认值算。
+        const at = (d, k) => (k in d.settings ? d.setAt[k] || 1 : 0), m = { settings: { ...theirs.settings }, setAt: { ...theirs.setAt } };
+        for (const k in mine.settings) if (!(k in SPLIT) && at(mine, k) > at(theirs, k)) { m.settings[k] = mine.settings[k]; if (mine.setAt[k]) m.setAt[k] = mine.setAt[k]; }
+        for (const k in SPLIT) {
+          if (!(k in mine.settings) && !(k in theirs.settings)) continue;
+          const of = (d) => (d && k in d.settings ? d.settings[k] : BM.DEFAULTS[k]), t = Math.max(mine.setAt[k] || 0, theirs.setAt[k] || 0);
+          m.settings[k] = joinSetting(k, of(was), of(mine), of(theirs));
+          if (t) m.setAt[k] = t;
+        }
+        for (const k in LISTS) m[k] = join(was?.[k], mine[k], theirs[k], LISTS[k], k === 'presets' && rename);
+        return { m, up: sig(m) !== sig(theirs) };
+      },
+      write(m, mine) {
+        const cur = get('settings', {}), next = { ...cur, ...m.settings };
+        put('setAt', { ...get('setAt', {}), ...m.setAt });
+        if (sig(next) !== sig(cur)) { put('settings', next); BM.store.fire('settings', next); Object.assign(BM.settings, next); }
+        if (sig(m.subs) !== sig(mine.subs)) BM.putSubs(m.subs);
+        for (const k of ['presets', 'hubSites', 'customSites']) if (sig(m[k]) !== sig(mine[k]) && (m[k].length || k !== 'hubSites')) {
+          put(k, m[k]);
+          if (k === 'customSites') BM.customSites = m[k];
+          BM.store.fire(k, m[k]);
+        }
+      },
+      text: (d) => JSON.stringify(d, null, 1),
+    },
+    stars: {
+      file: 'stars.json', keys: /^c:/,
+      norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map((p) => [starKey(p), p])),
+      read: () => BM.kv.get(keysOf('c:')),
+      empty: (d) => !Object.keys(d).length,
+      keep: (d) => Object.keys(d), // 只记编号就够比了
+      same: (was, d) => { const now = Object.keys(d), W = new Set(was); return now.length === W.size && now.every((k) => W.has(k)); },
+      merge(was, mine, theirs) {
+        const W = new Set(was || []), m = {};
+        let up = false;
+        for (const k in theirs) {
+          const a = mine[k], b = theirs[k];
+          if (!a && W.has(k)) { up = true; continue; } // 本机取消了收藏
+          m[k] = a && (a.savedAt || 0) > (b.savedAt || 0) ? ((up = true), a) : b;
+        }
+        for (const k in mine) if (!(k in theirs) && !W.has(k)) { m[k] = mine[k]; up = true; }
+        return { m, up };
+      },
+      write(m, mine) {
+        for (const k in m) if (!mine[k] || mine[k].savedAt !== m[k].savedAt) put(k, m[k]);
+        for (const k in mine) if (!(k in m)) GM_deleteValue(k);
+      },
+      text: (d) => `[\n${Object.values(d).sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0)).map((p) => JSON.stringify(p)).join(',\n')}\n]`, // 一张一行，云端存历史版本时省地方
+    },
+    // 看过的记录和搜索历史各是各的，可以分别关掉。clearAt 是最后一次清空的时间，谁后清空听谁的。
+    history: {
+      file: 'history.json', v: 2, slow: true, keys: /^(history|clearHistory)$/,
+      // 早先看过的记录也在这个文件里（那时格式是 1），取到了就挪到它自己的文件去。
+      norm: (d) => ({ clearAt: d.clearAt || 0, history: d.history || [], ...(d.seen ? { old: { clearAt: d.clearAt || 0, seen: d.seen } } : {}) }),
+      read() { return this.norm({ clearAt: get('clearHistory', get('clearAt', 0)), history: get('history', []) }); },
+      empty: (d) => !d.clearAt && !d.history.length,
+      keep: ({ clearAt, history }) => ({ clearAt, history }),
+      same(was, d) { return sig(was) === sig(this.keep(d)); },
+      merge(was, mine, theirs) {
+        if (mine.clearAt !== theirs.clearAt) return mine.clearAt > theirs.clearAt ? { m: mine, up: true } : { m: this.keep(theirs), up: !!theirs.old };
+        const key = (x) => JSON.stringify(x.tags || []), had = new Set((was?.history || []).map(key)), got = new Set();
+        const history = [...mine.history.filter((x) => !had.has(key(x))), ...theirs.history].filter((x) => !got.has(key(x)) && got.add(key(x))).slice(0, 30);
+        return { m: { clearAt: theirs.clearAt, history }, up: !!theirs.old || sig(history) !== sig(theirs.history) };
+      },
+      write(m, mine, theirs, cfg) {
+        if (m.clearAt !== mine.clearAt) put('clearHistory', m.clearAt);
+        if (sig(m.history) !== sig(mine.history)) put('history', m.history);
+        if (!theirs.old || !cfg.seen) return;
+        const p = PARTS.seen, now = p.read();
+        p.write(p.merge(null, now, theirs.old).m, now);
+        BM.touch(['seen:']);
+      },
+      text: (d) => JSON.stringify(d, null, 1),
+    },
+    seen: {
+      file: 'seen.json', v: 2, slow: true, keys: /^(seen:|clearSeen$)/,
+      norm: (d) => ({ clearAt: d.clearAt || 0, seen: d.seen || {} }),
+      read() { return this.norm({ clearAt: get('clearSeen', get('clearAt', 0)), seen: Object.fromEntries(Object.entries(BM.kv.get(keysOf('seen:'))).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k.slice(5), v])) }); },
+      empty: (d) => !d.clearAt && !Object.keys(d.seen).length,
+      keep: (d) => ({ clearAt: d.clearAt, len: Object.fromEntries(Object.entries(d.seen).map(([k, v]) => [k, v.length])) }), // 只增不减，比长度就知道变没变
+      same(was, d) { return sig(was) === sig(this.keep(d)); },
+      merge(was, mine, theirs) {
+        if (mine.clearAt !== theirs.clearAt) return mine.clearAt > theirs.clearAt ? { m: mine, up: true } : { m: theirs, up: false };
+        const seen = { ...theirs.seen };
+        for (const k in mine.seen) seen[k] = union(theirs.seen[k], mine.seen[k]);
+        return { m: { clearAt: theirs.clearAt, seen }, up: Object.keys(seen).some((k) => seen[k] !== theirs.seen[k]) };
+      },
+      write(m, mine) {
+        if (m.clearAt !== mine.clearAt) put('clearSeen', m.clearAt);
+        for (const k in mine.seen) if (!(k in m.seen)) GM_deleteValue(`seen:${k}`);
+        for (const k in m.seen) if (m.seen[k] !== mine.seen[k]) put(`seen:${k}`, m.seen[k]);
+      },
+      text: (d) => JSON.stringify(d, null, 1),
+    },
+  };
+  const wrapUp = (p, d) => `{"app":"booru-mate","v":${p.v || 1},"data":${p.text(d)}}\n`;
+  const unwrap = (p, text) => {
+    let d;
+    try { d = JSON.parse(text); } catch {}
+    if (d?.app !== 'booru-mate' || !d.data) throw oops(`云端的 ${DIR}/${p.file} 打不开，没有动它。把它删掉再同步，会用本机的数据重新存一份`, { stop: true });
+    if (d.v > V) throw oops('云端的数据是新版脚本存的，先把这台电脑上的脚本更新一下', { stop: true });
+    return p.norm(d.data);
+  };
+
+  // ---------- 云端 ----------
+  // list() 看有哪些文件和各自的版本，read() 取，write() 存（版本对不上说明别的电脑刚存过）。
+  const b64 = (s) => { const u = new TextEncoder().encode(s); let out = ''; for (let i = 0; i < u.length; i += 0x8000) out += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(out); };
+  const github = ({ repo, token }) => {
+    const call = async (path, { headers, ...opt } = {}) => {
+      const r = await BM.send(`https://api.github.com/repos/${repo}${path}`, { ...opt, headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', Authorization: `Bearer ${token}`, ...headers } });
+      if (r.status === 401) throw oops('GitHub 说令牌不对，或者已经过期。重新生成一个填进来', { stop: true });
+      if (r.status === 429 || (r.status === 403 && /rate limit/i.test(r.body))) throw oops('GitHub 嫌请求太多，过会儿再试');
+      if (r.status === 403) throw oops('令牌没有读写这个仓库的权限：Contents 要选「Read and write」', { stop: true });
+      if (r.status >= 500) throw oops(`GitHub 暂时出错（${r.status}），过会儿再试`);
+      return r;
+    };
+    const check = async () => {
+      const r = await call('');
+      if (!r.ok) throw oops(`找不到仓库 ${repo}，或者令牌没有选中它`, { stop: true });
+      if (!JSON.parse(r.body).private) throw oops('这个仓库是公开的，谁都能看到你的数据。换一个私有仓库', { stop: true });
+    };
+    return {
+      check,
+      async list() {
+        const r = await call(`/contents/${DIR}`);
+        if (r.status === 404) { await check(); return {}; } // 还没存过
+        if (!r.ok) throw oops(`GitHub 返回 ${r.status}`);
+        return Object.fromEntries([].concat(JSON.parse(r.body)).map((f) => [f.name, f.sha]));
+      },
+      async read(file, rev) {
+        const r = await call(`/git/blobs/${rev}`, { headers: { Accept: 'application/vnd.github.raw+json' } });
+        if (!r.ok) throw oops(`从 GitHub 取 ${file} 失败（${r.status}）`);
+        return r.body;
+      },
+      async write(file, text, rev) {
+        const r = await call(`/contents/${DIR}/${file}`, { method: 'PUT', data: JSON.stringify({ message: `同步 ${file}`, content: b64(text), ...(rev ? { sha: rev } : {}) }) });
+        if (r.status === 409 || r.status === 422) throw oops('云端刚被别的电脑改过，稍后再试', { clash: true });
+        if (r.status === 404) throw oops('令牌没有写这个仓库的权限：Contents 要选「Read and write」', { stop: true });
+        if (!r.ok) throw oops(`存到 GitHub 失败（${r.status}）`);
+        return JSON.parse(r.body).content.sha;
+      },
+    };
+  };
+
+  // ---------- 什么时候传 ----------
+  const VER = typeof GM_info === 'object' ? GM_info.script?.version || '' : '';
+  // 早先看过的记录和搜索历史合用一个开关 log
+  const cfgOf = () => { const c = get('sync', null), both = c?.log !== false; return c && { repo: c.repo, token: c.token, seen: c.seen ?? both, history: c.history ?? both }; };
+  const state = () => ({ at: 0, ok: 0, err: '', fails: 0, sent: {}, pushed: {}, ...get('syncState', {}) });
+  const patch = (o) => put('syncState', { ...state(), ...o });
+  const target = (c) => `github ${c.repo.toLowerCase()}`;
+  const baseOf = (name, cfg) => { const b = get(`syncBase:${name}`, null); return b?.to === target(cfg) ? b : null; };
+  const parts = (cfg) => Object.entries(PARTS).filter(([name]) => cfg[name] !== false);
+  // 看过的记录和搜索历史变得最勤，收藏多了文件也大，这几种最多 10 分钟传一次。
+  const wait = (name, st) => Date.now() - (st.pushed[name]?.at || 0) < (PARTS[name].slow || st.pushed[name]?.size > 5e5 ? 10 * MIN : 0);
+
+  BM.touch = (keys) => { // 存东西的时候顺手记一笔：哪一份有改动
+    if (!cfgOf()) return;
+    for (const name in PARTS) if (keys.some((k) => PARTS[name].keys.test(k))) put(`syncMod:${name}`, Date.now() + Math.random());
+  };
+  const due = (leaving) => {
+    const cfg = cfgOf(), st = state(), ago = Math.abs(Date.now() - st.at);
+    if (!cfg) return false;
+    if (st.stop) return st.by !== VER; // 停下来等用户处理；脚本更新过就再试一次
+    if (st.err) return ago > Math.min(60, 5 * 2 ** (st.fails - 1)) * MIN; // 出错了就越等越久
+    if (!leaving && ago > 10 * MIN) return true;
+    return parts(cfg).some(([name, p]) => {
+      const mod = get(`syncMod:${name}`, 0), base = baseOf(name, cfg);
+      if (!mod || mod === st.sent[name] || (!leaving && Date.now() - mod < 45e3) || wait(name, st)) return false;
+      if (!base || !p.same(base.data, p.read())) return true;
+      patch({ sent: { ...state().sent, [name]: mod } }); // 改了又改回去，或者只是更新了缓存
+      return false;
+    });
+  };
+
+  // 几个标签页同时开着，只让一个来传。
+  const ME = Math.random().toString(36).slice(2);
+  const lock = async () => {
+    const l = get('syncLock', null), now = Date.now();
+    if (l && l.who !== ME && l.until > now && l.until < now + 4 * MIN) return false;
+    put('syncLock', { who: ME, until: now + 3 * MIN });
+    if (l?.who === ME || globalThis.document?.hidden) return true; // 续一下就行；页面正要关掉时也别等
+    await BM.sleep(60); // 等一下，看有没有别的标签页同时来抢
+    return get('syncLock', null)?.who === ME;
+  };
+
+  async function syncPart(name, p, cloud, revs, cfg, force) {
+    for (let n = 0; ; n++) {
+      const rev = revs[p.file], base = baseOf(name, cfg), hold = !force && wait(name, state());
+      if (rev && rev === base?.prev && Date.now() - (state().pushed[name]?.at || 0) < 5 * MIN) return; // 刚传完，云端还没反应过来，给的是旧版本：别当成有人删了东西
+      const save = (r, d, prev) => put(`syncBase:${name}`, { to: target(cfg), rev: r, prev, data: p.keep(d) }), done = (mod) => patch({ sent: { ...state().sent, [name]: mod } });
+      let m, mod;
+      if (rev && base?.rev === rev) { // 云端没动过
+        m = p.read(); mod = get(`syncMod:${name}`, 0);
+        if (p.same(base.data, m)) return done(mod);
+      } else if (rev) {
+        const theirs = unwrap(p, await cloud.read(p.file, rev)); // 从这句往下到存好为止都不等待，本机的改动插不进来
+        const was = base?.next && p.same(base.next, theirs) ? base.next : base?.data; // 上次其实传上去了，只是页面关得快，没等到回音
+        const mine = p.read(), r = p.merge(was, mine, theirs);
+        p.write(r.m, mine, theirs, cfg); save(rev, theirs);
+        m = r.m; mod = get(`syncMod:${name}`, 0);
+        if (!r.up) return done(mod);
+      } else { // 云端还没有这一份
+        m = p.read(); mod = get(`syncMod:${name}`, 0);
+        if (p.empty(m)) return done(mod);
+      }
+      if (hold) return;
+      try {
+        const text = wrapUp(p, m);
+        put(`syncBase:${name}`, { ...(baseOf(name, cfg) || { to: target(cfg) }), next: p.keep(m) });
+        const now = await cloud.write(p.file, text, rev);
+        save(now, m, rev); done(mod);
+        return patch({ pushed: { ...state().pushed, [name]: { at: Date.now(), size: text.length } } });
+      } catch (e) {
+        if (!e.clash || n >= 2) throw e;
+        revs = await cloud.list(); // 别的电脑抢先存了：拿它的再合一次
+      }
+    }
+  }
+  let busy = null;
+  // 返回 false 表示别的标签页正在同步。出错会记下来，也会抛出来。
+  BM.syncNow = (force) => (busy ||= (async () => {
+    const cfg = cfgOf();
+    if (!cfg || !(await lock())) return false;
+    try {
+      const cloud = github(cfg), revs = await cloud.list();
+      for (const [name, p] of parts(cfg)) { await lock(); await syncPart(name, p, cloud, revs, cfg, force); }
+      patch({ at: Date.now(), ok: Date.now(), err: '', stop: false, fails: 0, told: false });
+      return true;
+    } catch (e) {
+      patch({ at: Date.now(), err: e.message, stop: !!e.stop, by: VER, fails: state().fails + 1 });
+      throw e;
+    } finally { if (get('syncLock', null)?.who === ME) GM_deleteValue('syncLock'); }
+  })().finally(() => (busy = null)));
+
+  BM.startSync = () => {
+    const go = (leaving) => due(leaving) && BM.syncNow().catch(() => {});
+    const tick = () => {
+      if (document.hidden) return;
+      const st = state();
+      // 要用户处理的，或者一整天都没成功的，说一声；同一件事只说一次。
+      if (cfgOf() && st.err && !st.told && (st.stop || Date.now() - st.ok > 1440 * MIN) && BM.say) { patch({ told: true }); BM.say(`自动同步停了：${st.err}（面板 → 设置 → 自动同步）`, true); }
+      go();
+    };
+    setTimeout(tick, 3000);
+    setInterval(tick, 20000);
+    document.addEventListener('visibilitychange', () => (document.hidden ? go(true) : tick())); // 切走或关掉时，把还没传的先传了
+  };
+
+  // ---------- 设置页里的一栏 ----------
+  BM.syncBox = (F) => {
+    const cur = cfgOf() || {}, link = (href, t) => h('a', { href, target: '_blank', rel: 'noopener' }, t);
+    const input = (key, props) => h('input', { type: 'text', value: cur[key] || '', autocomplete: 'off', spellcheck: false, ...props });
+    const repo = input('repo', { placeholder: '用户名/booru-mate-data' }), token = input('token', { type: 'password', placeholder: 'github_pat_…' });
+    const ck = (key) => h('input', { type: 'checkbox', checked: cur[key] !== false, onchange: () => { const c = cfgOf(); if (c) put('sync', { ...c, seen: seen.checked, history: past.checked }); } }), seen = ck('seen'), past = ck('history');
+    const go = h('button', { class: 'main', type: 'button' }), off = h('button', { type: 'button' }, '断开'), msg = h('span', { role: 'status' });
+    const say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'bad' : 'dim'; };
+    const status = () => { const st = state(), d = new Date(st.ok); if (cfgOf()) say(st.err || (st.ok ? `上次同步 ${d.getMonth() + 1} 月 ${d.getDate()} 日 ${d.toTimeString().slice(0, 5)}` : ''), !!st.err); };
+    const draw = () => { off.hidden = !cfgOf(); go.textContent = cfgOf() ? '立即同步' : '连接并同步'; };
+    // 从输入框读出一份配置；少填了就抛错。
+    const read = () => {
+      const name = repo.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/(\.git)?\/*$/, '');
+      if (!/^[\w.-]+\/[\w.-]+$/.test(name)) throw new Error('仓库要写成「用户名/仓库名」');
+      if (!token.value.trim()) throw new Error('还没填令牌');
+      return { repo: name, token: token.value.trim(), seen: seen.checked, history: past.checked };
+    };
+    const run = async () => {
+      go.disabled = true;
+      say('正在同步…');
+      try {
+        const cfg = read(), old = cfgOf();
+        if (sig(cfg) !== sig(old)) {
+          await github(cfg).check(); // 连得上才存
+          put('sync', cfg);
+          put('syncState', old && target(old) === target(cfg) ? { ...state(), err: '', stop: false, fails: 0, told: false } : {});
+        }
+        if (await BM.syncNow(true)) status(); else say('别的标签页正在同步，等一下再点');
+      } catch (e) { say(e.message, true); }
+      go.disabled = false;
+      draw();
+    };
+    go.onclick = run;
+    off.onclick = () => {
+      for (const k of keysOf('sync')) GM_deleteValue(k);
+      token.value = '';
+      draw();
+      say('已断开。本机和 GitHub 上的数据都还在');
+    };
+    draw();
+    status();
+    return [h('h2', {}, '自动同步'), h('p', {}, '关注、本地收藏、预设和设置自动存到你自己的 GitHub 私有仓库。别的电脑上装好脚本，在这里填同样的信息就能接上，两边的改动会合并。API 密钥和这里填的令牌不会上传。'),
+      F('仓库', repo, ['还没有就先', link('https://github.com/new?name=booru-mate-data&visibility=private', '新建一个'), '，选 Private（私有）']),
+      F('令牌', token, [link('https://github.com/settings/personal-access-tokens/new?name=booru-mate&description=booru-mate+sync&expires_in=366&contents=write', '生成一个'), '：Repository access 选「Only select repositories」，勾上这个仓库，别的不用改。令牌一年后到期，到时会提醒']),
+      F('这些也同步', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过的记录'), h('label', { class: 'sw' }, past, '搜索历史')), '开关只管这台电脑。关掉后不再上传，已经传上去的要自己到 GitHub 删：看过的记录是 seen.json，搜索历史是 history.json'),
+      h('div', { class: 'acts' }, go, off, msg)];
+  };
+})();

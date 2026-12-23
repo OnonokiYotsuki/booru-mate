@@ -116,3 +116,26 @@ test('关注：Gelbooru 按编号推算日期', () => {
   assert.ok(BM.whenOf({ site: 'gelbooru.com', id: 99e6 }) <= Date.now());
   assert.equal(BM.whenOf({ site: 'gelbooru.com', id: 5, created: 7 }), 7);
 });
+
+test('看过的记录：没有上限，不重复，只读用得到的块', () => {
+  for (const k in mem) if (k.startsWith('seen:')) delete mem[k];
+  const P = (site, id) => ({ site, id, key: `${site}:${id}` });
+  for (let id = 1; id <= 60000; id += 3) BM.act.seen('yande.re', id);
+  BM.act.seen('yande.re', 1); BM.act.seen('gelbooru.com', 15542153); BM.act.seen('yande.re', '65535'); BM.act.seen('yande.re', 32767); BM.act.seen('yande.re', 32768);
+  const all = Object.entries(mem).filter(([k]) => k.startsWith('seen:yande.re:')), n = all.reduce((a, [, v]) => a + v.length, 0);
+  assert.equal(n, 20000 + 2); // 32767 本来就在里面；早就超过原来的 8000
+  assert.deepEqual(BM.seenAmong([1, 2, 4, 32767, 32768, 59998, 59999, 65535].map((id) => P('yande.re', id))), [1, 4, 32767, 32768, 59998, 65535].map((id) => `yande.re:${id}`));
+  assert.deepEqual(BM.seenAmong([P('gelbooru.com', 15542153), P('yande.re', 15542153)]), ['gelbooru.com:15542153']);
+  for (const [, v] of all) assert.equal(new TextDecoder().decode(new TextEncoder().encode(JSON.parse(JSON.stringify(v)).normalize('NFC'))), v, '存成文件再读回来不走样');
+});
+test('看过的记录：旧格式自动转换；导入备份是并进来', () => {
+  for (const k in mem) if (k.startsWith('seen:')) delete mem[k];
+  mem['seen:yande.re'] = ['5', '40000', '5']; mem['seen:localhost:8080'] = ['7'];
+  BM.act.seen('yande.re', 6);
+  BM.fixSeen();
+  assert.deepEqual(Object.keys(mem).filter((k) => k.startsWith('seen:')).sort(), ['seen:localhost:8080:0', 'seen:yande.re:0', 'seen:yande.re:1']);
+  const seen = (ids) => BM.seenAmong(ids.map((id) => ({ site: 'yande.re', id, key: id })));
+  assert.deepEqual(seen([5, 6, 7, 40000]), [5, 6, 40000]);
+  BM.mergeSeen({ 'seen:yande.re': ['7'], 'seen:yande.re:0': mem['seen:yande.re:0'] });
+  assert.deepEqual(seen([5, 6, 7, 40000]), [5, 6, 7, 40000]); assert.equal(mem['seen:yande.re:0'].length, 3);
+});

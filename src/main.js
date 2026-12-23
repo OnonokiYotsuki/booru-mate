@@ -13,6 +13,7 @@
     stop();
   }
   await BM.loadSettings();
+  BM.fixSeen();
   const narrow = Math.min(innerWidth, screen.width) <= 760;
 
   // ---------- 抢在页面前面 ----------
@@ -69,9 +70,10 @@
     for (let i = 0; i < 10 && innerWidth > 760; i++) await BM.sleep(30);
   };
   if (narrow && hub) await fitPhone();
-  if (hub) { root.dataset.booruMate = '1'; return BM.runHub(); }
+  if (hub) { root.dataset.booruMate = '1'; BM.startSync(); return BM.runHub(); }
   addEventListener('hashchange', () => BM.isHub() && location.reload());
   if (off) return;
+  BM.startSync();
   site.base = location.origin;
   const e = BM.engineOf(site), $ = (s) => { for (const x of s ? s.split(/,\s*/) : []) { const el = document.querySelector(x); if (el) return el; } return null; };
 

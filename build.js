@@ -1,13 +1,13 @@
 // 把 src/ 合成一个可直接装进油猴的脚本：node build.js
 const fs = require('fs'), path = require('path'), at = (...p) => path.join(__dirname, ...p);
-const VERSION = '0.3.1';
-const FILES = ['core', 'query', 'engines', 'dict', 'source', 'same', 'styles', 'local', 'subs', 'download', 'panel', 'grid', 'viewer', 'app', 'hub-css', 'feed', 'hub', 'main'];
+const VERSION = '0.3.2';
+const FILES = ['core', 'query', 'engines', 'dict', 'source', 'same', 'styles', 'local', 'subs', 'sync', 'download', 'panel', 'grid', 'viewer', 'app', 'hub-css', 'feed', 'hub', 'main'];
 globalThis.document = undefined;
 for (const f of ['core', 'query', 'engines']) require(at('src', f + '.js'));
 const hosts = globalThis.BM.SITES.map((s) => s.host);
 const icon = fs.readFileSync(at('src/styles.js'), 'utf8').match(/BM\.ICON = '([^']+)'/)[1];
 // 图片和接口所在的域名；写主域名就包含子域名。最后的 * 让油猴在遇到新站点时询问，而不是直接拒绝。
-const connect = [...new Set(hosts.map((h) => h.replace(/^(danbooru|safebooru)\.donmai/, 'donmai'))), 'aibooru.download', '*'];
+const connect = [...new Set(hosts.map((h) => h.replace(/^(danbooru|safebooru)\.donmai/, 'donmai'))), 'aibooru.download', 'api.github.com', '*'];
 const head = [
   ['name', 'Booru 伴侣'], ['namespace', 'booru-mate'], ['version', VERSION], ['author', 'booru-mate'],
   ['description', '给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、关注和批量下载'],

@@ -105,15 +105,18 @@
       for (const k of keys === null ? GM_listValues() : [].concat(keys)) { const v = GM_getValue(k); if (v !== undefined) out[k] = v; }
       return out;
     },
-    set(obj) { for (const k in obj) GM_setValue(k, obj[k]); },
-    remove(keys) { for (const k of [].concat(keys)) GM_deleteValue(k); },
+    set(obj) { for (const k in obj) GM_setValue(k, obj[k]); BM.touch(Object.keys(obj)); },
+    remove(keys) { for (const k of [].concat(keys)) GM_deleteValue(k); BM.touch([].concat(keys)); },
   };
+  BM.touch = () => {}; // 哪些键刚改过，sync.js 会接过去
+  const hooks = {};
   BM.store = {
     async get(key, def) { const v = GM_getValue(key); return v === undefined ? def : v; },
-    async set(key, val) { GM_setValue(key, val); },
+    async set(key, val) { GM_setValue(key, val); BM.touch([key]); },
     // 读和写之间不等待，别的标签页插不进来，不会互相盖掉。
-    update(key, def, fn) { const v = GM_getValue(key), n = fn(v === undefined ? def : v); GM_setValue(key, n); return n; },
-    on(key, fn) { if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(key, (k, old, val) => fn(val, old)); },
+    update(key, def, fn) { const v = GM_getValue(key), n = fn(v === undefined ? def : v); GM_setValue(key, n); BM.touch([key]); return n; },
+    fire(key, val) { for (const fn of hooks[key] || []) fn(val); },
+    on(key, fn) { (hooks[key] ||= []).push(fn); if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(key, (k, old, val) => fn(val, old)); },
   };
   BM.loadSettings = async () => {
     Object.assign(BM.settings, await BM.store.get('settings', {}));
@@ -124,17 +127,20 @@
   BM.saveSettings = async (patch) => {
     Object.assign(BM.settings, patch);
     BM.store.update('settings', {}, (cur) => ({ ...cur, ...patch }));
+    BM.stampSettings(Object.keys(patch));
   };
+  // 每项设置记下改的时间，几台电脑同步时后改的算数。
+  BM.stampSettings = (keys) => BM.store.update('setAt', {}, (cur) => ({ ...cur, ...Object.fromEntries(keys.map((k) => [k, Date.now()])) }));
   // 开新标签页走油猴接口：中间等过网络请求时，window.open 会被当成弹窗拦掉。
   BM.openTab = (url) => { if (typeof GM_openInTab === 'function') GM_openInTab(url, { active: true, insert: true, setParent: true }); else open(url, '_blank', 'noopener'); };
 
   // ---------- 网络 ----------
   // 本站请求用 fetch（带登录状态）；别的站只能走油猴的跨域接口。两边返回同样的 {status, ok, body}。
-  const gmFetch = (url, { signal, headers, ms, blob, onprogress }) => new Promise((ok, no) => {
+  const gmFetch = (url, { signal, headers, ms, blob, onprogress, method = 'GET', data, own }) => new Promise((ok, no) => {
     const host = new URL(url).host, stop = () => { req?.abort?.(); no(new DOMException('已取消', 'AbortError')); };
     const fail = (e) => no(Object.assign(new Error(/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) ? `油猴没有放行 ${host}。弹出询问时选「总是允许」，再重试` : `连不上 ${host}，检查一下网络`), { net: !/connect list|blacklist|refused to connect|not permitted|denied/i.test(`${e?.error || ''} ${e?.statusText || ''}`) }));
     const req = GM_xmlhttpRequest({
-      method: 'GET', url, headers, timeout: ms, responseType: blob ? 'blob' : 'text', onprogress,
+      method, url, headers, data, timeout: ms, responseType: blob ? 'blob' : 'text', onprogress, ...(own ? { anonymous: true, nocache: true } : {}),
       onload: (r) => ok({ status: r.status, ok: r.status >= 200 && r.status < 300, body: blob ? r.response : r.responseText ?? r.response ?? '' }),
       onerror: fail, ontimeout: () => no(new Error(`${host} 等了 ${ms / 1000} 秒没有回应`)), onabort: () => no(new DOMException('已取消', 'AbortError')),
     });
@@ -158,6 +164,11 @@
       signal?.throwIfAborted();
       return fn();
     }
+  };
+  // 自动同步用：不带 cookie、不用浏览器缓存，内容一律按 UTF-8 读。
+  BM.send = async (url, opt) => {
+    const r = await gmFetch(url, { ms: 120000, ...opt, blob: true, own: true }), b = r.body; // 成功时是 Blob；404 之类失败的回复，油猴给的是文字
+    return { ...r, body: typeof b === 'string' ? b : typeof b?.text === 'function' ? await b.text() : '' };
   };
   // 图片文件放在各站的 CDN 上，一律走跨域接口。
   // Gelbooru 的图片服务器要看到请求来自它自己的页面才给图，否则转到一个网页。

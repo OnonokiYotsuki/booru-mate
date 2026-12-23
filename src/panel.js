@@ -172,7 +172,8 @@
     }
     buildBlack() {
       const { app } = this;
-      const bl = h('textarea', { rows: 5, spellcheck: 'false', 'aria-label': '黑名单', placeholder: '一行一条规则\nmonochrome\nguro\nfurry rating:e', onchange: () => app.savePref({ blacklist: bl.value }) });
+      let from = BM.settings.blacklist; // 开始改的时候是什么样
+      const bl = h('textarea', { rows: 5, spellcheck: 'false', 'aria-label': '黑名单', placeholder: '一行一条规则\nmonochrome\nguro\nfurry rating:e', onfocus: () => (from = bl.value), onchange: () => { const v = BM.mergeBlacklist(from, bl.value, BM.settings.blacklist); bl.value = from = v; app.savePref({ blacklist: v }); } });
       this.syncs.push(() => { if (this.root.activeElement !== bl) bl.value = BM.settings.blacklist; });
       const black = { class: 'def' };
       return this.fold('屏蔽', () => { const n = BM.parseBlacklist(BM.settings.blacklist).length; return n ? `${n} 条黑名单` : '没有黑名单'; },

@@ -3,8 +3,39 @@
   const BM = globalThis.BM, DAN = BM.SITES[0], { store } = BM;
   const pageOf = async (site, state) => { const src = new BM.SiteSource(site, BM.http), plan = await src.plan(state); return { src, plan, r: await src.page(plan, 1) }; };
 
+  // 看过的记录：每张图只占一个字符，所以不设上限。图的编号每 32768 个分一块，在块里的位置换成一个字符，存进这一块的字符串。
+  // 看一张只改一小块，打开页面也只读用得到的几块。字符取 U+3400 往后这一段，存取和导出都不会走样。
+  const SPAN = 32768, FROM = 0x3400;
+  const cell = (site, id) => [`seen:${site}:${Math.floor(id / SPAN)}`, String.fromCharCode(FROM + (id % SPAN))];
+  const addSeen = (key, chars) => store.update(key, '', (s) => { let out = s; for (const c of chars) if (!out.includes(c)) out += c; return out; });
+  // 这些图里哪些看过，返回图的 key。
+  BM.seenAmong = (posts) => {
+    const at = posts.map((p) => cell(p.site, p.id)), got = BM.kv.get([...new Set(at.map((x) => x[0]))]);
+    return posts.filter((p, i) => got[at[i][0]]?.includes(at[i][1])).map((p) => p.key);
+  };
+  // 并入备份里的记录。
+  BM.mergeSeen = (data) => {
+    for (const [k, v] of Object.entries(data)) {
+      if (typeof v === 'string') { addSeen(k, v); continue; }
+      const by = {}; // 0.3.1 以前：一个站一份编号列表
+      for (const id of v) { const [key, c] = cell(k.slice(5), +id); by[key] = (by[key] || '') + c; }
+      for (const key in by) addSeen(key, by[key]);
+    }
+  };
+  // 旧格式转成新格式，每次打开顺带看一眼。
+  BM.fixSeen = () => {
+    const old = GM_listValues().filter((k) => k.startsWith('seen:') && Array.isArray(GM_getValue(k)));
+    if (!old.length) return;
+    BM.mergeSeen(BM.kv.get(old));
+    BM.kv.remove(old);
+  };
+
+  // 清空也要同步出去，所以记下时间。
+  BM.clearSeen = () => { BM.kv.remove(GM_listValues().filter((k) => k.startsWith('seen:'))); BM.store.set('clearSeen', Date.now()); };
+  BM.clearHistory = () => { BM.kv.remove('history'); BM.store.set('clearHistory', Date.now()); };
+
   BM.act = {
-    seen: (site, id) => store.update(`seen:${site}`, [], (l) => (l.includes(id) ? l : [...l, id].slice(-8000))),
+    seen: (site, id) => addSeen(...cell(site, id)),
     star(add, posts) {
       if (add) BM.kv.set(Object.fromEntries(posts.map((p) => [`c:${p.site}:${p.id}`, { ...p, savedAt: Date.now() }])));
       else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));
