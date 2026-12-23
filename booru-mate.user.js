@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.10
+// @version      0.3.11
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -726,7 +726,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     },
     dom: {
       detect: (doc) => doc.body?.dataset.currentUserId !== undefined && !!doc.querySelector('#search-box'),
-      native: ['#posts'], gridBefore: '#posts', panelBefore: '#search-box', hide: ['#search-box'], tagList: ['#tag-list', '#tag-box'],
+      native: ['#posts'], gridBefore: '#posts', head: { row: '#post-sections', keep: '#show-excerpt-link', drop: '.popup-menu, .mobile-only', body: '#excerpt' }, panelBefore: '#search-box', hide: ['#search-box'], tagList: ['#tag-list', '#tag-box'],
       css: '@media(min-width:660px){#sidebar{width:280px!important;max-width:280px!important;flex:none!important}}',
     },
   };
@@ -4668,7 +4668,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const site = BM.siteOf(location.host), e = site && BM.engineOf(site), list = site && BM.readListUrl(site, location.href);
     if (!list || BM.settings.disabled[site.host] || BM.settings.layout === 'native') return;
     site.base = location.origin;
-    BM.addCss(document, `${e.dom.css}\nhtml[data-bm-wait] :is(${[...e.dom.native, ...e.dom.hide, ...e.dom.tagList, ...(narrow && e.dom.side ? [e.dom.side] : [])].join()}){visibility:hidden!important}`);
+    BM.addCss(document, `${e.dom.css}\nhtml[data-bm-wait] :is(${[...e.dom.native, ...e.dom.hide, ...e.dom.tagList, ...(e.dom.head ? [e.dom.head.row, e.dom.head.body] : []), ...(narrow && e.dom.side ? [e.dom.side] : [])].join()}){visibility:hidden!important}`);
     root.dataset.bmWait = '';
     const st = sticky(list);
     if (st.order === 'random' || (e.counts && st.tags.length + !!st.order > 2) || st.tags.some(BM.hasCJK) || (e.useApi && !e.useApi(site))) return;
@@ -4770,12 +4770,21 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const natives = [...new Set([...(side ? [side] : []), ...e.dom.native.flatMap((s) => [...document.querySelectorAll(s)]), anchor])];
     BM.addCss(document, `${e.dom.css}\n[data-bm-off]{display:none!important}${side ? '\n#post-list,#container{display:block!important}#post-list .content{margin:0!important;width:auto!important;float:none!important;padding:0 6px!important}' : ''}`);
     const off = (els, on) => { for (const x of els) x.toggleAttribute('data-bm-off', on); };
+    // 图墙上方原站自己的一行（Danbooru 的「图片、尺寸、⋯」）管不到图墙，藏掉。搜单个标签时里面有画师资料或百科，只留这个；换了标签就过期了，整行藏掉。
+    const trimHead = (native, tags = list.state.tags) => {
+      const hd = e.dom.head, row = hd && $(hd.row);
+      if (!row) return;
+      const stale = !row.querySelector(hd.keep) || JSON.stringify(tags) !== JSON.stringify(list.state.tags);
+      off([row, $(hd.body)].filter(Boolean), !native && stale);
+      off(row.querySelectorAll(hd.drop), !native);
+    };
 
     let moved = false;
     const app = new BM.App({
       site, source, state, canNative: true, canFollow: true,
       onUrl(st, plan, page, replace) {
         const url = source.url(st, plan, page);
+        trimHead(app.native, st.tags);
         if (url === location.href) return;
         moved = true;
         history[replace ? 'replaceState' : 'pushState'](history.state, '', url);
@@ -4784,6 +4793,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
         if (native && moved) return location.reload();
         source.nativeLimit = native ? list.native.per : 0;
         off([...natives, ...lists()], !native);
+        trimHead(native, app.state.tags);
         app.grid.host.hidden = false;
         app.grid.wall.hidden = app.grid.tail.hidden = native;
         if (!native && app.booted) app.search(true);
@@ -4816,6 +4826,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const tuck = (on) => Object.assign(box.style, { height: on ? '0' : '', overflow: on ? 'hidden' : '', visibility: on ? 'hidden' : '' }); // 要留着宽度，图墙按它算列数。配色也写在 style 里，不能整个清掉
     if (!native) { tuck(true); setTimeout(() => app.onFirst && tuck(false), 1500); }
     anchor.before(box);
+    trimHead(native, state.tags);
     app.onFirst = () => {
       app.onFirst = null;
       tuck(false);

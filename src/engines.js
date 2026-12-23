@@ -252,7 +252,7 @@
     },
     dom: {
       detect: (doc) => doc.body?.dataset.currentUserId !== undefined && !!doc.querySelector('#search-box'),
-      native: ['#posts'], gridBefore: '#posts', panelBefore: '#search-box', hide: ['#search-box'], tagList: ['#tag-list', '#tag-box'],
+      native: ['#posts'], gridBefore: '#posts', head: { row: '#post-sections', keep: '#show-excerpt-link', drop: '.popup-menu, .mobile-only', body: '#excerpt' }, panelBefore: '#search-box', hide: ['#search-box'], tagList: ['#tag-list', '#tag-box'],
       css: '@media(min-width:660px){#sidebar{width:280px!important;max-width:280px!important;flex:none!important}}',
     },
   };
