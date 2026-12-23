@@ -153,7 +153,7 @@
         for (const p of posts) {
           const el = document.querySelector(`#post_${p.id}, #p${p.id}, #s${p.id}, article[data-id="${p.id}"]`);
           const box = el?.closest('article, li, .thumb') || el;
-          if (box) { box.toggleAttribute('data-bm-off', !ok.has(p.id)); box.style.opacity = BM.settings.seen === 'dim' && app.isSeen(p) ? '.45' : ''; }
+          if (box) { box.toggleAttribute('data-bm-off', !ok.has(p.id)); box.style.opacity = app.faded(p) ? '.45' : ''; }
         }
       },
     });

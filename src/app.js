@@ -261,15 +261,17 @@
     // ---------- 看过 / 收藏 标记 ----------
     async loadMarks(posts) {
       const got = BM.kv.get(posts.map((p) => `c:${p.key}`));
-      // seenBefore 只算打开这一页之前看过的：选了「隐藏看过的」时，刚看完的图不会当场消失。
+      // seenBefore 只算打开这一页之前看过的：选了「隐藏」时，刚看完的图先变淡，刷新网页后才隐藏。
       for (const k of BM.seenAmong(posts)) if (!this.seen.has(k)) { this.seen.add(k); this.seenBefore.add(k); }
       for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
     }
     isSeen(p) { return this.seen.has(p.key); }
+    faded(p) { return BM.settings.seen !== 'off' && this.isSeen(p); }
     markSeen(p) {
       if (BM.settings.seen === 'off' || this.isSeen(p)) return;
       this.seen.add(p.key);
       BM.act.seen(p.site, p.id);
+      if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this); else this.grid.refresh(p); // 当场变淡
     }
     async star(posts) {
       const add = posts.some((p) => !this.starred.has(p.key));

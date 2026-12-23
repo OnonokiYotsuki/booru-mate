@@ -124,7 +124,7 @@
     refresh(p) {
       const c = this.cards.get(p.key), { app } = this;
       if (!c) return;
-      c.classList.toggle('seen', BM.settings.seen === 'dim' && app.isSeen(p));
+      c.classList.toggle('seen', app.faded(p));
       c.classList.toggle('blur', !!p.blur);
       c.classList.toggle('sel', app.picked.has(p.key));
       const star = app.starred.has(p.key);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.3.2
+// @version      0.3.3
 // @author       booru-mate
 // @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、关注和批量下载
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -2575,7 +2575,7 @@ summary:hover{color:var(--fg)}
       return this.fold('显示', now,
         this.row('布局', this.set(this.pref('瀑布流', 'layout', 'masonry', def), this.pref('方格', 'layout', 'square', def), app.canNative && this.pref('原站', 'layout', 'native', { ...def, title: '用站点自己的排版，筛选仍然有效' }))),
         this.row('列数', h('div', { class: 'set step' }, h('button', { type: 'button', 'aria-label': '少一列', onclick: () => step(-1) }, '−'), cols, h('button', { type: 'button', 'aria-label': '多一列', onclick: () => step(1) }, '+'))),
-        this.row('看过', this.set(this.pref('淡化', 'seen', 'dim', def), this.pref('隐藏', 'seen', 'hide', def), this.pref('不标记', 'seen', 'off', { ...def, title: '看过的图照常显示，也不再记录' }))),
+        this.row('看过', this.set(this.pref('淡化', 'seen', 'dim', def), this.pref('隐藏', 'seen', 'hide', { ...def, title: '看完先变淡，刷新网页后就不再显示' }), this.pref('不标记', 'seen', 'off', { ...def, title: '看过的图照常显示，也不再记录' }))),
         this.row('每页', h('div', { class: 'duo' }, sel('limit', [[20, '20 张'], [40, '40 张'], [60, '60 张'], [100, '100 张']], '每次加载多少'), sel('quality', [['auto', '画质自动'], ['low', '省流量'], ['high', '高清预览']], '缩略图画质'))),
         this.row('点图', sel('openIn', [['viewer', '打开看图器'], ['page', '打开原站页面']], '点击图片时')),
         ck('滚到底自动加载', 'infinite'), ck('鼠标悬停播放视频', 'hoverPlay'), ck('标签显示中文', 'tagZh'), app.site && ck('站点界面翻成中文（刷新生效）', 'uiZh'));
@@ -2901,7 +2901,7 @@ summary:hover{color:var(--fg)}
     refresh(p) {
       const c = this.cards.get(p.key), { app } = this;
       if (!c) return;
-      c.classList.toggle('seen', BM.settings.seen === 'dim' && app.isSeen(p));
+      c.classList.toggle('seen', app.faded(p));
       c.classList.toggle('blur', !!p.blur);
       c.classList.toggle('sel', app.picked.has(p.key));
       const star = app.starred.has(p.key);
@@ -3583,15 +3583,17 @@ summary:hover{color:var(--fg)}
     // ---------- 看过 / 收藏 标记 ----------
     async loadMarks(posts) {
       const got = BM.kv.get(posts.map((p) => `c:${p.key}`));
-      // seenBefore 只算打开这一页之前看过的：选了「隐藏看过的」时，刚看完的图不会当场消失。
+      // seenBefore 只算打开这一页之前看过的：选了「隐藏」时，刚看完的图先变淡，刷新网页后才隐藏。
       for (const k of BM.seenAmong(posts)) if (!this.seen.has(k)) { this.seen.add(k); this.seenBefore.add(k); }
       for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
     }
     isSeen(p) { return this.seen.has(p.key); }
+    faded(p) { return BM.settings.seen !== 'off' && this.isSeen(p); }
     markSeen(p) {
       if (BM.settings.seen === 'off' || this.isSeen(p)) return;
       this.seen.add(p.key);
       BM.act.seen(p.site, p.id);
+      if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this); else this.grid.refresh(p); // 当场变淡
     }
     async star(posts) {
       const add = posts.some((p) => !this.starred.has(p.key));
@@ -4224,7 +4226,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
         for (const p of posts) {
           const el = document.querySelector(`#post_${p.id}, #p${p.id}, #s${p.id}, article[data-id="${p.id}"]`);
           const box = el?.closest('article, li, .thumb') || el;
-          if (box) { box.toggleAttribute('data-bm-off', !ok.has(p.id)); box.style.opacity = BM.settings.seen === 'dim' && app.isSeen(p) ? '.45' : ''; }
+          if (box) { box.toggleAttribute('data-bm-off', !ok.has(p.id)); box.style.opacity = app.faded(p) ? '.45' : ''; }
         }
       },
     });
