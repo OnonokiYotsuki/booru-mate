@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.1.0
+// @version      0.2.0
 // @author       booru-mate
 // @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、追更和批量下载
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -95,6 +95,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
     check: 'm9.5 17.4-5-5L6 11l3.5 3.5L18 6l1.5 1.4-10 10Z',
     pin: 'M9 3h6v2l-1 1v5l3 3v2h-4v5l-1 1-1-1v-5H7v-2l3-3V6L9 5V3Z',
+    mark: 'M6 3h12v18l-6-4.5L6 21V3Z',
     dice: 'M5 5h14v14H5V5Zm3 2a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 8 7Zm8 0a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 16 7Zm-4 3.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM8 14a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 8 14Zm8 0a1.4 1.4 0 1 0 0 2.9 1.4 1.4 0 0 0 0-2.9Z',
     info: 'M11 10h2v8h-2zM11 6h2v2h-2zM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16Z',
     grid: 'M4 4h7v9H4zM13 4h7v5h-7zM4 15h7v5H4zM13 11h7v9h-7z',
@@ -1272,7 +1273,7 @@ mammal 哺乳动物|canid 犬科|canine 犬|felid 猫科|feline 猫科动物|ant
   BM.CSS = `
 :host{all:initial;display:block;font:13px/1.45 "Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;color:var(--fg);
  --ctl:color-mix(in srgb,var(--fg) 10%,var(--bg));--ctl2:color-mix(in srgb,var(--fg) 18%,var(--bg));--line:color-mix(in srgb,var(--fg) 17%,var(--bg));--dim:color-mix(in srgb,var(--fg) 66%,var(--bg));
- --t-artist:#d9534f;--t-copyright:#a85fd0;--t-character:#2fa84a;--t-species:#d9702b;--t-general:var(--fg);--t-meta:#b98a1d}
+ --t-artist:#d9534f;--t-copyright:#a85fd0;--t-character:#2fa84a;--t-species:#d9702b;--t-general:var(--acc);--t-meta:#b98a1d}
 :host([data-dark]){--t-artist:#ff8a8b;--t-copyright:#c797ff;--t-character:#4fd268;--t-species:#ffa06b;--t-meta:#ead084}
 :host([hidden]),[hidden]{display:none!important}
 *,*::before,*::after{box-sizing:border-box}
@@ -1298,59 +1299,90 @@ svg{flex:none}
 .dim{color:var(--dim)}
 .t-artist{color:var(--t-artist)}.t-copyright{color:var(--t-copyright)}.t-character{color:var(--t-character)}.t-species{color:var(--t-species)}.t-general{color:var(--t-general)}.t-meta{color:var(--t-meta)}
 
-/* ---- 筛选面板 ---- */
-.panel{background:color-mix(in srgb,var(--fg) 5%,var(--bg));border:1px solid var(--line);border-radius:8px;padding:10px;margin:0 0 14px;container-type:inline-size;text-align:left}
-.search{position:relative;margin-bottom:10px}
-.sbox{display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:var(--ctl);border:1px solid var(--line);border-radius:6px;padding:4px 34px 4px 5px;min-height:34px;cursor:text}
-.sbox:focus-within{border-color:var(--acc)}
-.sbox input{flex:1 1 70px;width:70px;background:none;border:0;padding:0 3px;height:24px;outline:none}
-.sbox .go{position:absolute;right:4px;top:4px;height:26px;width:28px;padding:0;background:var(--acc);color:var(--on)}
-.chip{display:inline-flex;align-items:center;max-width:100%;height:24px;border-radius:4px;background:color-mix(in srgb,var(--acc) 20%,var(--bg));padding:0 0 0 7px;overflow:hidden}
-.chip b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
-.chip.neg{background:color-mix(in srgb,#d33 24%,var(--bg))}.chip.neg b{text-decoration:line-through;text-decoration-thickness:1px}
+/* ---- 筛选面板：照站点自己的侧栏来。不加框，粗体小标题，选项是链接色的文字；只有真正生效的条件才有底色 ---- */
+.panel{--h:23px;--edge:color-mix(in srgb,var(--fg) 38%,var(--bg));--no:color-mix(in srgb,#e0322d 26%,var(--bg));font:var(--fs,13px)/1.45 var(--font,"Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif);margin:0 0 16px;text-align:left;container-type:inline-size}
+.panel h3,.panel .tags>summary{display:flex;align-items:center;font-size:1.2em;line-height:1.5;font-weight:700;color:var(--fg);margin:14px 0 3px}
+.panel h3:first-child{margin-top:0}
+.panel h3 .r{margin:0 -5px 0 auto;display:flex;gap:2px;font-size:.834em;font-weight:400}
+.panel button{background:none;color:var(--acc);height:var(--h);padding:0 5px;border-radius:var(--r,3px)}
+.panel button:hover{background:var(--ctl)}
+.panel button[aria-pressed=true]{background:var(--acc);color:var(--on)}
+.panel button.def[aria-pressed=true]{background:none;color:var(--fg);font-weight:700}
+.panel button.dim{color:var(--dim)}
+.panel button.t-artist{color:var(--t-artist)}.panel button.t-copyright{color:var(--t-copyright)}.panel button.t-character{color:var(--t-character)}.panel button.t-species{color:var(--t-species)}.panel button.t-meta{color:var(--t-meta)}
+.panel button[class^=t-][aria-pressed=true]{color:var(--on)}
+.panel :is(input,select,textarea){background:var(--bg);border-color:var(--edge);border-radius:var(--r,3px);height:var(--h)}
+.panel textarea{height:auto}
+.panel input[type=checkbox]{height:14px;width:14px}
+.panel input.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.search{position:relative;margin-bottom:7px}
+.sbox{display:flex;flex-wrap:wrap;gap:3px;align-items:center;background:var(--bg);border:1px solid var(--edge);border-radius:var(--r,3px);padding:3px 32px 3px 3px;min-height:32px;cursor:text}
+.sbox:focus-within{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.panel .sbox input{flex:1 1 70px;width:70px;background:none;border:0;padding:0 3px;height:24px;outline:none}
+.panel .search .go{position:absolute;right:0;top:0;height:32px;width:30px;padding:0;background:none;color:var(--acc)}
+.chip{display:inline-flex;align-items:center;max-width:100%;height:24px;border-radius:var(--r,3px);background:color-mix(in srgb,var(--fg) 9%,var(--bg));padding:0 0 0 6px;overflow:hidden}
+.chip b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.chip.neg{background:var(--no)}.chip.neg b{text-decoration:line-through}
 .chip.or{background:color-mix(in srgb,#2a9d6f 26%,var(--bg))}
 .chip.local{outline:1px dashed var(--acc);outline-offset:-1px}
-.chip button{height:24px;width:20px;padding:0;background:none;border-radius:0;opacity:.7}.chip button:hover{opacity:1;background:var(--ctl2)}
-.drop{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 3px);min-width:270px;background:var(--bg);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0006;overflow:auto;max-height:340px;padding:3px}
+.panel .chip button{height:24px;width:20px;padding:0;border-radius:0;color:var(--dim)}.panel .chip button:hover{color:var(--fg);background:var(--ctl2)}
+.drop{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 2px);min-width:270px;background:var(--bg);border:1px solid var(--edge);border-radius:var(--r,3px);box-shadow:0 6px 18px #0005;overflow:auto;max-height:340px}
 .drop[hidden]{display:none}
-.opt{display:flex;gap:7px;align-items:baseline;padding:4px 7px;border-radius:4px;cursor:pointer}
+.opt{display:flex;gap:7px;align-items:baseline;padding:3px 7px;cursor:pointer}
 .opt[aria-selected=true],.opt:hover{background:var(--ctl2)}
-.opt .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.opt .z{color:var(--dim);white-space:nowrap}.opt .c{margin-left:auto;color:var(--dim);font-size:12px}
-.row{display:grid;grid-template-columns:32px minmax(0,1fr);gap:4px 6px;align-items:start;margin:7px 0}
-.row>.lb{color:var(--dim);line-height:26px;font-size:12px}
-.set{display:flex;flex-wrap:wrap;gap:4px}
-.set button{padding:0 8px}
-.rate{display:flex;gap:4px}.rate button{flex:1;font-weight:600;position:relative;overflow:hidden;padding:0}
-.rate button::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--rc)}
-.duo{display:grid;grid-template-columns:1fr 1fr;gap:4px}
-.age{display:flex;gap:4px;align-items:center}.age input{width:44px;flex:none;text-align:center}.age button{flex:1;padding:0;min-width:0}
-.step{display:inline-flex;align-items:center;background:var(--ctl);border-radius:5px}
-.step button{width:24px;padding:0;background:none}.step output{min-width:34px;text-align:center}
-.note{font-size:12px;line-height:1.5;color:var(--dim);margin:6px 0}
-.note.warn{color:var(--fg);background:color-mix(in srgb,#e0a030 22%,var(--bg));border-radius:5px;padding:5px 8px}
+.opt .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.opt .z{color:var(--dim);white-space:nowrap}.opt .c{margin-left:auto;color:var(--dim);font-size:.92em}
+.row,.fold>summary{display:grid;grid-template-columns:2em minmax(0,1fr);gap:0 13px;align-items:start;margin:3px 0}
+.lb{font-weight:700;line-height:var(--h);white-space:nowrap}
+.set{display:flex;flex-wrap:wrap;gap:1px 2px;margin-left:-5px}
+.set>.in{display:contents}
+.panel .set input{width:150px;margin-left:5px}
+.panel .rate button{color:var(--fg);gap:5px;padding:0 7px 0 5px}
+.rate i{width:9px;height:9px;border-radius:50%;background:var(--rc);border:2px solid var(--rc)}
+.panel .rate button[aria-pressed=true]{background:none;color:var(--fg)}.panel .rate button[aria-pressed=true]:hover{background:var(--ctl)}
+.panel .rate button[aria-pressed=false]{color:var(--dim);text-decoration:line-through}.rate button[aria-pressed=false] i{background:none}
+.panel .no button[aria-pressed=true]{background:var(--no);color:var(--fg);text-decoration:line-through}
+.sh{border:1.5px solid currentColor;border-radius:1px}.sh.land{width:14px;height:9px}.sh.port{width:9px;height:13px}.sh.square{width:11px;height:11px}
+.duo{display:flex;gap:7px;align-items:center}.duo>:is(input,select){flex:1 1 0}.duo:has(>[hidden])>input{max-width:calc(50% - 11px)}
+.age{display:flex;gap:6px;align-items:center}.panel .age input{width:36px;flex:none;text-align:center;padding:0 2px}.age .set{margin:0}
+.step{align-items:center}.step output{min-width:2.4em;text-align:center;font-weight:700;cursor:default}
+.panel .step button{width:23px;padding:0}
+.note{font-size:.92em;line-height:1.5;color:var(--dim);margin:5px 0}
+.set .note{margin:0 0 0 5px;line-height:var(--h)}
+.note.warn{color:var(--fg);background:color-mix(in srgb,#e0a030 22%,var(--bg));border-radius:var(--r,3px);padding:5px 8px}
 details{border-top:1px solid var(--line);margin-top:9px;padding-top:7px}
 summary{cursor:pointer;color:var(--dim);list-style:none;display:flex;align-items:center;gap:5px;line-height:24px;border-radius:4px}
 summary::-webkit-details-marker{display:none}
 summary::before{content:"";border:4px solid transparent;border-left-color:currentColor;margin:0 -1px 0 2px}
 details[open]>summary::before{transform:rotate(90deg);transform-origin:25% 50%}
 summary:hover{color:var(--fg)}
-.ck{display:flex;gap:7px;align-items:center;line-height:26px;cursor:pointer}
-.foot{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
-.foot button{flex:1 1 auto}
-.hubs{display:flex;flex-wrap:wrap;gap:2px;margin-top:6px}.hubs button{flex:1 1 auto}
+.panel details{border:0;margin:0;padding:0}
+.panel summary::before{content:none}
+.panel summary::after{content:"";width:6px;height:6px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 5px 3px auto;flex:none}
+.panel details[open]>summary::after{transform:rotate(225deg);margin-bottom:-3px}
+.fold>summary{grid-template-columns:2em minmax(0,1fr) auto;align-items:center;line-height:var(--h);color:var(--fg);margin:0}.panel .fold{margin:3px 0}
+.fold .val{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fold>summary:hover .val{color:var(--fg)}
+.fold[open]{border-left:2px solid var(--line)!important;padding-left:9px!important;margin:5px 0 9px!important}
+.ck{display:flex;gap:7px;align-items:center;line-height:var(--h);cursor:pointer}
+.hubs{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1px 0;margin:9px 0 0;padding:6px 0;border:solid var(--line);border-width:1px 0}
+.panel .hubs button{padding:0 3px;margin:0 -3px}
 .fresh{font-style:normal;background:#d9443f;color:#fff;border-radius:8px;font-size:11px;line-height:16px;padding:0 5px;margin-left:3px}
-.pre{position:relative}.pre .x{position:absolute;z-index:2;right:-5px;top:-6px;width:16px;height:16px;line-height:1;font-size:12px;padding:0!important;border-radius:50%;background:var(--fg);color:var(--bg);opacity:0;pointer-events:none}.pre:hover .x,.pre .x:focus-visible{opacity:1;pointer-events:auto;transition:opacity .1s .35s}
+.pre{position:relative}.panel .pre .x{position:absolute;z-index:2;right:-5px;top:-6px;width:16px;height:16px;line-height:1;font-size:12px;padding:0;border-radius:50%;background:var(--fg);color:var(--bg);opacity:0;pointer-events:none}.panel .pre:hover .x,.panel .pre .x:focus-visible{opacity:1;pointer-events:auto;transition:opacity .1s .35s}
 .tags h4{font-size:12px;font-weight:600;margin:9px 0 2px;color:var(--dim)}
+.panel .tags h4{font-size:1em;font-weight:700;color:var(--fg);margin:6px 0 0}
 .tg{display:flex;align-items:center;gap:1px;line-height:23px}
 .tg .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;padding-left:3px}
-.tg .n:hover{text-decoration:underline}.tg .n i{font-style:normal;color:var(--dim);margin-left:5px;font-size:12px}
-.tg .c{color:var(--dim);font-size:12px;padding-left:5px}
+.tg .n:hover{text-decoration:underline}.tg .n i{font-style:normal;color:var(--dim);margin-left:5px;font-size:.92em}
+.tg .c{color:var(--dim);font-size:.92em;padding-left:5px}
 .tg button{width:20px;height:21px;padding:0;background:none;color:var(--dim)}.tg button:hover{background:var(--ctl2);color:var(--fg)}
-@container (max-width:215px){.row{grid-template-columns:1fr}.row>.lb{line-height:18px}}
+.tg .pin{opacity:0}.tg:hover .pin,.tg .pin:focus-visible{opacity:1}
+.panel .tg{line-height:20px}.panel .tg button{width:15px;height:20px;padding:0;color:var(--acc)}.panel .tg .pin{width:20px;color:var(--dim)}
+@container (max-width:215px){.row{grid-template-columns:1fr}}
 
 /* ---- 图墙 ---- */
 .bar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;padding:6px 0;margin-bottom:6px;background:var(--bg)}
 .bar .stat{margin-right:auto;color:var(--dim);display:flex;gap:10px;flex-wrap:wrap}.bar .stat b{color:var(--fg);font-weight:600}
+.bar>button{background:none;color:var(--acc);padding:0 7px;border-radius:var(--r,5px)}.bar>button:hover{background:var(--ctl)}.bar>button[aria-pressed=true]{background:var(--acc);color:var(--on)}
 .bar .stat button{height:auto;padding:0;background:none;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
 .wall{display:flex;gap:var(--gap,8px);align-items:flex-start;min-height:60px}
 .col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:var(--gap,8px)}
@@ -1419,7 +1451,7 @@ summary:hover{color:var(--fg)}
 @media(max-width:760px){.vw{grid-template-columns:1fr}.vw .side{position:absolute;right:0;top:0;bottom:0;max-width:84vw}}
 @media(max-width:760px){.pill{left:8px;bottom:74px}.pickbar{width:max-content;padding:7px 9px}.pickbar b{margin-right:2px}}
 /* 触屏没有悬停：操作按钮常显，按钮加大 */
-@media(hover:none){.card .ov{opacity:1}.card .ov button{width:34px;height:32px}.panel button,.bar button,.pickbar button{min-height:32px}.panel .chip button,.panel .pre .x{min-height:0}.vw .nav{display:none}}
+@media(hover:none){.card .ov{opacity:1}.card .ov button{width:34px;height:32px}.panel{--h:32px}.tg .pin{opacity:1}.panel .tg{line-height:30px}.panel .tg button{width:28px;height:30px}.bar button,.pickbar button{min-height:32px}.vw .nav{display:none}}
 @media(prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
 `;
   BM.RC = { g: '#46b36b', s: '#d8b02c', q: '#e07f2f', e: '#d9443f' };
@@ -1448,14 +1480,32 @@ summary:hover{color:var(--fg)}
   // ---------- 取站点配色 ----------
   const rgb = (c) => (c.match(/[\d.]+/g) || []).map(Number);
   const lum = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-  const hosts = new Set();
+  const hosts = new Set(), TYPED = ['t-artist', 't-copyright', 't-character', 't-species', 't-general', 't-meta'];
   let theme = { bg: '#1e1e2c', fg: '#d6d8e4', acc: '#3b9ce8', on: '#fff', dark: true };
   BM.paint = (host) => {
     hosts.add(host);
-    for (const k of ['bg', 'fg', 'acc', 'on']) host.style.setProperty(`--${k}`, theme[k]);
+    for (const k of ['bg', 'fg', 'acc', 'on', 'font', 'fs', 'r', ...TYPED]) theme[k] ? host.style.setProperty(`--${k}`, theme[k]) : host.style.removeProperty(`--${k}`);
     host.toggleAttribute('data-dark', theme.dark);
   };
   BM.setTheme = (t) => { theme = { ...theme, ...t }; for (const h of hosts) h.isConnected || h.parentNode ? BM.paint(h) : hosts.delete(h); };
+  // 字体、字号、圆角和各类标签的颜色，照着站点的侧栏来。颜色的量法：往它的标签列表里放一个假标签，读完就拿走。
+  const readSide = (doc) => {
+    const out = {}, list = doc.querySelector('#tag-sidebar, #tag-list, .tag-list, #tag-box'), box = doc.querySelector('input[name=tags], #tags, #tags-search');
+    const cs = getComputedStyle(list?.querySelector('li') || list || doc.body), px = parseFloat(cs.fontSize);
+    // 站点写的通用字体（sans-serif）后面再接中文字体就轮不到了，先去掉。
+    const font = cs.fontFamily.split(',').map((x) => x.trim()).filter((x) => x && !/^(ui-)?(sans-serif|serif|system-ui|monospace)$/.test(x)).join(', ');
+    out.font = `${font ? font + ', ' : ''}"Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif`;
+    out.fs = `${Math.min(14, Math.max(12, px || 13))}px`;
+    if (box) out.r = `${Math.min(6, parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0)}px`;
+    for (const k of TYPED) out[k] = '';
+    if (!list) return out;
+    const ul = list.matches('ul') ? list : list.querySelector('ul') || list;
+    const look = (cls) => { const li = BM.h('li', { class: cls }, BM.h('a', { href: '#', class: cls }, 'x')); ul.append(li); const c = getComputedStyle(li.firstChild).color; BM.drop(li); return c; };
+    const base = (out['t-general'] = look('tag-type-general tag-type-0'));
+    // 有的站（Safebooru.org）所有标签一个色，那就保留自己的配色，好歹分得清。
+    for (const [k, cls] of [['artist', 'tag-type-artist tag-type-1'], ['copyright', 'tag-type-copyright tag-type-3'], ['character', 'tag-type-character tag-type-4'], ['species', 'tag-type-species'], ['meta', 'tag-type-metadata']]) { const c = look(cls); if (c !== base) out[`t-${k}`] = c; }
+    return out;
+  };
   BM.readTheme = (doc) => {
     let bg = null;
     for (const el of [doc.body, doc.documentElement]) {
@@ -1470,7 +1520,7 @@ summary:hover{color:var(--fg)}
     let acc = link ? rgb(getComputedStyle(link).color).slice(0, 3) : [59, 156, 232];
     if (Math.abs(lum(acc) - lum(bg)) < 0.18 || Math.max(...acc) - Math.min(...acc) < 30) acc = dark ? [77, 163, 236] : [20, 104, 190];
     const s = (c) => `rgb(${c.join(',')})`;
-    return { bg: s(bg), fg: s(fg), acc: s(acc), on: lum(acc) > 0.55 ? '#14151a' : '#fff', dark };
+    return { bg: s(bg), fg: s(fg), acc: s(acc), on: lum(acc) > 0.55 ? '#14151a' : '#fff', dark, ...readSide(doc) };
   };
 })();
 
@@ -1664,7 +1714,7 @@ summary:hover{color:var(--fg)}
 // 左侧筛选面板：搜索框（中文补全）、筛选按钮、预设、当前结果的标签。
 (() => {
   const BM = NS.BM, { h, icon } = BM;
-  const ORDERS = [['', '最新'], ['score', '评分'], ['fav', '收藏'], ['rank', '热度'], ['random', '随机'], ['comment', '评论'], ['updated', '更新'], ['mpixels', '高清'], ['filesize', '大文件']];
+  const ORDERS = [['', '最新'], ['score', '评分'], ['fav', '收藏'], ['rank', '热度'], ['random', '随机'], ['comment', '评论'], ['updated', '更新'], ['mpixels', '像素'], ['filesize', '大小']];
   const toggle = (arr, x) => (arr.includes(x) ? arr.filter((y) => y !== x) : [...arr, x]);
 
   BM.Panel = class {
@@ -1676,15 +1726,25 @@ summary:hover{color:var(--fg)}
       this.root.append((this.el = h('div', { class: 'panel' })));
       this.build();
     }
-    btn(label, get, set, props = {}) {
+    // can() 返回"为什么用不了"：用不了的选项直接不显示，除非它正开着（从网址或别的站带过来的），那要留着让人关掉。
+    btn(label, get, set, { can, ...props } = {}) {
       const b = h('button', { type: 'button', ...props, onclick: (e) => set(e) }, label);
       this.syncs.push(() => {
-        b.setAttribute('aria-pressed', String(!!get()));
-        if (props.can) { const why = props.can(); b.disabled = !!why; b.title = why || props.title || ''; }
+        const on = !!get(), why = can?.();
+        b.setAttribute('aria-pressed', String(on));
+        b.hidden = !!why && !on;
+        b.title = why || props.title || '';
       });
       return b;
     }
     row(label, ...kids) { return h('div', { class: 'row' }, h('span', { class: 'lb' }, label), h('div', {}, ...kids)); }
+    set(...kids) { return h('div', { class: 'set' }, ...kids); }
+    // 折叠的一行：收起时也写着现在的值，不用点开看。
+    fold(label, value, ...kids) {
+      const v = h('span', { class: 'val' });
+      this.syncs.push(() => (v.textContent = value()));
+      return h('details', { class: 'fold' }, h('summary', {}, h('span', { class: 'lb' }, label), v), ...kids);
+    }
 
     build() {
       const { app, el } = this, st = () => app.state, set = (p) => app.setState(p);
@@ -1693,115 +1753,117 @@ summary:hover{color:var(--fg)}
       const site = app.site; // 聚合页没有单一站点
       const eng = site && BM.engineOf(site);
       const name = site ? site.short : '这些来源';
+      const sup = () => app.source.supports();
 
-      // 搜索框
+      // ---------- 搜索 ----------
       this.search = new SearchBox(app);
       this.syncs.push(() => this.search.sync());
-      el.append(this.search.el);
       this.note = h('div', {});
       this.syncs.push(() => this.syncNote());
-      el.append(this.note);
-
-      // 预设
-      this.presets = h('div', { class: 'set' });
-      this.renderPresets();
-      el.append(this.row('预设', this.presets));
-
-      // 常用标签
-      this.pinned = h('div', { class: 'set' });
+      this.pinned = h('div', { class: 'in' });
+      this.presets = h('div', { class: 'in' });
       this.syncs.push(() => this.renderPinned());
-      el.append(this.row('常用', this.pinned));
+      this.saveBtn = h('button', { type: 'button', title: '把当前标签和筛选存成一个按钮，放在「常用」里', onclick: () => this.askPreset() }, '存为预设');
+      el.append(h('h3', {}, '搜索', h('span', { class: 'r' }, this.saveBtn)), this.search.el, this.note, this.row('常用', this.set(this.pinned, this.presets)));
+      this.renderPresets();
 
-      // 分级
+      // ---------- 筛选 ----------
+      const clear = h('button', { type: 'button', title: '清空筛选，保留标签', onclick: () => set({ ...BM.emptyState(), tags: st().tags }) }, '清空');
+      this.syncs.push(() => (clear.hidden = !Object.keys(app.filtersOnly()).length));
+      el.append(h('h3', {}, '筛选', h('span', { class: 'r' }, clear,
+        this.btn('保持筛选', () => BM.settings.sticky, () => app.savePref({ sticky: !BM.settings.sticky, stickyState: BM.settings.sticky ? null : app.filtersOnly() }), { title: '打开后，在这个浏览器里去任何支持的站都自动带上当前筛选' }))));
+
+      // 分级：和图墙右上角的彩点是同一套颜色。亮着 = 显示，划掉 = 不看。
       const levels = eng ? eng.ratings : BM.engines.danbooru.ratings;
       const has = (l) => !st().ratings.length || l.keys.some((k) => st().ratings.includes(k));
       const allKeys = levels.flatMap((l) => l.keys);
-      el.append(this.row('分级', h('div', { class: 'rate' }, levels.map((l) =>
-        this.btn(l.label, () => has(l), (e) => {
+      el.append(this.row('分级', h('div', { class: 'set rate' }, levels.map((l) =>
+        this.btn([h('i'), l.label], () => has(l), (e) => {
           const solo = e.shiftKey || e.ctrlKey;
           let on = solo ? l.keys : levels.filter((x) => (x === l ? !has(x) : has(x))).flatMap((x) => x.keys);
           if (!on.length || on.length === allKeys.length) on = [];
           set({ ratings: on });
-        }, { title: `${l.tip}。Shift 点击只看这一级`, style: { '--rc': BM.RC[l.keys[l.keys.length - 1] === 's' && levels.length === 3 ? 'g' : l.keys[0]] } })))));
+        }, { title: `${l.tip}。点一下隐藏或显示，Shift 点击只看这一级`, style: { '--rc': BM.RC[l.keys[l.keys.length - 1] === 's' && levels.length === 3 ? 'g' : l.keys[0]] } })))));
 
-      // 排序
-      const sup = () => app.source.supports();
-      el.append(this.row('排序', h('div', { class: 'set' }, ORDERS.map(([k, label]) =>
+      el.append(this.row('排序', this.set(ORDERS.map(([k, label]) =>
         this.btn(label, () => st().order === k, () => (k === 'random' && st().order === k ? app.search(true) : set({ order: st().order === k ? '' : k })), {
+          class: k ? null : 'def',
           can: () => (k && !sup().orders[k] ? `${name} 不支持按${label}排序` : ''),
-          title: { rank: '近期热门', mpixels: '像素多的在前', random: '再点一次换一批' }[k] || '',
+          title: { rank: '近期热门', mpixels: '像素多的在前', filesize: '文件大的在前', random: '再点一次换一批' }[k] || '',
         })))));
 
+      // 类型、画幅
+      const flag = (label, key, val, tip) => this.btn(label, () => st()[key].includes(val), () => set({ [key]: toggle(st()[key], val) }), { title: tip });
+      const one = (label, key, val, tip) => this.btn(label, () => st()[key] === val, () => set({ [key]: st()[key] === val ? BM.emptyState()[key] : val }), { title: tip });
+      const shape = (label, val) => one([h('i', { class: `sh ${val}` }), label], 'orient', val);
+      el.append(this.row('类型', this.set(flag('静图', 'media', 'still'), flag('动图', 'media', 'gif', 'GIF 和 ugoira'), flag('视频', 'media', 'video'))));
+      el.append(this.row('画幅', this.set(shape('横', 'land'), shape('竖', 'port'), shape('方', 'square'), one('大图', 'hires', true, '400 万像素以上'))));
+
+      // 时间：点单位就生效，再点一次取消；数字默认 1
+      const noAge = () => (sup().age ? '' : `${name} 的网页不提供日期${site ? '，填 API 密钥后可用' : ''}`);
+      const ageN = h('input', { type: 'text', inputmode: 'numeric', title: '最近多少天、周、月、年', 'aria-label': '最近多少天、周、月或年', onchange: () => { const n = Math.max(0, parseInt(ageN.value) || 0); set({ ageN: n, ageU: st().ageU }); } });
+      ageN.addEventListener('keydown', (e) => e.key === 'Enter' && ageN.blur());
+      const age = h('div', { class: 'age' }, '近', ageN, this.set([['d', '天'], ['w', '周'], ['m', '月'], ['y', '年']].map(([u, t]) =>
+        this.btn(t, () => st().ageN > 0 && st().ageU === u, () => set(st().ageN && st().ageU === u ? { ageN: 0 } : { ageN: Math.max(1, parseInt(ageN.value) || 1), ageU: u })))));
+      const ageNo = site ? h('button', { type: 'button', onclick: () => BM.openTab(BM.hubUrl('settings')) }, '填 API 密钥后可用') : h('span', { class: 'dim' }, '这些来源不提供日期');
+      this.syncs.push(() => {
+        if (this.root.activeElement !== ageN) ageN.value = st().ageN || 1;
+        const why = noAge();
+        age.hidden = !!why && !st().ageN; ageNo.hidden = !age.hidden; ageNo.title = why;
+      });
+      el.append(this.row('时间', age, this.set(ageNo)));
+
       // 数值
-      const range = (key, ph, tip, can) => {
-        const i = h('input', { type: 'text', placeholder: ph, title: tip, 'aria-label': tip, onchange: () => {
+      const range = (key, tip) => {
+        const i = h('input', { type: 'text', placeholder: '不限', title: tip, 'aria-label': tip, onchange: () => {
           const r = BM.parseRange(i.value);
           if (i.value.trim() && !r) { app.toast('写成 10、>10、<5 或 10..50', true); i.value = st()[key]; return; }
           set({ [key]: BM.fmtRange(r) });
         } });
         i.addEventListener('keydown', (e) => e.key === 'Enter' && i.blur());
-        this.syncs.push(() => { if (this.root.activeElement !== i) i.value = st()[key].replace('>=', '≥').replace('<=', '≤'); const why = can?.(); i.disabled = !!why; i.title = why || tip; });
+        this.syncs.push(() => { if (this.root.activeElement !== i) i.value = st()[key].replace('>=', '≥ ').replace('<=', '≤ '); i.classList.toggle('on', !!st()[key]); });
         return i;
       };
-      el.append(this.row('数值', h('div', { class: 'duo' },
-        range('score', '评分 10', '评分至少多少，也可写 <5、10..50'),
-        range('fav', '收藏 50', '收藏数至少多少，也可写 <5、10..50', () => (sup().fav ? '' : `${name} 不公开收藏数`)))));
+      const dim = (key, ph) => {
+        const i = h('input', { type: 'text', inputmode: 'numeric', placeholder: ph, title: `${ph}多少像素`, 'aria-label': ph, onchange: () => set({ [key]: Math.max(0, parseInt(i.value) || 0) }) });
+        i.addEventListener('keydown', (e) => e.key === 'Enter' && i.blur());
+        this.syncs.push(() => { if (this.root.activeElement !== i) i.value = st()[key] || ''; i.classList.toggle('on', !!st()[key]); });
+        return i;
+      };
+      const favLb = h('span', { class: 'lb' }, '收藏'), fav = range('fav', '收藏数至少多少，也可写 <5、10..50');
+      this.syncs.push(() => (favLb.hidden = fav.hidden = !sup().fav && !st().fav));
+      el.append(this.row('评分', h('div', { class: 'duo' }, range('score', '评分至少多少，也可写 <5、10..50'), favLb, fav)));
+      el.append(this.row('尺寸', h('div', { class: 'duo' }, dim('minW', '宽至少'), h('span', { class: 'dim' }, '×'), dim('minH', '高至少'))));
 
-      // 时间：点单位就生效，再点一次取消；数字默认 1
-      const noAge = () => (sup().age ? '' : `${name} 的网页不提供日期，在设置里填 API 密钥后可用`);
-      const ageN = h('input', { type: 'text', inputmode: 'numeric', 'aria-label': '最近多少天、周、月或年', onchange: () => { const n = Math.max(0, parseInt(ageN.value) || 0); set({ ageN: n, ageU: st().ageU }); } });
-      ageN.addEventListener('keydown', (e) => e.key === 'Enter' && ageN.blur());
-      this.syncs.push(() => { if (this.root.activeElement !== ageN) ageN.value = st().ageN || 1; ageN.disabled = !!noAge(); ageN.title = noAge() || '最近多少天、周、月、年'; });
-      el.append(this.row('最近', h('div', { class: 'age' }, ageN, [['d', '天'], ['w', '周'], ['m', '月'], ['y', '年']].map(([u, t]) =>
-        this.btn(t, () => st().ageN > 0 && st().ageU === u, () => set(st().ageN && st().ageU === u ? { ageN: 0 } : { ageN: Math.max(1, parseInt(ageN.value) || 1), ageU: u }), { can: noAge })))));
+      el.append(this.row('排除', h('div', { class: 'set no' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`)),
+        one('重复', 'dedupe', true, '同一组差分、父子图收成一叠'))));
 
-      // 类型和画幅
-      const flag = (label, key, val, tip) => this.btn(label, () => st()[key].includes(val), () => set({ [key]: toggle(st()[key], val) }), { title: tip });
-      const one = (label, key, val, tip) => this.btn(label, () => st()[key] === val, () => set({ [key]: st()[key] === val ? BM.emptyState()[key] : val }), { title: tip });
-      el.append(this.row('类型', h('div', { class: 'set' }, flag('静图', 'media', 'still'), flag('动图', 'media', 'gif', 'GIF 和 ugoira'), flag('视频', 'media', 'video'))));
-      el.append(this.row('画幅', h('div', { class: 'set' }, one('横', 'orient', 'land'), one('竖', 'orient', 'port'), one('方', 'orient', 'square'), one('大图', 'hires', true, '400 万像素以上'))));
-      el.append(this.row('排除', h('div', { class: 'set' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`)))));
-      el.append(this.row('整理', h('div', { class: 'set' },
-        one('去重', 'dedupe', true, '同一组差分、父子图收成一叠'),
-        this.pref('淡化看过的', 'seen', 'dim', 'off'), this.pref('隐藏看过的', 'seen', 'hide', 'off'))));
+      // ---------- 收起来的设置 ----------
+      el.append(this.buildView(), this.buildBlack());
 
-      // 布局
-      const cols = h('output', {});
-      const step = (d) => { const cur = BM.settings.cols || app.grid.cols; app.savePref({ cols: Math.min(12, Math.max(1, cur + d)) }); };
-      this.syncs.push(() => { cols.textContent = BM.settings.cols ? `${BM.settings.cols} 列` : '自动'; });
-      el.append(this.row('布局', h('div', { class: 'set' },
-        this.pref('瀑布流', 'layout', 'masonry'), this.pref('方格', 'layout', 'square'), app.canNative && this.pref('原站', 'layout', 'native', null, '用站点自己的排版，筛选仍然有效'),
-        h('span', { class: 'step', title: '双击数字恢复自动', ondblclick: () => app.savePref({ cols: 0 }) }, h('button', { type: 'button', 'aria-label': '少一列', onclick: () => step(-1) }, '−'), cols, h('button', { type: 'button', 'aria-label': '多一列', onclick: () => step(1) }, '+')))));
-
-      el.append(this.buildMore());
-
-      // 底部
-      const others = BM.allSites().filter((s) => s.host !== site?.host && !BM.settings.disabled[s.host]);
-      el.append(h('div', { class: 'foot' },
-        this.btn([icon('pin', 14), '保持筛选'], () => BM.settings.sticky, () => app.savePref({ sticky: !BM.settings.sticky, stickyState: BM.settings.sticky ? null : app.filtersOnly() }), { title: '打开后，在这个浏览器里去任何支持的站都自动带上当前筛选' }),
-        site && h('button', { type: 'button', onclick: (e) => app.menu(e.currentTarget, others.map((s) => ({ label: s.short, run: () => app.jump(s) }))), title: '带着同样的条件去别的站' }, icon('globe', 14), '去别站搜'),
-        h('button', { type: 'button', title: '清空筛选，保留标签', onclick: () => app.setState({ ...BM.emptyState(), tags: st().tags }) }, '重置筛选')));
       if (site) {
-        const go = (view, label, title) => h('button', { type: 'button', class: 'plain', title, onclick: () => BM.openTab(BM.hubUrl(view, view === 'search' ? app.state : null)) }, label);
+        const others = BM.allSites().filter((s) => s.host !== site.host && !BM.settings.disabled[s.host]);
+        const go = (view, label, title) => h('button', { type: 'button', title, onclick: () => BM.openTab(BM.hubUrl(view, view === 'search' ? app.state : null)) }, label);
         const fresh = h('i', { class: 'fresh', hidden: true }), subs = go('subs', ['追更', fresh], '查看追更的搜索');
         const count = (l) => { const n = BM.freshCount(l); fresh.textContent = n > 99 ? '99+' : n; fresh.hidden = !n; };
         BM.store.get('subs', []).then(count);
         BM.store.on('subs', count);
-        el.append(h('div', { class: 'hubs' }, go('search', '多站一起搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), subs, go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
+        el.append(h('div', { class: 'hubs' },
+          h('button', { type: 'button', title: '带着同样的条件去别的站', onclick: (e) => app.menu(e.currentTarget, others.map((s) => ({ label: s.short, run: () => app.jump(s) }))) }, '去别站搜'),
+          go('search', '多站搜', '几个站同时搜，重复的图自动合并'), go('stars', '本地收藏', '存在油猴里的收藏，所有站共用'), subs, go('settings', '设置', '下载命名、API 密钥、备份、在哪些站启用')));
       }
 
-      this.tags = h('details', { class: 'tags', open: true }, h('summary', {}, '这些图里的标签'));
       this.tagBody = h('div', {});
-      this.tags.append(this.tagBody);
+      this.tags = h('details', { class: 'tags', open: true }, h('summary', { title: '当前这些图里最常见的标签' }, '图中标签'), this.tagBody);
       el.append(this.tags);
       this.sync();
     }
-    pref(label, key, val, off, tip) {
-      return this.btn(label, () => BM.settings[key] === val, () => this.app.savePref({ [key]: BM.settings[key] === val && off ? off : val }), { title: tip });
+    pref(label, key, val, props) {
+      return this.btn(label, () => BM.settings[key] === val, () => this.app.savePref({ [key]: val }), props);
     }
 
-    buildMore() {
-      const { app } = this, S = BM.settings;
+    buildView() {
+      const { app } = this;
       const sel = (key, opts, tip) => {
         const s = h('select', { title: tip, 'aria-label': tip, onchange: () => app.savePref({ [key]: typeof opts[0][0] === 'number' ? +s.value : s.value }) }, opts.map(([v, t]) => h('option', { value: String(v) }, t)));
         this.syncs.push(() => (s.value = String(BM.settings[key])));
@@ -1812,49 +1874,57 @@ summary:hover{color:var(--fg)}
         this.syncs.push(() => (c.checked = BM.settings[key]));
         return h('label', { class: 'ck' }, c, label);
       };
-      const dim = (key, ph) => {
-        const i = h('input', { type: 'text', inputmode: 'numeric', placeholder: ph, 'aria-label': ph, onchange: () => app.setState({ [key]: Math.max(0, parseInt(i.value) || 0) }) });
-        this.syncs.push(() => { if (this.root.activeElement !== i) i.value = app.state[key] || ''; });
-        return i;
-      };
-      const bl = h('textarea', { rows: 5, spellcheck: 'false', 'aria-label': '黑名单', placeholder: '一行一条规则\nmonochrome\nguro\nfurry rating:e', onchange: () => app.savePref({ blacklist: bl.value }) });
-      bl.value = S.blacklist;
-      const D = (...k) => h('div', { style: { display: 'flex', gap: '4px' } }, ...k);
-      return h('details', {}, h('summary', {}, '更多选项'),
-        this.row('尺寸', D(dim('minW', '宽至少'), dim('minH', '高至少'))),
-        this.row('每页', D(sel('limit', [[20, '20 张'], [40, '40 张'], [60, '60 张'], [100, '100 张']], '每次加载多少'), sel('quality', [['auto', '画质自动'], ['low', '省流量'], ['high', '高清预览']], '缩略图画质'))),
+      const def = { class: 'def' }, LAYOUT = { masonry: '瀑布流', square: '方格', native: '原站' };
+      const cols = h('output', { title: '双击恢复自动', ondblclick: () => app.savePref({ cols: 0 }) });
+      const step = (d) => { const cur = BM.settings.cols || app.grid.cols; app.savePref({ cols: Math.min(12, Math.max(1, cur + d)) }); };
+      this.syncs.push(() => { cols.textContent = BM.settings.cols || '自动'; });
+      const now = () => { const S = BM.settings, l = S.layout === 'native' && !app.canNative ? 'masonry' : S.layout; return LAYOUT[l] + (l === 'native' ? '' : S.cols ? `，${S.cols} 列` : '，自动列数'); };
+      return this.fold('显示', now,
+        this.row('布局', this.set(this.pref('瀑布流', 'layout', 'masonry', def), this.pref('方格', 'layout', 'square', def), app.canNative && this.pref('原站', 'layout', 'native', { ...def, title: '用站点自己的排版，筛选仍然有效' }))),
+        this.row('列数', h('div', { class: 'set step' }, h('button', { type: 'button', 'aria-label': '少一列', onclick: () => step(-1) }, '−'), cols, h('button', { type: 'button', 'aria-label': '多一列', onclick: () => step(1) }, '+'))),
+        this.row('看过', this.set(this.pref('淡化', 'seen', 'dim', def), this.pref('隐藏', 'seen', 'hide', def), this.pref('不标记', 'seen', 'off', { ...def, title: '看过的图照常显示，也不再记录' }))),
+        this.row('每页', h('div', { class: 'duo' }, sel('limit', [[20, '20 张'], [40, '40 张'], [60, '60 张'], [100, '100 张']], '每次加载多少'), sel('quality', [['auto', '画质自动'], ['low', '省流量'], ['high', '高清预览']], '缩略图画质'))),
         this.row('点图', sel('openIn', [['viewer', '打开看图器'], ['page', '打开原站页面']], '点击图片时')),
-        ck('滚到底自动加载', 'infinite'), ck('鼠标悬停播放视频', 'hoverPlay'), ck('标签显示中文', 'tagZh'), app.site && ck('站点界面翻成中文（刷新生效）', 'uiZh'),
-        h('div', { class: 'note' }, '黑名单，所有站通用。一行一条，同行的词要同时满足；可用 -标签、rating:e、score:<0'), bl,
-        this.row('命中', sel('blackMode', [['hide', '直接隐藏'], ['blur', '打码，悬停显示']], '黑名单命中的图')));
+        ck('滚到底自动加载', 'infinite'), ck('鼠标悬停播放视频', 'hoverPlay'), ck('标签显示中文', 'tagZh'), app.site && ck('站点界面翻成中文（刷新生效）', 'uiZh'));
+    }
+    buildBlack() {
+      const { app } = this;
+      const bl = h('textarea', { rows: 5, spellcheck: 'false', 'aria-label': '黑名单', placeholder: '一行一条规则\nmonochrome\nguro\nfurry rating:e', onchange: () => app.savePref({ blacklist: bl.value }) });
+      this.syncs.push(() => { if (this.root.activeElement !== bl) bl.value = BM.settings.blacklist; });
+      const black = { class: 'def' };
+      return this.fold('屏蔽', () => { const n = BM.parseBlacklist(BM.settings.blacklist).length; return n ? `${n} 条黑名单` : '没有黑名单'; },
+        bl, h('div', { class: 'note' }, '所有站通用。一行一条，同一行的词要同时满足；可用 -标签、rating:e、score:<0'),
+        this.row('命中', this.set(this.pref('隐藏', 'blackMode', 'hide', black), this.pref('打码', 'blackMode', 'blur', { ...black, title: '鼠标悬停时显示' }))));
     }
 
+    // 常用标签和预设排在一行：预设带书签图标。
     renderPinned() {
-      const { app } = this;
-      this.pinned.replaceChildren(...BM.settings.pinned.map((t) => {
-        const on = app.state.tags.includes(t);
-        return h('span', { class: 'pre' }, h('button', { type: 'button', 'aria-pressed': String(on), title: t, onclick: () => app.setState({ tags: toggle(app.state.tags, t) }) }, BM.tr(t) || t.replace(/_/g, ' ')),
-          h('button', { class: 'x', type: 'button', 'aria-label': `从常用里移除 ${t}`, onclick: () => app.savePref({ pinned: BM.settings.pinned.filter((x) => x !== t) }) }, '×'));
-      }), BM.settings.pinned.length ? '' : h('span', { class: 'note', style: { margin: '4px 0' } }, '在下方标签旁点图钉，放到这里'));
+      const { app } = this, pins = BM.settings.pinned;
+      this.pinned.replaceChildren(...pins.map((t) => h('span', { class: 'pre' },
+        h('button', { type: 'button', class: `t-${BM.typeOf(t)}`, 'aria-pressed': String(app.state.tags.includes(t)), title: t, onclick: () => app.setState({ tags: toggle(app.state.tags, t) }) }, BM.tr(t) || t.replace(/_/g, ' ')),
+        h('button', { class: 'x', type: 'button', 'aria-label': `从常用里移除 ${t}`, onclick: () => app.savePref({ pinned: pins.filter((x) => x !== t) }) }, '×'))),
+        pins.length || this.presetCount ? '' : h('span', { class: 'note' }, '点下方标签旁的图钉，放到这里'));
+      this.saveBtn.hidden = !Object.keys(BM.compact(app.state)).length;
     }
     async renderPresets() {
       const { app } = this, list = await BM.store.get('presets', []);
-      const save = () => {
-        const i = h('input', { type: 'text', placeholder: '起个名字，回车保存', style: { width: '150px' } });
-        const done = async () => {
-          const name = i.value.trim();
-          if (name) { await BM.store.set('presets', [...list.filter((p) => p.name !== name), { name, state: BM.compact(app.state) }]); app.toast(`已保存预设「${name}」`); }
-          this.renderPresets();
-        };
-        i.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); if (e.key === 'Escape') this.renderPresets(); });
-        i.addEventListener('blur', () => !i.value.trim() && this.renderPresets());
-        this.presets.replaceChildren(i);
-        i.focus();
-      };
+      this.presetCount = list.length;
       this.presets.replaceChildren(...list.map((p) => h('span', { class: 'pre' },
-        h('button', { type: 'button', title: p.state.tags?.join(' ') || '只含筛选条件，会保留当前标签', onclick: () => app.setState({ ...BM.expand(p.state), tags: p.state.tags?.length ? p.state.tags : app.state.tags }) }, p.name),
-        h('button', { class: 'x', type: 'button', 'aria-label': `删除预设 ${p.name}`, onclick: async () => { await BM.store.set('presets', list.filter((x) => x !== p)); this.renderPresets(); } }, '×'))),
-        h('button', { type: 'button', title: '把当前标签和筛选存成一个按钮', onclick: save }, '+ 存当前'));
+        h('button', { type: 'button', title: `预设：${p.state.tags?.join(' ') || '只含筛选条件，会保留当前标签'}`, onclick: () => app.setState({ ...BM.expand(p.state), tags: p.state.tags?.length ? p.state.tags : app.state.tags }) }, icon('mark', 11), p.name),
+        h('button', { class: 'x', type: 'button', 'aria-label': `删除预设 ${p.name}`, onclick: async () => { await BM.store.set('presets', list.filter((x) => x !== p)); this.renderPresets(); } }, '×'))));
+      this.renderPinned();
+    }
+    askPreset() {
+      const { app } = this, i = h('input', { type: 'text', placeholder: '起个名字，回车保存', 'aria-label': '预设名字' });
+      const done = async () => {
+        const name = i.value.trim();
+        if (name) { await BM.store.set('presets', [...(await BM.store.get('presets', [])).filter((p) => p.name !== name), { name, state: BM.compact(app.state) }]); app.toast(`已保存预设「${name}」`); }
+        this.renderPresets();
+      };
+      i.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); if (e.key === 'Escape') this.renderPresets(); });
+      i.addEventListener('blur', () => !i.value.trim() && this.renderPresets());
+      this.presets.replaceChildren(i);
+      i.focus();
     }
 
     syncNote() {
@@ -1891,8 +1961,8 @@ summary:hover{color:var(--fg)}
       h('button', { type: 'button', title: '加进搜索', 'aria-label': `加进搜索 ${t}`, onclick: () => app.addTag(t) }, '+'),
       h('button', { type: 'button', title: '排除', 'aria-label': `排除 ${t}`, onclick: () => app.addTag('-' + t) }, '−'),
       h('span', { class: `n t-${type}`, title: `${t}\n点击只搜它`, style: has.includes(t) ? { fontWeight: '700' } : {}, onclick: (e) => (e.ctrlKey || e.metaKey ? app.openTag(t) : app.setState({ tags: [t] }, { from: 'tag' })) }, t.replace(/_/g, ' '), zh && zh !== t && h('i', {}, zh)),
-      n && h('span', { class: 'c' }, n),
-      h('button', { type: 'button', title: '放进常用', 'aria-label': `放进常用 ${t}`, onclick: () => { if (!BM.settings.pinned.includes(t)) app.savePref({ pinned: [...BM.settings.pinned, t] }); } }, icon('pin', 12)));
+      h('button', { type: 'button', class: 'pin', title: '放进常用', 'aria-label': `放进常用 ${t}`, onclick: () => { if (!BM.settings.pinned.includes(t)) app.savePref({ pinned: [...BM.settings.pinned, t] }); } }, icon('pin', 12)),
+      n && h('span', { class: 'c' }, n));
   };
 
   // ---------- 搜索框 ----------
@@ -1904,7 +1974,6 @@ summary:hover{color:var(--fg)}
       this.drop = h('div', { class: 'drop', hidden: true, role: 'listbox' });
       this.go = h('button', { class: 'go', type: 'button', 'aria-label': '搜索', onclick: () => this.commit(true) }, icon('search'));
       this.el = h('div', { class: 'search' }, this.box, this.go, this.drop);
-      this.go.style.cssText = 'position:absolute;right:4px;top:4px;height:26px;width:28px;padding:0;background:var(--acc);color:var(--on)';
       const ask = BM.debounce(() => this.suggest(), 160);
       this.input.addEventListener('input', (e) => { if (!e.isComposing) ask(); });
       this.input.addEventListener('compositionend', ask);
@@ -2000,7 +2069,7 @@ summary:hover{color:var(--fg)}
         const p = t[0] === '-' ? 'neg' : t[0] === '~' ? 'or' : '', name = t.replace(/^[-~]/, ''), zh = BM.tr(name);
         const put = (v) => app.setState({ tags: tags.map((x, k) => (k === i ? v : x)).filter(Boolean) });
         return h('span', { class: `chip ${p}${local.has(t) && app.site ? ' local' : ''}`, title: `${t}${zh ? '\n' + zh : ''}\n点击在"包含"和"排除"之间切换` },
-          h('b', { onclick: () => put(p === 'neg' ? name : '-' + name) }, name.replace(/_/g, ' ')), h('button', { type: 'button', 'aria-label': `移除 ${name}`, onclick: () => put(null) }, '×'));
+          h('b', { class: p === 'neg' ? '' : `t-${BM.typeOf(name)}`, onclick: () => put(p === 'neg' ? name : '-' + name) }, name.replace(/_/g, ' ')), h('button', { type: 'button', 'aria-label': `移除 ${name}`, onclick: () => put(null) }, '×'));
       }), this.input);
       if (focused) this.input.focus();
       this.input.placeholder = tags.length ? '继续加' : '标签，可输中文';
