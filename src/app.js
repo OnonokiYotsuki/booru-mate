@@ -248,6 +248,13 @@
       try { this.toast(await BM.engineOf(this.site).favorite(this.site, p.id)); } catch (e) { this.toast(e.message, true); }
     }
 
+    async openSource(p) {
+      try { if (p.partial) await this.source.resolve(p); } catch (e) { return this.toast(e.message, true); }
+      this.grid.refresh(p);
+      const url = BM.sourceUrl(p.source);
+      url ? BM.openTab(url) : this.toast(p.source ? `来源不是网址：${p.source}` : '这张图没有填来源');
+    }
+
     // ---------- 下载 ----------
     async download(posts, zip) {
       const items = [];

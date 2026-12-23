@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.2.0
+// @version      0.2.1
 // @author       booru-mate
 // @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、追更和批量下载
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -95,6 +95,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
     check: 'm9.5 17.4-5-5L6 11l3.5 3.5L18 6l1.5 1.4-10 10Z',
     pin: 'M9 3h6v2l-1 1v5l3 3v2h-4v5l-1 1-1-1v-5H7v-2l3-3V6L9 5V3Z',
+    link: 'M3.9 12A3.1 3.1 0 0 1 7 8.9h4V7H7a5 5 0 0 0 0 10h4v-1.9H7A3.1 3.1 0 0 1 3.9 12ZM8 13h8v-2H8v2Zm9-6h-4v1.9h4a3.1 3.1 0 0 1 0 6.2h-4V17h4a5 5 0 0 0 0-10Z',
     mark: 'M6 3h12v18l-6-4.5L6 21V3Z',
     dice: 'M5 5h14v14H5V5Zm3 2a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 8 7Zm8 0a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 16 7Zm-4 3.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM8 14a1.4 1.4 0 1 0 0 2.9A1.4 1.4 0 0 0 8 14Zm8 0a1.4 1.4 0 1 0 0 2.9 1.4 1.4 0 0 0 0-2.9Z',
     info: 'M11 10h2v8h-2zM11 6h2v2h-2zM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16Z',
@@ -468,6 +469,15 @@ const NS = {}; // 不往页面上挂任何全局变量
     return p;
   };
   // 存进本地收藏的精简版
+  // 来源一栏什么都有人填：网址、几条网址连着写、"Comic Market 99"。取第一个网址，没有就返回空。
+  // pixiv 的图片直链打开是 403，换成作品页。Safebooru.org 的接口会把 & 写成 &amp;，要还原。
+  BM.sourceUrl = (s) => {
+    let u;
+    try { u = new URL(String(s || '').replace(/&amp;/g, '&').match(/https?:\/\/[^\s"'<>]+/i)[0]); } catch { return ''; }
+    const id = /(^|\.)pximg\.net$|^(i|img)\d*\.pixiv\.net$/.test(u.hostname) && u.pathname.match(/\/(\d+)(?:[-_][^/]*)?\.\w+$/)?.[1];
+    return id ? `https://www.pixiv.net/artworks/${id}` : u.href;
+  };
+  BM.hostName = (url) => new URL(url).hostname.replace(/^www\./, '');
   BM.packPost = (p) => ({
     site: p.site, id: p.id, md5: p.md5, tags: p.tags, byType: p.byType, rating: p.rating, levels3: p.levels3, score: p.score, fav: p.fav, w: p.w, h: p.h,
     ratio: p.ratio, ext: p.ext, size: p.size, created: p.created, source: p.source, uploader: p.uploader, parent: p.parent, hasChildren: p.hasChildren,
@@ -1402,7 +1412,8 @@ summary:hover{color:var(--fg)}
 .card .ov{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:1px;padding:22px 5px 4px;background:linear-gradient(transparent,#000b);color:#fff;font-size:12px;opacity:0;pointer-events:none}
 .card:hover .ov,.card:focus-within .ov{opacity:1}
 .card .ov span{margin-right:auto;padding-left:3px;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden}
-.card .ov button{pointer-events:auto;background:none;color:#fff;width:27px;height:25px;padding:0}.card .ov button:hover{background:#fff4}
+.card .ov .src{display:contents}.card .ov a{display:inline-flex;align-items:center;justify-content:center;border-radius:5px}
+.card .ov :is(button,a){pointer-events:auto;flex:none;background:none;color:#fff;width:27px;height:25px;padding:0}.card .ov :is(button,a):hover{background:#fff4}
 .card .ov button[aria-pressed=true]{color:#ffd24a}
 .card.on-star::before{content:"";position:absolute;z-index:1;right:0;bottom:0;border:9px solid transparent;border-right-color:#ffd24a;border-bottom-color:#ffd24a;pointer-events:none}
 .card:hover::before{display:none}
@@ -1451,7 +1462,7 @@ summary:hover{color:var(--fg)}
 @media(max-width:760px){.vw{grid-template-columns:1fr}.vw .side{position:absolute;right:0;top:0;bottom:0;max-width:84vw}}
 @media(max-width:760px){.pill{left:8px;bottom:74px}.pickbar{width:max-content;padding:7px 9px}.pickbar b{margin-right:2px}}
 /* 触屏没有悬停：操作按钮常显，按钮加大 */
-@media(hover:none){.card .ov{opacity:1}.card .ov button{width:34px;height:32px}.panel{--h:32px}.tg .pin{opacity:1}.panel .tg{line-height:30px}.panel .tg button{width:28px;height:30px}.bar button,.pickbar button{min-height:32px}.vw .nav{display:none}}
+@media(hover:none){.card .ov{opacity:1}.card .ov :is(button,a){width:34px;height:32px;flex:0 1 34px}.card .ov span{flex:0 9999 auto}.panel{--h:32px}.tg .pin{opacity:1}.panel .tg{line-height:30px}.panel .tg button{width:28px;height:30px}.bar button,.pickbar button{min-height:32px}.vw .nav{display:none}}
 @media(prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
 `;
   BM.RC = { g: '#46b36b', s: '#d8b02c', q: '#e07f2f', e: '#d9443f' };
@@ -2152,6 +2163,13 @@ summary:hover{color:var(--fg)}
       this.colEls[i].append(c);
     }
 
+    act(ic, title, name, on) { return h('button', { type: 'button', title, 'aria-label': title, dataset: { act: name }, 'aria-pressed': on }, icon(ic, 16)); }
+    // 知道来源就放真链接，中键、右键都能用；Gelbooru 这类列表里不带来源的放按钮，点了再去取。
+    srcLink(p) {
+      const url = BM.sourceUrl(p.source);
+      if (url) { const title = `打开来源：${BM.hostName(url)}`; return [h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', title, 'aria-label': title }, icon('link', 16))]; }
+      return p.partial ? [this.act('link', '打开来源', 'src')] : [];
+    }
     card(p) {
       const { app } = this;
       const src = BM.pickThumb(p, this.px);
@@ -2169,11 +2187,10 @@ summary:hover{color:var(--fg)}
         media.src = big || src;
       } else media = h('div', { class: 'missing' }, p.file ? '没有缩略图' : '这张要登录或更高会员等级才能看');
       const a = h('a', { href: p.url, target: app.site ? null : '_blank', rel: 'noreferrer' }, media);
-      const act = (ic, title, name, on) => h('button', { type: 'button', title, 'aria-label': title, dataset: { act: name }, 'aria-pressed': on }, icon(ic, 16));
       const c = h('div', { class: 'card', dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
         h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
         h('div', { class: 'ov' }, h('span', {}, [p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
-          app.canFav(p) && act('heart', '加入这个站的收藏（要登录）', 'fav'), act('star', '本地收藏', 'star', 'false'), act('down', '下载原图', 'down')));
+          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), this.act('down', '下载原图', 'down')));
       c._post = p; c._long = long;
       return c;
     }
@@ -2186,6 +2203,8 @@ summary:hover{color:var(--fg)}
       const star = app.starred.has(p.key);
       c.classList.toggle('on-star', star);
       c.querySelector('[data-act=star]')?.setAttribute('aria-pressed', String(star));
+      const from = `${p.source || ''}|${!!p.partial}`;
+      if (c._from !== from) { c._from = from; c.querySelector('.src').replaceChildren(...this.srcLink(p)); }
       const tags = [];
       if (!app.site) tags.push(h('span', { class: 'badge' }, BM.siteOf(p.site)?.short || p.site));
       if (p.kind === 'video') tags.push(h('span', { class: 'badge' }, '▶ ' + (BM.fmtDur(p.duration) || '视频')));
@@ -2201,13 +2220,14 @@ summary:hover{color:var(--fg)}
 
     click(e) {
       const c = e.target.closest?.('.card');
-      if (!c) return;
+      if (!c || e.target.closest('.src a')) return;
       const p = c._post, act = e.target.closest('[data-act]')?.dataset.act, { app } = this;
       if (act) {
         e.preventDefault();
         if (act === 'down') app.download([p]);
         else if (act === 'star') app.star([p]);
         else if (act === 'fav') app.siteFav(p);
+        else if (act === 'src') app.openSource(p);
         else if (act === 'stack') app.expandStack(p);
         else if (act === 'pick') app.pick(p);
         return;
@@ -2523,8 +2543,7 @@ summary:hover{color:var(--fg)}
       const kv = (k, v) => v ? [h('dt', {}, k), h('dd', {}, v)] : [];
       const btn = (ic, label, fn, props = {}) => h('button', { type: 'button', onclick: fn, ...props }, icon(ic, 15), label);
       const rating = { g: p.levels3 ? '安全' : '全年龄', s: '轻微', q: '存疑', e: '限制级' }[p.rating];
-      let srcLink = '';
-      if (/^https?:/.test(p.source || '')) try { srcLink = h('a', { href: p.source, target: '_blank', rel: 'noopener noreferrer' }, new URL(p.source).host.replace(/^www\./, '')); } catch {}
+      const src = BM.sourceUrl(p.source), srcLink = src && h('a', { href: src, target: '_blank', rel: 'noopener noreferrer', title: src }, BM.hostName(src));
       const artist = p.byType?.artist?.filter((a) => !/^(banned_artist|conditional_dnp|sound_warning)$/.test(a)) || [];
       const groups = {};
       for (const t of p.tags) (groups[BM.typeOf(t, p)] ||= []).push(t);
@@ -2825,6 +2844,13 @@ summary:hover{color:var(--fg)}
     }
     async siteFav(p) {
       try { this.toast(await BM.engineOf(this.site).favorite(this.site, p.id)); } catch (e) { this.toast(e.message, true); }
+    }
+
+    async openSource(p) {
+      try { if (p.partial) await this.source.resolve(p); } catch (e) { return this.toast(e.message, true); }
+      this.grid.refresh(p);
+      const url = BM.sourceUrl(p.source);
+      url ? BM.openTab(url) : this.toast(p.source ? `来源不是网址：${p.source}` : '这张图没有填来源');
     }
 
     // ---------- 下载 ----------

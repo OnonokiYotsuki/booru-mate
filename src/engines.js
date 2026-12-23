@@ -42,6 +42,15 @@
     return p;
   };
   // 存进本地收藏的精简版
+  // 来源一栏什么都有人填：网址、几条网址连着写、"Comic Market 99"。取第一个网址，没有就返回空。
+  // pixiv 的图片直链打开是 403，换成作品页。Safebooru.org 的接口会把 & 写成 &amp;，要还原。
+  BM.sourceUrl = (s) => {
+    let u;
+    try { u = new URL(String(s || '').replace(/&amp;/g, '&').match(/https?:\/\/[^\s"'<>]+/i)[0]); } catch { return ''; }
+    const id = /(^|\.)pximg\.net$|^(i|img)\d*\.pixiv\.net$/.test(u.hostname) && u.pathname.match(/\/(\d+)(?:[-_][^/]*)?\.\w+$/)?.[1];
+    return id ? `https://www.pixiv.net/artworks/${id}` : u.href;
+  };
+  BM.hostName = (url) => new URL(url).hostname.replace(/^www\./, '');
   BM.packPost = (p) => ({
     site: p.site, id: p.id, md5: p.md5, tags: p.tags, byType: p.byType, rating: p.rating, levels3: p.levels3, score: p.score, fav: p.fav, w: p.w, h: p.h,
     ratio: p.ratio, ext: p.ext, size: p.size, created: p.created, source: p.source, uploader: p.uploader, parent: p.parent, hasChildren: p.hasChildren,

@@ -258,8 +258,7 @@
       const kv = (k, v) => v ? [h('dt', {}, k), h('dd', {}, v)] : [];
       const btn = (ic, label, fn, props = {}) => h('button', { type: 'button', onclick: fn, ...props }, icon(ic, 15), label);
       const rating = { g: p.levels3 ? '安全' : '全年龄', s: '轻微', q: '存疑', e: '限制级' }[p.rating];
-      let srcLink = '';
-      if (/^https?:/.test(p.source || '')) try { srcLink = h('a', { href: p.source, target: '_blank', rel: 'noopener noreferrer' }, new URL(p.source).host.replace(/^www\./, '')); } catch {}
+      const src = BM.sourceUrl(p.source), srcLink = src && h('a', { href: src, target: '_blank', rel: 'noopener noreferrer', title: src }, BM.hostName(src));
       const artist = p.byType?.artist?.filter((a) => !/^(banned_artist|conditional_dnp|sound_warning)$/.test(a)) || [];
       const groups = {};
       for (const t of p.tags) (groups[BM.typeOf(t, p)] ||= []).push(t);

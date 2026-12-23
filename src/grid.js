@@ -72,6 +72,13 @@
       this.colEls[i].append(c);
     }
 
+    act(ic, title, name, on) { return h('button', { type: 'button', title, 'aria-label': title, dataset: { act: name }, 'aria-pressed': on }, icon(ic, 16)); }
+    // 知道来源就放真链接，中键、右键都能用；Gelbooru 这类列表里不带来源的放按钮，点了再去取。
+    srcLink(p) {
+      const url = BM.sourceUrl(p.source);
+      if (url) { const title = `打开来源：${BM.hostName(url)}`; return [h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', title, 'aria-label': title }, icon('link', 16))]; }
+      return p.partial ? [this.act('link', '打开来源', 'src')] : [];
+    }
     card(p) {
       const { app } = this;
       const src = BM.pickThumb(p, this.px);
@@ -89,11 +96,10 @@
         media.src = big || src;
       } else media = h('div', { class: 'missing' }, p.file ? '没有缩略图' : '这张要登录或更高会员等级才能看');
       const a = h('a', { href: p.url, target: app.site ? null : '_blank', rel: 'noreferrer' }, media);
-      const act = (ic, title, name, on) => h('button', { type: 'button', title, 'aria-label': title, dataset: { act: name }, 'aria-pressed': on }, icon(ic, 16));
       const c = h('div', { class: 'card', dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
         h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
         h('div', { class: 'ov' }, h('span', {}, [p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
-          app.canFav(p) && act('heart', '加入这个站的收藏（要登录）', 'fav'), act('star', '本地收藏', 'star', 'false'), act('down', '下载原图', 'down')));
+          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '加入这个站的收藏（要登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), this.act('down', '下载原图', 'down')));
       c._post = p; c._long = long;
       return c;
     }
@@ -106,6 +112,8 @@
       const star = app.starred.has(p.key);
       c.classList.toggle('on-star', star);
       c.querySelector('[data-act=star]')?.setAttribute('aria-pressed', String(star));
+      const from = `${p.source || ''}|${!!p.partial}`;
+      if (c._from !== from) { c._from = from; c.querySelector('.src').replaceChildren(...this.srcLink(p)); }
       const tags = [];
       if (!app.site) tags.push(h('span', { class: 'badge' }, BM.siteOf(p.site)?.short || p.site));
       if (p.kind === 'video') tags.push(h('span', { class: 'badge' }, '▶ ' + (BM.fmtDur(p.duration) || '视频')));
@@ -121,13 +129,14 @@
 
     click(e) {
       const c = e.target.closest?.('.card');
-      if (!c) return;
+      if (!c || e.target.closest('.src a')) return;
       const p = c._post, act = e.target.closest('[data-act]')?.dataset.act, { app } = this;
       if (act) {
         e.preventDefault();
         if (act === 'down') app.download([p]);
         else if (act === 'star') app.star([p]);
         else if (act === 'fav') app.siteFav(p);
+        else if (act === 'src') app.openSource(p);
         else if (act === 'stack') app.expandStack(p);
         else if (act === 'pick') app.pick(p);
         return;

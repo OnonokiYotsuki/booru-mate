@@ -134,7 +134,8 @@ summary:hover{color:var(--fg)}
 .card .ov{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:1px;padding:22px 5px 4px;background:linear-gradient(transparent,#000b);color:#fff;font-size:12px;opacity:0;pointer-events:none}
 .card:hover .ov,.card:focus-within .ov{opacity:1}
 .card .ov span{margin-right:auto;padding-left:3px;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden}
-.card .ov button{pointer-events:auto;background:none;color:#fff;width:27px;height:25px;padding:0}.card .ov button:hover{background:#fff4}
+.card .ov .src{display:contents}.card .ov a{display:inline-flex;align-items:center;justify-content:center;border-radius:5px}
+.card .ov :is(button,a){pointer-events:auto;flex:none;background:none;color:#fff;width:27px;height:25px;padding:0}.card .ov :is(button,a):hover{background:#fff4}
 .card .ov button[aria-pressed=true]{color:#ffd24a}
 .card.on-star::before{content:"";position:absolute;z-index:1;right:0;bottom:0;border:9px solid transparent;border-right-color:#ffd24a;border-bottom-color:#ffd24a;pointer-events:none}
 .card:hover::before{display:none}
@@ -183,7 +184,7 @@ summary:hover{color:var(--fg)}
 @media(max-width:760px){.vw{grid-template-columns:1fr}.vw .side{position:absolute;right:0;top:0;bottom:0;max-width:84vw}}
 @media(max-width:760px){.pill{left:8px;bottom:74px}.pickbar{width:max-content;padding:7px 9px}.pickbar b{margin-right:2px}}
 /* 触屏没有悬停：操作按钮常显，按钮加大 */
-@media(hover:none){.card .ov{opacity:1}.card .ov button{width:34px;height:32px}.panel{--h:32px}.tg .pin{opacity:1}.panel .tg{line-height:30px}.panel .tg button{width:28px;height:30px}.bar button,.pickbar button{min-height:32px}.vw .nav{display:none}}
+@media(hover:none){.card .ov{opacity:1}.card .ov :is(button,a){width:34px;height:32px;flex:0 1 34px}.card .ov span{flex:0 9999 auto}.panel{--h:32px}.tg .pin{opacity:1}.panel .tg{line-height:30px}.panel .tg button{width:28px;height:30px}.bar button,.pickbar button{min-height:32px}.vw .nav{display:none}}
 @media(prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
 `;
   BM.RC = { g: '#46b36b', s: '#d8b02c', q: '#e07f2f', e: '#d9443f' };

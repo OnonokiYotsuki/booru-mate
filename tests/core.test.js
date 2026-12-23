@@ -218,3 +218,14 @@ test('zip 能被标准工具读，重名自动改名', async () => {
   } finally { fs.unlinkSync(f); }
 });
 test('默认下载模式下把文件夹换成横杠', () => assert.equal(BM.flatName('booru/yande.re/某画师/7_初音.png'), 'yande.re - 某画师 - 7_初音.png'));
+test('来源取第一个网址，pixiv 图片直链换成作品页', () => {
+  const S = BM.sourceUrl;
+  assert.equal(S('https://twitter.com/a/status/1'), 'https://twitter.com/a/status/1');
+  assert.equal(S('https://i.pximg.net/img-original/img/2024/01/02/03/04/05/114514_p0.png'), 'https://www.pixiv.net/artworks/114514');
+  assert.equal(S('https://i.pximg.net/img-original/img/2024/01/02/03/04/05/114514-0a1b2c_p0.jpg'), 'https://www.pixiv.net/artworks/114514');
+  assert.equal(S('http://img18.pixiv.net/img/someone/233.jpg'), 'https://www.pixiv.net/artworks/233');
+  assert.equal(S('https://pixiv.pximg.net/fanbox/public/images/post/99/cover/abc.jpeg'), 'https://pixiv.pximg.net/fanbox/public/images/post/99/cover/abc.jpeg');
+  assert.equal(S('https://a.example/1 https://b.example/2'), 'https://a.example/1');
+  assert.equal(S('https://a.example/#id=1&amp;g=all'), 'https://a.example/#id=1&g=all');
+  for (const x of ['Comic Market 99', 'javascript:alert(1)', 'http://', '', null, undefined]) assert.equal(S(x), '', String(x));
+});
