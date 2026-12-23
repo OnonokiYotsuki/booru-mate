@@ -190,7 +190,7 @@
       if (!this.plan) return;
       const S = BM.settings, native = this.canNative && S.layout === 'native';
       const black = BM.parseBlacklist(S.blacklist), blur = S.blackMode === 'blur';
-      const seen = S.seen === 'hide' && !this.plain ? this.seenBefore : null;
+      const seen = S.seen === 'hide' && !this.noSeen ? this.seenBefore : null;
       const test = BM.makeFilter(this.state, { localTags: this.plan.local });
       const stats = { black: 0, cond: 0, seen: 0, dup: 0 };
       let out = [];
@@ -266,8 +266,9 @@
       for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
     }
     isSeen(p) { return this.seen.has(p.key); }
-    faded(p) { return BM.settings.seen !== 'off' && !this.plain && this.isSeen(p); }
-    // plain 是观看历史页：全都看过，所以不淡化、不隐藏、不去重；在里面翻看也不算新看的，不然时间就乱了。
+    // noSeen：本地收藏和观看历史里的图本来就多半看过，「看过」的淡化、隐藏在这两页都不起效。
+    faded(p) { return BM.settings.seen !== 'off' && !this.noSeen && this.isSeen(p); }
+    // plain 是观看历史页：不去重；在里面翻看也不算新看的，不然时间就乱了。
     logView(p) { if (BM.settings.seen !== 'off' && !this.plain) BM.act.view(p); }
     markSeen(p) {
       this.logView(p);
@@ -353,7 +354,7 @@
 
     // ---------- 杂项 ----------
     open(p) { this.viewer.open(p); }
-    slideshow() { if (!this.visible.length) return this.toast('还没有图', true); this.viewer.open(this.visible.find((p) => !this.isSeen(p)) || this.visible[0]); this.viewer.startSlide(); }
+    slideshow() { if (!this.visible.length) return this.toast('还没有图', true); this.viewer.open((!this.noSeen && this.visible.find((p) => !this.isSeen(p))) || this.visible[0]); this.viewer.startSlide(); }
     viewerClosed(p) {
       const c = this.grid.cards.get(p.key);
       this.grid.refreshAll();

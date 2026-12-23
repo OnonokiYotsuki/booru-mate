@@ -86,6 +86,7 @@
     pbox.hidden = m === 'subs' || m === 'views';
     app.moveTo = m === 'stars' ? stars.menu : null;
     app.plain = m === 'views';
+    app.noSeen = m === 'views' || m === 'stars';
     if (app.plain || mode === 'views') app.grid.fBtn.hidden = m !== 'subs';
     if (mode === m && !state) return;
     mode = m;

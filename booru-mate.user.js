@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.3.5
+// @version      0.3.6
 // @author       booru-mate
 // @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、关注和批量下载
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -2710,10 +2710,12 @@ summary:hover{color:var(--fg)}
       const step = (d) => { const cur = BM.settings.cols || app.grid.cols; app.savePref({ cols: Math.min(12, Math.max(1, cur + d)) }); };
       this.syncs.push(() => { cols.textContent = BM.settings.cols || '自动'; });
       const now = () => { const S = BM.settings, l = S.layout === 'native' && !app.canNative ? 'masonry' : S.layout; return LAYOUT[l] + (l === 'native' ? '' : S.cols ? `，${S.cols} 列` : '，自动列数'); };
+      const seen = this.row('看过', this.set(this.pref('淡化', 'seen', 'dim', def), this.pref('隐藏', 'seen', 'hide', { ...def, title: '看完先变淡，刷新网页后就不再显示' }), this.pref('不标记', 'seen', 'off', { ...def, title: '看过的图照常显示，也不再记录' })));
+      this.syncs.push(() => { seen.hidden = !!app.noSeen; }); // 收藏页里不起效，就不放出来
       return this.fold('显示', now,
         this.row('布局', this.set(this.pref('瀑布流', 'layout', 'masonry', def), this.pref('方格', 'layout', 'square', def), app.canNative && this.pref('原站', 'layout', 'native', { ...def, title: '用站点自己的排版，筛选仍然有效' }))),
         this.row('列数', h('div', { class: 'set step' }, h('button', { type: 'button', 'aria-label': '少一列', onclick: () => step(-1) }, '−'), cols, h('button', { type: 'button', 'aria-label': '多一列', onclick: () => step(1) }, '+'))),
-        this.row('看过', this.set(this.pref('淡化', 'seen', 'dim', def), this.pref('隐藏', 'seen', 'hide', { ...def, title: '看完先变淡，刷新网页后就不再显示' }), this.pref('不标记', 'seen', 'off', { ...def, title: '看过的图照常显示，也不再记录' }))),
+        seen,
         this.row('每页', h('div', { class: 'duo' }, sel('limit', [[20, '20 张'], [40, '40 张'], [60, '60 张'], [100, '100 张']], '每次加载多少'), sel('quality', [['auto', '画质自动'], ['low', '省流量'], ['high', '高清预览']], '缩略图画质'))),
         this.row('点图', sel('openIn', [['viewer', '打开看图器'], ['page', '打开原站页面']], '点击图片时')),
         ck('滚到底自动加载', 'infinite'), ck('鼠标悬停播放视频', 'hoverPlay'), ck('标签显示中文', 'tagZh'), app.site && ck('站点界面翻成中文（刷新生效）', 'uiZh'));
@@ -3652,7 +3654,7 @@ summary:hover{color:var(--fg)}
       if (!this.plan) return;
       const S = BM.settings, native = this.canNative && S.layout === 'native';
       const black = BM.parseBlacklist(S.blacklist), blur = S.blackMode === 'blur';
-      const seen = S.seen === 'hide' && !this.plain ? this.seenBefore : null;
+      const seen = S.seen === 'hide' && !this.noSeen ? this.seenBefore : null;
       const test = BM.makeFilter(this.state, { localTags: this.plan.local });
       const stats = { black: 0, cond: 0, seen: 0, dup: 0 };
       let out = [];
@@ -3728,8 +3730,9 @@ summary:hover{color:var(--fg)}
       for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
     }
     isSeen(p) { return this.seen.has(p.key); }
-    faded(p) { return BM.settings.seen !== 'off' && !this.plain && this.isSeen(p); }
-    // plain 是观看历史页：全都看过，所以不淡化、不隐藏、不去重；在里面翻看也不算新看的，不然时间就乱了。
+    // noSeen：本地收藏和观看历史里的图本来就多半看过，「看过」的淡化、隐藏在这两页都不起效。
+    faded(p) { return BM.settings.seen !== 'off' && !this.noSeen && this.isSeen(p); }
+    // plain 是观看历史页：不去重；在里面翻看也不算新看的，不然时间就乱了。
     logView(p) { if (BM.settings.seen !== 'off' && !this.plain) BM.act.view(p); }
     markSeen(p) {
       this.logView(p);
@@ -3815,7 +3818,7 @@ summary:hover{color:var(--fg)}
 
     // ---------- 杂项 ----------
     open(p) { this.viewer.open(p); }
-    slideshow() { if (!this.visible.length) return this.toast('还没有图', true); this.viewer.open(this.visible.find((p) => !this.isSeen(p)) || this.visible[0]); this.viewer.startSlide(); }
+    slideshow() { if (!this.visible.length) return this.toast('还没有图', true); this.viewer.open((!this.noSeen && this.visible.find((p) => !this.isSeen(p))) || this.visible[0]); this.viewer.startSlide(); }
     viewerClosed(p) {
       const c = this.grid.cards.get(p.key);
       this.grid.refreshAll();
@@ -4465,6 +4468,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     pbox.hidden = m === 'subs' || m === 'views';
     app.moveTo = m === 'stars' ? stars.menu : null;
     app.plain = m === 'views';
+    app.noSeen = m === 'views' || m === 'stars';
     if (app.plain || mode === 'views') app.grid.fBtn.hidden = m !== 'subs';
     if (mode === m && !state) return;
     mode = m;
