@@ -45,7 +45,7 @@
       const tagsChanged = JSON.stringify(next.tags) !== JSON.stringify(this.state.tags);
       this.state = next;
       this.tagApi.state = next;
-      if (BM.settings.sticky && !tagsChanged) this.savePref({ stickyState: this.filtersOnly() }, true);
+      if (BM.settings.sticky && !tagsChanged && !this.plain) this.savePref({ stickyState: this.filtersOnly() }, true);
       this.panel.sync();
       if (from === 'url') return;
       tagsChanged ? this.search() : this.searchSoon();
@@ -426,7 +426,7 @@
       if (focus) this.panel.search.input.focus();
     }
     watchPanel() {
-      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting || !!this.plain; }).observe(this.panel.host);
+      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting; }).observe(this.panel.host);
       // 滚动时记下看到第几页，写回网址，刷新后回到附近。
       addEventListener('scroll', BM.debounce(() => {
         if (!this.visible.length || this.viewer.isOpen) return;

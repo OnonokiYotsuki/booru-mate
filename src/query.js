@@ -110,11 +110,12 @@
       if (m[1] === 'site') return p.site.includes(m[2]);
       if (SERVER_ONLY.has(m[1])) return null;
     }
+    const miss = p.names && p.partial ? null : false; // 观看历史只存了名字：没有这个标签，不等于图里真没有
     if (tok.includes('*')) {
       const re = wildcard(tok);
-      return p.tags.some((t) => re.test(t));
+      return p.tags.some((t) => re.test(t)) || miss;
     }
-    return p.tagSet.has(tok);
+    return p.tagSet.has(tok) || miss;
   };
   // 一行黑名单 / 一组条件：全部命中才算命中；~ 开头的命中任意一个即可。
   BM.matchAll = (tokens, p) => {

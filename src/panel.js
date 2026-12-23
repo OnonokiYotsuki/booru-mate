@@ -41,6 +41,8 @@
       const eng = site && BM.engineOf(site);
       const name = site ? site.short : '这些来源';
       const sup = () => app.source.supports();
+      // bare：观看历史只存了名字、分级、格式和尺寸，要靠别的数据的那几行不显示。
+      const full = (row) => { this.syncs.push(() => (row.hidden = !!sup().bare)); return row; };
 
       // ---------- 搜索 ----------
       this.search = new SearchBox(app);
@@ -51,14 +53,14 @@
       this.presets = h('div', { class: 'in' });
       this.syncs.push(() => this.renderPinned());
       this.saveBtn = h('button', { type: 'button', title: '把当前标签和筛选存成一个按钮，放在「常用」里', onclick: () => this.askPreset() }, '存为预设');
-      el.append(h('h3', {}, '搜索', h('span', { class: 'r' }, this.saveBtn)), this.search.el, this.note, this.row('常用', this.set(this.pinned, this.presets)));
+      el.append(h('h3', {}, '搜索', h('span', { class: 'r' }, this.saveBtn)), this.search.el, this.note, full(this.row('常用', this.set(this.pinned, this.presets))));
       this.renderPresets();
 
       // ---------- 筛选 ----------
       const clear = h('button', { type: 'button', title: '清空筛选，保留标签', onclick: () => set({ ...BM.emptyState(), tags: st().tags }) }, '清空');
       this.syncs.push(() => (clear.hidden = !Object.keys(app.filtersOnly()).length));
       el.append(h('h3', {}, '筛选', h('span', { class: 'r' }, clear,
-        this.btn('保持筛选', () => BM.settings.sticky, () => app.savePref({ sticky: !BM.settings.sticky, stickyState: BM.settings.sticky ? null : app.filtersOnly() }), { title: '打开后，在这个浏览器里去任何支持的站都自动带上当前筛选' }))));
+        full(this.btn('保持筛选', () => BM.settings.sticky, () => app.savePref({ sticky: !BM.settings.sticky, stickyState: BM.settings.sticky ? null : app.filtersOnly() }), { title: '打开后，在这个浏览器里去任何支持的站都自动带上当前筛选' })))));
 
       // 分级：和图墙右上角的彩点是同一套颜色。亮着 = 显示，划掉 = 不看。
       const levels = eng ? eng.ratings : BM.engines.danbooru.ratings;
@@ -98,7 +100,7 @@
         const why = noAge();
         age.hidden = !!why && !st().ageN; ageNo.hidden = !age.hidden; ageNo.title = why;
       });
-      el.append(this.row('时间', age, this.set(ageNo)));
+      el.append(full(this.row('时间', age, this.set(ageNo))));
 
       // 数值
       const range = (key, tip) => {
@@ -119,10 +121,10 @@
       };
       const favLb = h('span', { class: 'lb' }, '收藏'), fav = range('fav', '收藏数至少多少，也可写 <5、10..50');
       this.syncs.push(() => (favLb.hidden = fav.hidden = !sup().fav && !st().fav));
-      el.append(this.row('评分', h('div', { class: 'duo' }, range('score', '评分至少多少，也可写 <5、10..50'), favLb, fav)));
+      el.append(full(this.row('评分', h('div', { class: 'duo' }, range('score', '评分至少多少，也可写 <5、10..50'), favLb, fav))));
       el.append(this.row('尺寸', h('div', { class: 'duo' }, dim('minW', '宽至少'), h('span', { class: 'dim' }, '×'), dim('minH', '高至少'))));
 
-      el.append(this.row('排除', h('div', { class: 'set no' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`)))));
+      el.append(full(this.row('排除', h('div', { class: 'set no' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`))))));
 
       // ---------- 收起来的设置 ----------
       el.append(this.buildView(), this.buildBlack());
@@ -177,9 +179,10 @@
       let from = BM.settings.blacklist; // 开始改的时候是什么样
       const bl = h('textarea', { rows: 5, spellcheck: 'false', 'aria-label': '黑名单', placeholder: '一行一条规则\nmonochrome\nguro\nfurry rating:e', onfocus: () => (from = bl.value), onchange: () => { const v = BM.mergeBlacklist(from, bl.value, BM.settings.blacklist); bl.value = from = v; app.savePref({ blacklist: v }); } });
       this.syncs.push(() => { if (this.root.activeElement !== bl) bl.value = BM.settings.blacklist; });
-      const black = { class: 'def' };
+      const black = { class: 'def' }, few = h('div', { class: 'note' }, '观看历史只记了分级和画师、角色、作品，别的标签在这一页不起效');
+      this.syncs.push(() => { few.hidden = !app.source.supports().bare; });
       return this.fold('屏蔽', () => { const n = BM.parseBlacklist(BM.settings.blacklist).length; return n ? `${n} 条黑名单` : '没有黑名单'; },
-        bl, h('div', { class: 'note' }, '所有站通用。一行一条，同一行的词要同时满足；可用 -标签、rating:e、score:<0'),
+        bl, h('div', { class: 'note' }, '所有站通用。一行一条，同一行的词要同时满足；可用 -标签、rating:e、score:<0'), few,
         this.row('命中', this.set(this.pref('隐藏', 'blackMode', 'hide', black), this.pref('打码', 'blackMode', 'blur', { ...black, title: '鼠标悬停时显示' }))));
     }
 
@@ -190,7 +193,7 @@
         h('button', { type: 'button', class: `t-${BM.typeOf(t)}`, 'aria-pressed': String(app.state.tags.includes(t)), title: t, onclick: () => app.setState({ tags: toggle(app.state.tags, t) }) }, BM.tr(t) || t.replace(/_/g, ' ')),
         h('button', { class: 'x', type: 'button', 'aria-label': `从常用里移除 ${t}`, onclick: () => app.savePref({ pinned: pins.filter((x) => x !== t) }) }, '×'))),
         pins.length || this.presetCount ? '' : h('span', { class: 'note' }, '点下方标签旁的图钉，放到这里'));
-      this.saveBtn.hidden = !Object.keys(BM.compact(app.state)).length;
+      this.saveBtn.hidden = !!app.source.supports().bare || !Object.keys(BM.compact(app.state)).length;
     }
     async renderPresets() {
       const { app } = this, list = await BM.store.get('presets', []);
@@ -294,7 +297,8 @@
       this.seq++; // 作废还没回来的补全
       let text = this.input.value.trim();
       if (!text) { if (force) this.app.search(true); return; }
-      if (BM.hasCJK(text)) {
+      const src = this.app.source;
+      if (BM.hasCJK(text) && !src.names) {
         const pre = text.match(/^[-~]/)?.[0] || '', word = text.replace(/^[-~]/, '');
         const local = BM.searchZh(word), hit = local.find((x) => x.exact) || this.items.find((x) => !x.history) || local[0] || (await this.remote(word))[0];
         if (!hit) return this.app.toast(`没找到「${word}」对应的标签，试试英文或日文`, true);
@@ -302,7 +306,9 @@
       }
       this.input.value = '';
       this.drop.hidden = true;
-      const p = this.app.parse(text), c = BM.compact(p), cur = this.app.state;
+      const p = this.app.parse(text), cur = this.app.state;
+      let c = BM.compact(p);
+      if (src.keep) { const n = Object.keys(c).length; c = src.keep(c); if (Object.keys(c).length < n) this.app.toast('观看历史没记评分、日期这些，没法用它们筛', true); }
       delete c.tags;
       const opposite = p.tags.map((t) => (t[0] === '-' ? t.slice(1) : '-' + t));
       this.app.setState({ ...c, tags: [...new Set([...cur.tags.filter((t) => !opposite.includes(t)), ...p.tags])] }, { from: 'search' });
@@ -331,6 +337,7 @@
     }
     async suggest() {
       const seq = ++this.seq, raw = this.input.value.trim(), q = raw.replace(/^[-~]/, '').toLowerCase().replace(/\s+/g, '_');
+      if (this.app.source.names) return this.show(q ? this.app.source.names(q).slice(0, 12) : []); // 观看历史：只提示看过的名字
       if (!q) {
         const hist = await BM.store.get('history', []);
         if (seq === this.seq) this.show(hist.slice(0, 8).map((s) => ({ history: true, state: s, name: this.app.describe(BM.expand(s)) })));
@@ -361,7 +368,7 @@
           h('b', { class: p === 'neg' ? '' : `t-${BM.typeOf(name)}`, onclick: () => put(p === 'neg' ? name : '-' + name) }, name.replace(/_/g, ' ')), h('button', { type: 'button', 'aria-label': `移除 ${name}`, onclick: () => put(null) }, '×'));
       }), this.input);
       if (focused) this.input.focus();
-      this.input.placeholder = tags.length ? '继续加' : '标签，可输中文';
+      this.input.placeholder = tags.length ? '继续加' : app.source.names ? '画师、角色、作品，可输中文' : '标签，可输中文';
     }
   }
 })();

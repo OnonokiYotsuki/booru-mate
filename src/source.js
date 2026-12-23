@@ -99,7 +99,7 @@
       const SIZE = 80;
       if (n === 1) {
         const by = { score: (p) => p.score ?? -1, fav: (p) => p.fav ?? -1, mpixels: (p) => p.w * p.h, filesize: (p) => p.size || 0, random: () => Math.random() }[plan.state.order] || ((p) => p.savedAt || 0);
-        plan.all = (await this.load()).map((p) => [by(p), p]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+        plan.all = (await this.load(plan.state)).map((p) => [by(p), p]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
       }
       return { posts: plan.all.slice((n - 1) * SIZE, n * SIZE), more: plan.all.length > n * SIZE, errors: [] };
     }

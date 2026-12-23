@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Booru 伴侣
 // @namespace    booru-mate
-// @version      0.3.6
+// @version      0.3.7
 // @author       booru-mate
 // @description  给 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站加上筛选面板、瀑布流、看图器、中文标签、多站搜索、关注和批量下载
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -424,11 +424,12 @@ const NS = {}; // 不往页面上挂任何全局变量
       if (m[1] === 'site') return p.site.includes(m[2]);
       if (SERVER_ONLY.has(m[1])) return null;
     }
+    const miss = p.names && p.partial ? null : false; // 观看历史只存了名字：没有这个标签，不等于图里真没有
     if (tok.includes('*')) {
       const re = wildcard(tok);
-      return p.tags.some((t) => re.test(t));
+      return p.tags.some((t) => re.test(t)) || miss;
     }
-    return p.tagSet.has(tok);
+    return p.tagSet.has(tok) || miss;
   };
   // 一行黑名单 / 一组条件：全部命中才算命中；~ 开头的命中任意一个即可。
   BM.matchAll = (tokens, p) => {
@@ -1289,7 +1290,7 @@ mammal 哺乳动物|canid 犬科|canine 犬|felid 猫科|feline 猫科动物|ant
       const SIZE = 80;
       if (n === 1) {
         const by = { score: (p) => p.score ?? -1, fav: (p) => p.fav ?? -1, mpixels: (p) => p.w * p.h, filesize: (p) => p.size || 0, random: () => Math.random() }[plan.state.order] || ((p) => p.savedAt || 0);
-        plan.all = (await this.load()).map((p) => [by(p), p]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+        plan.all = (await this.load(plan.state)).map((p) => [by(p), p]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
       }
       return { posts: plan.all.slice((n - 1) * SIZE, n * SIZE), more: plan.all.length > n * SIZE, errors: [] };
     }
@@ -1730,8 +1731,9 @@ summary:hover{color:var(--fg)}
   };
   BM.viewPost = (key, [t, thumb, tw, rating, ext, w, h, url, artist, character, copyright]) => {
     const cut = key.lastIndexOf(':'), site = key.slice(2, cut), id = key.slice(cut + 1);
+    const names = [...new Set([...artist, ...character, ...copyright])];
     return BM.makePost({
-      site, id: +id || id, rating, ext, w, h, url: /^\//.test(url) ? (BM.siteOf(site)?.base || `https://${site}`) + url : url, byType: { artist, character, copyright }, tags: [...artist, ...character, ...copyright],
+      site, id: +id || id, rating, ext, w, h, url: /^\//.test(url) ? (BM.siteOf(site)?.base || `https://${site}`) + url : url, byType: { artist, character, copyright }, tags: names, names,
       thumbs: [{ url: thumb, w: tw }], guess: /\/thumbnails\/.*thumbnail_/.test(thumb) ? thumb.replace('/thumbnails/', '/samples/').replace('thumbnail_', 'sample_') : '', partial: true, savedAt: t, seenAt: t,
     });
   };
@@ -2589,6 +2591,8 @@ summary:hover{color:var(--fg)}
       const eng = site && BM.engineOf(site);
       const name = site ? site.short : '这些来源';
       const sup = () => app.source.supports();
+      // bare：观看历史只存了名字、分级、格式和尺寸，要靠别的数据的那几行不显示。
+      const full = (row) => { this.syncs.push(() => (row.hidden = !!sup().bare)); return row; };
 
       // ---------- 搜索 ----------
       this.search = new SearchBox(app);
@@ -2599,14 +2603,14 @@ summary:hover{color:var(--fg)}
       this.presets = h('div', { class: 'in' });
       this.syncs.push(() => this.renderPinned());
       this.saveBtn = h('button', { type: 'button', title: '把当前标签和筛选存成一个按钮，放在「常用」里', onclick: () => this.askPreset() }, '存为预设');
-      el.append(h('h3', {}, '搜索', h('span', { class: 'r' }, this.saveBtn)), this.search.el, this.note, this.row('常用', this.set(this.pinned, this.presets)));
+      el.append(h('h3', {}, '搜索', h('span', { class: 'r' }, this.saveBtn)), this.search.el, this.note, full(this.row('常用', this.set(this.pinned, this.presets))));
       this.renderPresets();
 
       // ---------- 筛选 ----------
       const clear = h('button', { type: 'button', title: '清空筛选，保留标签', onclick: () => set({ ...BM.emptyState(), tags: st().tags }) }, '清空');
       this.syncs.push(() => (clear.hidden = !Object.keys(app.filtersOnly()).length));
       el.append(h('h3', {}, '筛选', h('span', { class: 'r' }, clear,
-        this.btn('保持筛选', () => BM.settings.sticky, () => app.savePref({ sticky: !BM.settings.sticky, stickyState: BM.settings.sticky ? null : app.filtersOnly() }), { title: '打开后，在这个浏览器里去任何支持的站都自动带上当前筛选' }))));
+        full(this.btn('保持筛选', () => BM.settings.sticky, () => app.savePref({ sticky: !BM.settings.sticky, stickyState: BM.settings.sticky ? null : app.filtersOnly() }), { title: '打开后，在这个浏览器里去任何支持的站都自动带上当前筛选' })))));
 
       // 分级：和图墙右上角的彩点是同一套颜色。亮着 = 显示，划掉 = 不看。
       const levels = eng ? eng.ratings : BM.engines.danbooru.ratings;
@@ -2646,7 +2650,7 @@ summary:hover{color:var(--fg)}
         const why = noAge();
         age.hidden = !!why && !st().ageN; ageNo.hidden = !age.hidden; ageNo.title = why;
       });
-      el.append(this.row('时间', age, this.set(ageNo)));
+      el.append(full(this.row('时间', age, this.set(ageNo))));
 
       // 数值
       const range = (key, tip) => {
@@ -2667,10 +2671,10 @@ summary:hover{color:var(--fg)}
       };
       const favLb = h('span', { class: 'lb' }, '收藏'), fav = range('fav', '收藏数至少多少，也可写 <5、10..50');
       this.syncs.push(() => (favLb.hidden = fav.hidden = !sup().fav && !st().fav));
-      el.append(this.row('评分', h('div', { class: 'duo' }, range('score', '评分至少多少，也可写 <5、10..50'), favLb, fav)));
+      el.append(full(this.row('评分', h('div', { class: 'duo' }, range('score', '评分至少多少，也可写 <5、10..50'), favLb, fav))));
       el.append(this.row('尺寸', h('div', { class: 'duo' }, dim('minW', '宽至少'), h('span', { class: 'dim' }, '×'), dim('minH', '高至少'))));
 
-      el.append(this.row('排除', h('div', { class: 'set no' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`)))));
+      el.append(full(this.row('排除', h('div', { class: 'set no' }, Object.entries(BM.EXCL).map(([k, v]) => flag(v.name, 'excl', k, `不看：${v.tags.slice(0, 3).join('、')}`))))));
 
       // ---------- 收起来的设置 ----------
       el.append(this.buildView(), this.buildBlack());
@@ -2725,9 +2729,10 @@ summary:hover{color:var(--fg)}
       let from = BM.settings.blacklist; // 开始改的时候是什么样
       const bl = h('textarea', { rows: 5, spellcheck: 'false', 'aria-label': '黑名单', placeholder: '一行一条规则\nmonochrome\nguro\nfurry rating:e', onfocus: () => (from = bl.value), onchange: () => { const v = BM.mergeBlacklist(from, bl.value, BM.settings.blacklist); bl.value = from = v; app.savePref({ blacklist: v }); } });
       this.syncs.push(() => { if (this.root.activeElement !== bl) bl.value = BM.settings.blacklist; });
-      const black = { class: 'def' };
+      const black = { class: 'def' }, few = h('div', { class: 'note' }, '观看历史只记了分级和画师、角色、作品，别的标签在这一页不起效');
+      this.syncs.push(() => { few.hidden = !app.source.supports().bare; });
       return this.fold('屏蔽', () => { const n = BM.parseBlacklist(BM.settings.blacklist).length; return n ? `${n} 条黑名单` : '没有黑名单'; },
-        bl, h('div', { class: 'note' }, '所有站通用。一行一条，同一行的词要同时满足；可用 -标签、rating:e、score:<0'),
+        bl, h('div', { class: 'note' }, '所有站通用。一行一条，同一行的词要同时满足；可用 -标签、rating:e、score:<0'), few,
         this.row('命中', this.set(this.pref('隐藏', 'blackMode', 'hide', black), this.pref('打码', 'blackMode', 'blur', { ...black, title: '鼠标悬停时显示' }))));
     }
 
@@ -2738,7 +2743,7 @@ summary:hover{color:var(--fg)}
         h('button', { type: 'button', class: `t-${BM.typeOf(t)}`, 'aria-pressed': String(app.state.tags.includes(t)), title: t, onclick: () => app.setState({ tags: toggle(app.state.tags, t) }) }, BM.tr(t) || t.replace(/_/g, ' ')),
         h('button', { class: 'x', type: 'button', 'aria-label': `从常用里移除 ${t}`, onclick: () => app.savePref({ pinned: pins.filter((x) => x !== t) }) }, '×'))),
         pins.length || this.presetCount ? '' : h('span', { class: 'note' }, '点下方标签旁的图钉，放到这里'));
-      this.saveBtn.hidden = !Object.keys(BM.compact(app.state)).length;
+      this.saveBtn.hidden = !!app.source.supports().bare || !Object.keys(BM.compact(app.state)).length;
     }
     async renderPresets() {
       const { app } = this, list = await BM.store.get('presets', []);
@@ -2842,7 +2847,8 @@ summary:hover{color:var(--fg)}
       this.seq++; // 作废还没回来的补全
       let text = this.input.value.trim();
       if (!text) { if (force) this.app.search(true); return; }
-      if (BM.hasCJK(text)) {
+      const src = this.app.source;
+      if (BM.hasCJK(text) && !src.names) {
         const pre = text.match(/^[-~]/)?.[0] || '', word = text.replace(/^[-~]/, '');
         const local = BM.searchZh(word), hit = local.find((x) => x.exact) || this.items.find((x) => !x.history) || local[0] || (await this.remote(word))[0];
         if (!hit) return this.app.toast(`没找到「${word}」对应的标签，试试英文或日文`, true);
@@ -2850,7 +2856,9 @@ summary:hover{color:var(--fg)}
       }
       this.input.value = '';
       this.drop.hidden = true;
-      const p = this.app.parse(text), c = BM.compact(p), cur = this.app.state;
+      const p = this.app.parse(text), cur = this.app.state;
+      let c = BM.compact(p);
+      if (src.keep) { const n = Object.keys(c).length; c = src.keep(c); if (Object.keys(c).length < n) this.app.toast('观看历史没记评分、日期这些，没法用它们筛', true); }
       delete c.tags;
       const opposite = p.tags.map((t) => (t[0] === '-' ? t.slice(1) : '-' + t));
       this.app.setState({ ...c, tags: [...new Set([...cur.tags.filter((t) => !opposite.includes(t)), ...p.tags])] }, { from: 'search' });
@@ -2879,6 +2887,7 @@ summary:hover{color:var(--fg)}
     }
     async suggest() {
       const seq = ++this.seq, raw = this.input.value.trim(), q = raw.replace(/^[-~]/, '').toLowerCase().replace(/\s+/g, '_');
+      if (this.app.source.names) return this.show(q ? this.app.source.names(q).slice(0, 12) : []); // 观看历史：只提示看过的名字
       if (!q) {
         const hist = await BM.store.get('history', []);
         if (seq === this.seq) this.show(hist.slice(0, 8).map((s) => ({ history: true, state: s, name: this.app.describe(BM.expand(s)) })));
@@ -2909,7 +2918,7 @@ summary:hover{color:var(--fg)}
           h('b', { class: p === 'neg' ? '' : `t-${BM.typeOf(name)}`, onclick: () => put(p === 'neg' ? name : '-' + name) }, name.replace(/_/g, ' ')), h('button', { type: 'button', 'aria-label': `移除 ${name}`, onclick: () => put(null) }, '×'));
       }), this.input);
       if (focused) this.input.focus();
-      this.input.placeholder = tags.length ? '继续加' : '标签，可输中文';
+      this.input.placeholder = tags.length ? '继续加' : app.source.names ? '画师、角色、作品，可输中文' : '标签，可输中文';
     }
   }
 })();
@@ -3509,7 +3518,7 @@ summary:hover{color:var(--fg)}
       const tagsChanged = JSON.stringify(next.tags) !== JSON.stringify(this.state.tags);
       this.state = next;
       this.tagApi.state = next;
-      if (BM.settings.sticky && !tagsChanged) this.savePref({ stickyState: this.filtersOnly() }, true);
+      if (BM.settings.sticky && !tagsChanged && !this.plain) this.savePref({ stickyState: this.filtersOnly() }, true);
       this.panel.sync();
       if (from === 'url') return;
       tagsChanged ? this.search() : this.searchSoon();
@@ -3890,7 +3899,7 @@ summary:hover{color:var(--fg)}
       if (focus) this.panel.search.input.focus();
     }
     watchPanel() {
-      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting || !!this.plain; }).observe(this.panel.host);
+      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting; }).observe(this.panel.host);
       // 滚动时记下看到第几页，写回网址，刷新后回到附近。
       addEventListener('scroll', BM.debounce(() => {
         if (!this.visible.length || this.viewer.isOpen) return;
@@ -3921,8 +3930,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);margin:0;fle
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 a{color:var(--acc)}
 .dim{color:var(--dim)}.bad{color:#d9443f}.acts span{align-self:center}.small{font-size:12px}
-.subs{position:sticky;top:0;z-index:2;max-height:100vh;overflow:auto;scrollbar-width:thin;margin:0 -7px;padding:0 7px 8px;background:var(--bg)}.subs.stars{max-height:55vh;margin-bottom:10px;border-bottom:1px solid var(--line)}
-.subs>input{width:100%;margin:0 0 8px}.subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
+.subs{position:sticky;top:0;z-index:2;max-height:100vh;overflow:auto;scrollbar-width:thin;margin:0 -7px;padding:0 7px 8px;background:var(--bg)}.subs:is(.stars,.days){max-height:55vh;margin-bottom:10px;border-bottom:1px solid var(--line)}.subs.days{max-height:40vh}
+.subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
 .sub{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;margin:0 -7px;padding-left:calc(var(--d,0)*20px);user-select:none}
 .tw{flex:none;width:18px;height:28px;padding:0;background:none;color:var(--dim)}.tw:hover{background:none;color:var(--fg)}.tw svg{transition:transform .12s}.tw[aria-expanded=true] svg{transform:rotate(90deg)}.tw:disabled{visibility:hidden}
 .sub .nm.add{flex:none;gap:5px;padding:0 7px 0 3px;color:var(--dim)}.sub .nm.add:hover{color:var(--fg)}.sub .none{padding:3px 7px}
@@ -3954,7 +3963,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 .bars i{display:block;height:10px;border-radius:0 3px 3px 0;background:var(--acc)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 @media(hover:none){.sub .ic{opacity:1;width:34px}}
-@media(max-width:820px){.subs,.subs.stars{position:static;max-height:240px}.cols{grid-template-columns:minmax(0,1fr)}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
+@media(max-width:820px){.subs,.subs:is(.stars,.days){position:static;max-height:240px}.tuck{display:none}.cols{grid-template-columns:minmax(0,1fr)}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
 `;
 })();
 
@@ -4292,13 +4301,19 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 })();
 
 // ===== views.js =====
-// 观看历史页：左边按日期挑、按名字搜，右边是看过的图，最近看的在前。图墙由聚合页的 App 负责。
+// 观看历史页：左边按日期挑，下面是搜索面板，右边是看过的图，最近看的在前。图墙和面板由聚合页的 App 负责。
 (() => {
   const BM = NS.BM, { h } = BM, HEAD = 'v:', DAYS = 14;
   const load = () => Object.entries(BM.kv.get(GM_listValues().filter((k) => k.startsWith(HEAD)))).map(([k, x]) => BM.viewPost(k, x)).sort((a, b) => b.savedAt - a.savedAt);
 
-  // 历史里只存了缩略图和名字，点开时才去原站取完整的。
+  // 历史里只存了缩略图、名字、分级、格式和尺寸，点开时才去原站取完整的。能筛的也就是这几样。
+  const KEEP = ['tags', 'ratings', 'order', 'media', 'orient', 'hires', 'minW', 'minH'];
   BM.ViewSource = class extends BM.LocalSource {
+    constructor(load, get, names) { super(load, get); this.names = names; }
+    supports() { return { orders: { random: 1, mpixels: 1 }, fav: false, age: false, dims: true, bare: true }; }
+    keep(c) { return Object.fromEntries(Object.entries(c).filter(([k, v]) => KEEP.includes(k) && (k !== 'order' || this.supports().orders[v]))); }
+    // 条件在取数时就全部算好：图墙、左边每天的张数、「删除」说的才是同一批图。
+    async plan(state) { return { key: `views|${JSON.stringify(BM.compact(state))}`, tags: '', local: [], over: false, state }; }
     async resolve(post) {
       if (!post.partial) return;
       const site = BM.siteOf(post.site);
@@ -4322,49 +4337,72 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const near = [...days].slice(0, DAYS), far = new Set([...days.keys()].slice(DAYS).map((d) => d.slice(0, 7)));
     return [...near, ...[...months].filter(([m]) => far.has(m))];
   };
-  // 英文名、中文名、编号都能搜；空格隔开的几个词要都有。
-  BM.viewMatch = (p, text) => {
-    const hay = [p.id, ...p.tags.flatMap((t) => [t, t.replace(/_/g, ' '), BM.tr(t)])].join('\n').toLowerCase();
-    return text.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+  const flat = (t) => t.toLowerCase().replace(/[_\s]+/g, ' ');
+  // 看过的图里有哪些画师、角色、作品，各几张。
+  BM.viewNames = (posts) => {
+    const out = new Map();
+    for (const p of posts) for (const n of p.names) { const x = out.get(n); if (x) x.count++; else out.set(n, { name: n, type: BM.typeOf(n, p), count: 1 }); }
+    return out;
   };
+  // 英文名、中文名里含有这几个字的，张数多的在前。
+  BM.viewFind = (names, q) => { const w = flat(q); return [...names.values()].filter((x) => flat(x.name).includes(w) || BM.tr(x.name).toLowerCase().includes(w)).sort((a, b) => b.count - a.count); };
+  // 把一组条件变成一个判断。写的正好是某个名字就只认它，不然名字里含有就算；编号要一模一样。
+  BM.viewTest = (posts, state) => {
+    const names = BM.viewNames(posts), rest = BM.makeFilter(state);
+    const one = (t) => {
+      const w = t.replace(/^[-~]/, ''), hit = new Set(names.has(w) ? [w] : BM.viewFind(names, w).map((x) => x.name)), odd = /[:*]/.test(w);
+      return (p) => String(p.id) === w || p.names.some((n) => hit.has(n)) || (odd && BM.matchToken(w, p) === true);
+    };
+    const pick = (re) => state.tags.filter((t) => re.test(t)).map(one), all = pick(/^[^-~]/), no = pick(/^-/), any = pick(/^~/);
+    return (p) => !rest(p) && all.every((f) => f(p)) && !no.some((f) => f(p)) && (!any.length || any.some((f) => f(p)));
+  };
+  // 有的图没记下尺寸或分级。筛的时候照常显示，删的时候不能算进去。
+  BM.viewSure = (p, s) => !((s.ratings.length && !p.rating) || (s.media.length && !p.ext) || (s.orient && !p.ratio) || ((s.hires || s.minW || s.minH) && !p.w));
 
   BM.makeViews = ({ reload, app }) => {
-    let all = [], sel = '', word = '';
-    const list = h('div', {}), bar = h('div', { class: 'feedbar' });
-    const find = h('input', { type: 'text', placeholder: '搜画师、角色、作品', 'aria-label': '搜观看历史', oninput: BM.debounce(() => { word = find.value.trim(); sel = ''; draw(); reload(); }, 250) });
-    const side = h('div', { class: 'subs' }, find, list);
-    const hits = () => all.filter((p) => !word || BM.viewMatch(p, word)), shown = () => hits().filter((p) => BM.fmtDate(p.savedAt).startsWith(sel));
+    let all = [], sel = '', cond = BM.emptyState(), test = () => true;
+    const list = h('div', {}), bar = h('div', { class: 'feedbar' }), side = h('div', { class: 'subs days' }, list);
+    const hits = () => all.filter(test), shown = () => hits().filter((p) => BM.fmtDate(p.savedAt).startsWith(sel));
+    // 图或条件变了就重算一遍。挑着的那天一张都不剩时，回到全部。
+    const aim = () => { test = BM.viewTest(all, cond); if (sel && !shown().length) sel = ''; draw(); };
 
     const pick = (d) => { sel = d; draw(); scrollTo({ top: 0 }); reload(); };
     const row = (d, text, n) => h('div', { class: 'sub' }, h('button', { type: 'button', class: 'nm', 'aria-pressed': String(sel === d), onclick: () => pick(d) }, h('span', {}, text), h('small', {}, n)));
-    const wipe = () => {
-      const gone = shown();
+    const wipe = (gone) => {
       BM.kv.remove(gone.map((p) => HEAD + p.key));
       all = all.filter((p) => !gone.includes(p));
-      sel = ''; draw(); reload();
+      sel = ''; aim(); reload();
       app().toast(`已删除 ${gone.length} 条观看历史`);
     };
     function draw() {
       const l = hits(), n = shown().length;
-      find.hidden = !all.length;
       if (!all.length) {
         list.replaceChildren(h('p', { class: 'dim' }, BM.settings.seen === 'off' ? '「看过」设成了「不标记」，所以没有记录。到图站的面板里改成「淡化」或「隐藏」就会开始记。' : '还没有观看历史。以后在图站点开看的图，都会出现在这里。'));
         return bar.replaceChildren();
       }
       list.replaceChildren(row('', '全部', l.length), ...BM.viewGroups(l).map(([d, c]) => row(d, label(d), c)));
-      // 删除要点两下，免得手滑。
-      const what = word ? '删除搜到的' : sel ? `删除${label(sel)}的` : '清空历史';
-      const del = h('button', { type: 'button', disabled: !n, onclick: () => { if (del.dataset.sure) return wipe(); del.dataset.sure = 1; del.textContent = `确定删除 ${n} 条？`; setTimeout(() => { delete del.dataset.sure; del.textContent = what; }, 4000); } }, what);
-      bar.replaceChildren(h('span', { class: 'dim small' }, '最近看的在前，最多留 5000 张'), del);
+      // 删除要点两下，免得手滑。第一下定好删哪些，第二下就删这些。
+      const some = Object.keys(BM.compact({ ...cond, order: '' })).length, what = some ? '删除筛出的' : sel ? `删除${label(sel)}的` : '清空历史';
+      let gone;
+      const del = h('button', { type: 'button', disabled: !n, onclick: () => {
+        if (gone) return wipe(gone);
+        const sure = shown().filter((p) => BM.viewSure(p, cond));
+        if (!sure.length) return app().toast('这些图没记下尺寸或分级，不能按条件删，请一张张删', true);
+        gone = sure;
+        del.textContent = `确定删除 ${gone.length} 条？`;
+        setTimeout(() => { gone = null; del.textContent = what; }, 4000);
+      } }, what);
+      bar.replaceChildren(h('span', { class: 'dim small' }, `${cond.order ? '' : '最近看的在前，'}最多留 5000 张`), del);
     }
     return {
-      side, bar, source: new BM.ViewSource(async () => shown(), BM.http),
-      start() { all = load(); sel = ''; word = find.value = ''; draw(); },
+      side, bar, source: new BM.ViewSource(async (state) => { cond = state; aim(); return shown(); }, BM.http, (q) => BM.viewFind(BM.viewNames(all), q)),
+      start() { all = load(); sel = ''; cond = app().state; aim(); },
+      tip: () => (cond.tags.length && !all.some(BM.viewTest(all, { ...BM.emptyState(), tags: cond.tags })) ? '看过的图里没有这个名字。这里只记了画师、角色和作品，搜不到普通标签' : ''),
       // 从别的标签页看完图回来：有新的就补上；已经往下翻了就只更新左边的数字。
       check() {
         const now = load();
         if (now.length === all.length && now[0]?.savedAt === all[0]?.savedAt) return;
-        all = now; draw();
+        all = now; aim();
         if (scrollY < 300) reload();
       },
       forget(p) {
@@ -4373,7 +4411,9 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
         const a = app();
         a.posts = a.posts.filter((x) => x.key !== p.key);
         a.refilter();
-        draw();
+        const was = sel;
+        aim();
+        if (sel !== was) reload();
       },
     };
   };
@@ -4454,7 +4494,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       document.documentElement.append(app.ovHost);
       pbox.append(app.panel.host);
       app.onForget = views.forget;
-      app.tip = () => (mode === 'subs' ? feed.tip() : mode === 'stars' ? stars.tip() : '');
+      app.tip = () => (mode === 'subs' ? feed.tip() : mode === 'stars' ? stars.tip() : mode === 'views' ? views.tip() : '');
       stars.attach(() => mode === 'stars');
       left.append(srcs, feed.side, stars.side, views.side, pbox);
       right.append(feed.bar, views.bar, app.grid.host);
@@ -4465,15 +4505,16 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     feed.side.hidden = feed.bar.hidden = m !== 'subs';
     views.side.hidden = views.bar.hidden = m !== 'views';
     stars.side.hidden = m !== 'stars';
-    pbox.hidden = m === 'subs' || m === 'views';
+    pbox.hidden = m === 'subs';
+    pbox.className = m === 'views' ? 'tuck' : ''; // 窄屏上历史页的面板也收进「筛选」按钮，不把图挤下去
     app.moveTo = m === 'stars' ? stars.menu : null;
     app.plain = m === 'views';
     app.noSeen = m === 'views' || m === 'stars';
-    if (app.plain || mode === 'views') app.grid.fBtn.hidden = m !== 'subs';
     if (mode === m && !state) return;
     mode = m;
     app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : m === 'views' ? views.source : stars.source;
     app.state = state || BM.emptyState();
+    if (app.source.keep) app.state = BM.expand(app.source.keep(BM.compact(app.state)));
     app.tagApi.state = app.state;
     app.panel.sync();
     app.plan = null;

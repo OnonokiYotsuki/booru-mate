@@ -38,10 +38,39 @@ test('分日期：最近 14 个有记录的日子一天一行，再早的按月'
   const g = BM.viewGroups(l);
   assert.equal(g.length, 17); assert.deepEqual(g[0], ['2026-12-20', 1]); assert.deepEqual(g.slice(13), [['2026-12-07', 1], ['2026-12', 16], ['2026-10', 2], ['2025-10', 1]]);
 });
-test('搜索：几个词都要有，下划线和空格一样，编号也行', () => {
-  mem = {}; BM.act.view(post());
-  const p = BM.viewPost('v:yande.re:5', mem['v:yande.re:5']), hit = (t) => BM.viewMatch(p, t);
-  assert.deepEqual(['miku', 'hatsune miku', 'hatsune_miku', 'WLOP vocaloid', '5', 'wlop rem'].map(hit), [true, true, true, true, true, false]);
+// 三张图：1 初音 竖图 s，2 初音（另一个名字） 横图 g，3 没存尺寸和分级
+const three = () => {
+  mem = {}; BM.act.view(post({ id: 1 }));
+  BM.act.view(post({ id: 2, w: 3000, h: 2000, rating: 'g', byType: { artist: ['wlop_fan'], character: ['hatsune_miku_(racing)'], copyright: ['vocaloid'] } }));
+  BM.act.view(post({ id: 3, w: 0, h: 0, rating: '', byType: { artist: ['huke'], character: [], copyright: [] } }));
+  return Object.entries(mem).map(([k, x]) => BM.viewPost(k, x)).sort((a, b) => a.id - b.id);
+};
+const pick = (l, c) => l.filter(BM.viewTest(l, BM.expand(c))).map((p) => p.id);
+test('搜索：正好是名字就只认它，不然含有就算；几个词都要有，能排除，编号也行', () => {
+  const l = three(), f = (...tags) => pick(l, { tags });
+  assert.deepEqual([f('wlop'), f('wlo'), f('hatsune_miku'), f('miku'), f('MIKU', 'vocal'), f('wlop', 'huke'), f('-wlop'), f('~wlop', '~huke'), f('3'), f('smile'), f('hats*')],
+    [[1], [1, 2], [1], [1, 2], [1, 2], [], [2, 3], [1, 3], [3], [], [1, 2]]);
+  assert.deepEqual(f('初音未来'), BM.tr('hatsune_miku').includes('初音未来') ? [1] : []);
+  assert.deepEqual(BM.viewFind(BM.viewNames(l), 'wlop').map((x) => [x.name, x.type, x.count]), [['wlop', 'artist', 1], ['wlop_fan', 'artist', 1]]);
+});
+test('点开过的图取回了全部标签，搜索和提示还是只认名字', () => {
+  const l = three(); Object.assign(l[0], post({ id: 1 }), { partial: false });
+  assert.deepEqual([pick(l, { tags: ['smile'] }), BM.viewFind(BM.viewNames(l), 'smile')], [[], []]);
+});
+test('按条件筛：不知道尺寸、分级的照常显示，删除时不算进去', () => {
+  const l = three(), sure = (c) => l.filter(BM.viewTest(l, BM.expand(c))).filter((p) => BM.viewSure(p, BM.expand(c))).map((p) => p.id);
+  for (const [c, see, del] of [[{ orient: 'port' }, [1, 3], [1]], [{ hires: true }, [2, 3], [2]], [{ ratings: ['s'] }, [1, 3], [1]], [{ minW: 2000 }, [2, 3], [2]], [{ media: ['still'] }, [1, 2, 3], [1, 2, 3]], [{}, [1, 2, 3], [1, 2, 3]]]) assert.deepEqual([pick(l, c), sure(c)], [see, del], JSON.stringify(c));
+});
+test('筛不准的条件不收，换条件要重新取数', async () => {
+  const s = new BM.ViewSource(async () => [], null, () => []);
+  assert.deepEqual(s.keep({ tags: ['a'], score: '>=5', ageN: 1, excl: ['ai'], orient: 'land', order: 'score' }), { tags: ['a'], orient: 'land' });
+  assert.equal(s.keep({ order: 'random' }).order, 'random');
+  const k = async (c) => (await s.plan(BM.expand(c))).key;
+  assert.notEqual(await k({ orient: 'land' }), await k({})); assert.equal((await s.plan(BM.expand({ tags: ['a'] }))).local.length, 0);
+});
+test('黑名单：没存的标签当作不知道，不会因为「-标签」误伤', () => {
+  const l = three(), hit = (rule) => l.filter((p) => BM.matchAll(BM.tokenize(rule), p)).map((p) => p.id);
+  assert.deepEqual([hit('wlop'), hit('rating:s -solo'), hit('smile'), hit('rating:g')], [[1], [], [], [2]]);
 });
 test('点开时去原站取完整的，缩略图和看的时间不变', async () => {
   mem = {}; BM.act.view(post());

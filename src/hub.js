@@ -72,7 +72,7 @@
       document.documentElement.append(app.ovHost);
       pbox.append(app.panel.host);
       app.onForget = views.forget;
-      app.tip = () => (mode === 'subs' ? feed.tip() : mode === 'stars' ? stars.tip() : '');
+      app.tip = () => (mode === 'subs' ? feed.tip() : mode === 'stars' ? stars.tip() : mode === 'views' ? views.tip() : '');
       stars.attach(() => mode === 'stars');
       left.append(srcs, feed.side, stars.side, views.side, pbox);
       right.append(feed.bar, views.bar, app.grid.host);
@@ -83,15 +83,16 @@
     feed.side.hidden = feed.bar.hidden = m !== 'subs';
     views.side.hidden = views.bar.hidden = m !== 'views';
     stars.side.hidden = m !== 'stars';
-    pbox.hidden = m === 'subs' || m === 'views';
+    pbox.hidden = m === 'subs';
+    pbox.className = m === 'views' ? 'tuck' : ''; // 窄屏上历史页的面板也收进「筛选」按钮，不把图挤下去
     app.moveTo = m === 'stars' ? stars.menu : null;
     app.plain = m === 'views';
     app.noSeen = m === 'views' || m === 'stars';
-    if (app.plain || mode === 'views') app.grid.fBtn.hidden = m !== 'subs';
     if (mode === m && !state) return;
     mode = m;
     app.source = m === 'search' ? multi() : m === 'subs' ? feed.source : m === 'views' ? views.source : stars.source;
     app.state = state || BM.emptyState();
+    if (app.source.keep) app.state = BM.expand(app.source.keep(BM.compact(app.state)));
     app.tagApi.state = app.state;
     app.panel.sync();
     app.plan = null;
