@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.22
+// @version      0.3.23
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -1547,7 +1547,7 @@ summary:hover{color:var(--fg)}
 .panel .hubs button{padding:0 3px;margin:0 -3px}
 .pre{position:relative}.panel .pre .x{position:absolute;z-index:2;right:-5px;top:-6px;width:16px;height:16px;line-height:1;font-size:12px;padding:0;border-radius:50%;background:var(--fg);color:var(--bg);opacity:0;pointer-events:none}.panel .pre:hover .x,.panel .pre .x:focus-visible{opacity:1;pointer-events:auto;transition:opacity .1s .35s}
 .tags h4{font-size:12px;font-weight:600;margin:9px 0 2px;color:var(--dim)}
-.panel .tags h4{font-size:1em;font-weight:700;color:var(--fg);margin:6px 0 0}
+.panel .grp>summary{font-weight:700;color:var(--fg);line-height:20px;margin:6px 0 0}
 .tg{display:flex;align-items:center;gap:1px;line-height:23px}
 .tg .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;padding-left:3px}
 .tg .n:hover{text-decoration:underline}.tg .n i{font-style:normal;color:var(--dim);margin-left:5px;font-size:.92em}
@@ -2646,7 +2646,7 @@ summary:hover{color:var(--fg)}
 // ===== panel.js =====
 // 左侧筛选面板：搜索框（中文补全）、筛选按钮、预设、当前结果的标签。
 (() => {
-  const BM = NS.BM, { h, icon } = BM;
+  const BM = NS.BM, { h, icon } = BM, SHUT = 'tagsShut'; // 「图中标签」里哪些分类是收起来的，all 是整段；只管这台电脑
   const ORDERS = [['', '最新'], ['oldest', '最早收藏'], ['score', '评分'], ['fav', '收藏'], ['rank', '热度'], ['random', '随机'], ['comment', '评论'], ['updated', '更新'], ['mpixels', '像素'], ['filesize', '大小']];
   const toggle = (arr, x) => (arr.includes(x) ? arr.filter((y) => y !== x) : [...arr, x]);
 
@@ -2789,7 +2789,7 @@ summary:hover{color:var(--fg)}
       }
 
       this.tagBody = h('div', {});
-      this.tags = h('details', { class: 'tags', open: true }, h('summary', {}, '图中标签'), this.tagBody);
+      this.tags = this.shutter('all', 'tags', '图中标签', [this.tagBody]);
       el.append(this.tags);
       this.sync();
     }
@@ -2885,6 +2885,13 @@ summary:hover{color:var(--fg)}
       else if (p.local.length) this.note.append(h('div', { class: 'note' }, `${app.site.short} 最多同时搜索 ${p.limit} 个标签${app.state.order ? '（含排序）' : ''}，虚线框内的 ${p.local.length} 个在本地筛选。`));
     }
 
+    // 可以收起的一段。收没收起记在这台电脑上，换页、刷新后不变。
+    shutter(id, cls, title, kids, onOpen) {
+      const box = h('details', { class: cls, open: !(GM_getValue(SHUT) || []).includes(id) }, h('summary', {
+        onclick: () => { const shut = box.open; BM.store.update(SHUT, [], (l) => [...l.filter((x) => x !== id), ...(shut ? [id] : [])]); if (!shut) onOpen?.(); } // 这时还没变，开着就是要收起
+      }, title), ...kids);
+      return box;
+    }
     renderTags(posts) {
       const { app } = this, count = new Map(), type = new Map();
       for (const p of posts) for (const t of p.tags) { count.set(t, (count.get(t) || 0) + 1); if (!type.has(t)) type.set(t, BM.typeOf(t, p)); }
@@ -2895,10 +2902,11 @@ summary:hover{color:var(--fg)}
       for (const ty of BM.TYPES) {
         const list = (groups[ty] || []).sort((a, b) => b[1] - a[1]).slice(0, LIMIT[ty]);
         if (!list.length) continue;
-        out.push(h('h4', {}, BM.TYPE_NAMES[ty]), ...list.map(([t, n]) => { shown.push(t); return BM.tagRow(app, t, ty, n); }));
+        const names = list.map(([t]) => t), box = this.shutter(ty, 'grp', BM.TYPE_NAMES[ty], list.map(([t, n]) => BM.tagRow(app, t, ty, n)), () => BM.wantTr(names));
+        if (box.open) shown.push(...names); // 收起来的先不去查中文，展开时再查
+        out.push(box);
       }
       this.tagBody.replaceChildren(...(out.length ? out : [h('div', { class: 'note' }, '暂无标签')]));
-      this.shownTags = shown;
       BM.wantTr(shown);
     }
     sync() { for (const f of this.syncs) f(); }

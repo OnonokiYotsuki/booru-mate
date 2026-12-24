@@ -105,7 +105,7 @@ summary:hover{color:var(--fg)}
 .panel .hubs button{padding:0 3px;margin:0 -3px}
 .pre{position:relative}.panel .pre .x{position:absolute;z-index:2;right:-5px;top:-6px;width:16px;height:16px;line-height:1;font-size:12px;padding:0;border-radius:50%;background:var(--fg);color:var(--bg);opacity:0;pointer-events:none}.panel .pre:hover .x,.panel .pre .x:focus-visible{opacity:1;pointer-events:auto;transition:opacity .1s .35s}
 .tags h4{font-size:12px;font-weight:600;margin:9px 0 2px;color:var(--dim)}
-.panel .tags h4{font-size:1em;font-weight:700;color:var(--fg);margin:6px 0 0}
+.panel .grp>summary{font-weight:700;color:var(--fg);line-height:20px;margin:6px 0 0}
 .tg{display:flex;align-items:center;gap:1px;line-height:23px}
 .tg .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;padding-left:3px}
 .tg .n:hover{text-decoration:underline}.tg .n i{font-style:normal;color:var(--dim);margin-left:5px;font-size:.92em}

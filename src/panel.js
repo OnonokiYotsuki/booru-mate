@@ -1,6 +1,6 @@
 // 左侧筛选面板：搜索框（中文补全）、筛选按钮、预设、当前结果的标签。
 (() => {
-  const BM = globalThis.BM, { h, icon } = BM;
+  const BM = globalThis.BM, { h, icon } = BM, SHUT = 'tagsShut'; // 「图中标签」里哪些分类是收起来的，all 是整段；只管这台电脑
   const ORDERS = [['', '最新'], ['oldest', '最早收藏'], ['score', '评分'], ['fav', '收藏'], ['rank', '热度'], ['random', '随机'], ['comment', '评论'], ['updated', '更新'], ['mpixels', '像素'], ['filesize', '大小']];
   const toggle = (arr, x) => (arr.includes(x) ? arr.filter((y) => y !== x) : [...arr, x]);
 
@@ -143,7 +143,7 @@
       }
 
       this.tagBody = h('div', {});
-      this.tags = h('details', { class: 'tags', open: true }, h('summary', {}, '图中标签'), this.tagBody);
+      this.tags = this.shutter('all', 'tags', '图中标签', [this.tagBody]);
       el.append(this.tags);
       this.sync();
     }
@@ -239,6 +239,13 @@
       else if (p.local.length) this.note.append(h('div', { class: 'note' }, `${app.site.short} 最多同时搜索 ${p.limit} 个标签${app.state.order ? '（含排序）' : ''}，虚线框内的 ${p.local.length} 个在本地筛选。`));
     }
 
+    // 可以收起的一段。收没收起记在这台电脑上，换页、刷新后不变。
+    shutter(id, cls, title, kids, onOpen) {
+      const box = h('details', { class: cls, open: !(GM_getValue(SHUT) || []).includes(id) }, h('summary', {
+        onclick: () => { const shut = box.open; BM.store.update(SHUT, [], (l) => [...l.filter((x) => x !== id), ...(shut ? [id] : [])]); if (!shut) onOpen?.(); } // 这时还没变，开着就是要收起
+      }, title), ...kids);
+      return box;
+    }
     renderTags(posts) {
       const { app } = this, count = new Map(), type = new Map();
       for (const p of posts) for (const t of p.tags) { count.set(t, (count.get(t) || 0) + 1); if (!type.has(t)) type.set(t, BM.typeOf(t, p)); }
@@ -249,10 +256,11 @@
       for (const ty of BM.TYPES) {
         const list = (groups[ty] || []).sort((a, b) => b[1] - a[1]).slice(0, LIMIT[ty]);
         if (!list.length) continue;
-        out.push(h('h4', {}, BM.TYPE_NAMES[ty]), ...list.map(([t, n]) => { shown.push(t); return BM.tagRow(app, t, ty, n); }));
+        const names = list.map(([t]) => t), box = this.shutter(ty, 'grp', BM.TYPE_NAMES[ty], list.map(([t, n]) => BM.tagRow(app, t, ty, n)), () => BM.wantTr(names));
+        if (box.open) shown.push(...names); // 收起来的先不去查中文，展开时再查
+        out.push(box);
       }
       this.tagBody.replaceChildren(...(out.length ? out : [h('div', { class: 'note' }, '暂无标签')]));
-      this.shownTags = shown;
       BM.wantTr(shown);
     }
     sync() { for (const f of this.syncs) f(); }
