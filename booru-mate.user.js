@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.23
+// @version      0.3.24
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -85,6 +85,7 @@ const NS = {}; // 不往页面上挂任何全局变量
   };
 
   const ICONS = {
+    reload: 'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z',
     search: 'M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4Zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z',
     down: 'M11 4h2v8.2l3-3 1.4 1.4L12 16l-5.4-5.4L8 9.2l3 3V4ZM5 18h14v2H5z',
     star: 'm12 3 2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2l-5.6 3.1L7.6 14 3 9.6l6.3-.8L12 3Z',
@@ -1562,8 +1563,10 @@ summary:hover{color:var(--fg)}
 /* ---- 图墙 ---- */
 /* 宽度带小数时，背景会比图窄 1 像素，两侧用阴影多盖 2 像素 */
 .bar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;padding:6px 0;margin-bottom:6px;background:var(--bg);box-shadow:-2px 0 var(--bg),2px 0 var(--bg)}
-.bar .stat{margin-right:auto;color:var(--dim);display:flex;gap:10px;flex-wrap:wrap}.bar .stat b{color:var(--fg);font-weight:600}
+.bar .stat{margin-right:auto;color:var(--dim);display:flex;gap:10px;flex-wrap:wrap;align-items:center}.bar .stat b{color:var(--fg);font-weight:600}
 .bar>button{background:none;color:var(--acc);padding:0 7px;border-radius:var(--r,5px)}.bar>button:hover{background:var(--ctl)}.bar>button[aria-pressed=true]{background:var(--acc);color:var(--on)}
+.bar>button[aria-busy=true]{opacity:1;color:var(--dim);background:none;cursor:default}.bar>button[aria-busy=true] svg{animation:sp 1s linear infinite}
+@media(max-width:480px){.bar{gap:4px}.bar>button{padding:0 4px}.bar .tx{display:none}.bar>button:has(.tx){padding:0 8px}} /* 手机上「刷新」只留图标，工具栏才放得进一行 */
 .bar .stat button{height:auto;padding:0;background:none;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
 .bar .stat .lost{color:color-mix(in srgb,#e0322d 72%,var(--fg))}
 .wall{display:flex;gap:var(--gap,8px);align-items:flex-start;min-height:60px}
@@ -4350,16 +4353,15 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 })();
 
 // ===== feed.js =====
-// 关注页：左边是关注名单（可以分组），右边是所有关注的作品合成的一面图墙。图墙本身由聚合页的 App 负责，这里只管名单和顶栏。
+// 关注页：左边是关注名单（可以分组），右边是所有关注的作品合成的一面图墙。图墙本身由聚合页的 App 负责，这里只管名单和刷新。
 (() => {
-  const BM = NS.BM, { h } = BM;
+  const BM = NS.BM, { h, icon } = BM;
   const GROUPS = [['artist', '画师'], ['copyright', '作品'], ['character', '角色'], ['search', '搜索']];
-  const ago = (t) => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? '刚刚更新' : m < 60 ? `${m} 分钟前更新` : m < 2880 ? `${Math.round(m / 60)} 小时前更新` : `${Math.round(m / 1440)} 天前更新`; };
 
   // reload：重新铺图墙；app：聚合页的 App，弹提示和菜单用。
   BM.makeFeed = ({ reload: again, app }) => {
-    const bar = h('div', { class: 'feedbar' }), nameOf = BM.subName, siteOf = (s) => BM.siteOf(s.host)?.short || s.host, toast = (...a) => app().toast(...a);
-    let sel = BM.lastPick('subs') || {}, busy = '', shown = ''; // sel.s：只看这个关注；sel.g：看这个分组；都没有就是全部
+    const btn = h('button', { type: 'button', title: '检查所关注的内容是否有新作品', onclick: () => refresh(live(), true) }, icon('reload', 15), h('span', { class: 'tx' })), nameOf = BM.subName, siteOf = (s) => BM.siteOf(s.host)?.short || s.host, toast = (...a) => app().toast(...a);
+    let sel = BM.lastPick('subs') || {}, busy = '', here = false, shown = ''; // sel.s：只看这个关注；sel.g：看这个分组；都没有就是全部
     // 名字后面的小字：有重名时写上是哪个站，再写附带的筛选。
     const noteOf = (s) => [BM.subList().some((x) => x.id !== s.id && nameOf(x) === nameOf(s)) && siteOf(s), BM.subExtra(s)].filter(Boolean).join('，');
     // 正在看的那些。分组连里面套的一起算。
@@ -4407,14 +4409,15 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 
     function draw() {
       const subs = BM.subList();
+      btn.hidden = !here || !subs.length;
+      btn.disabled = !!busy || !live().length;
+      btn.setAttribute('aria-busy', String(!!busy));
+      btn.setAttribute('aria-label', busy || '刷新');
+      btn.lastChild.textContent = busy || '刷新'; // 图标不重建，免得转动时一顿一顿
       if (!subs.length && !tree.tree().size) {
-        tree.side.replaceChildren(h('p', { class: 'dim' }, '暂无关注。在图站左侧的「图中标签」中，点击画师、作品或角色旁的人像图标即可关注。'));
-        return bar.replaceChildren();
+        return tree.side.replaceChildren(h('p', { class: 'dim' }, '暂无关注。在图站左侧的「图中标签」中，点击画师、作品或角色旁的人像图标即可关注。'));
       }
       tree.draw();
-      const last = Math.max(0, ...live().map((s) => s.at || 0));
-      bar.replaceChildren(h('span', { class: 'dim small' }, busy || (last ? ago(last) : '')),
-        h('button', { type: 'button', disabled: !!busy || !live().length, onclick: () => refresh(live(), true) }, '刷新'));
     }
 
     async function refresh(subs, manual) {
@@ -4428,7 +4431,8 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     }
 
     return {
-      side: tree.side, bar, draw, source: new BM.FeedSource(live, BM.http),
+      side: tree.side, btn, draw, source: new BM.FeedSource(live, BM.http),
+      show(on) { here = on; tree.side.hidden = !on; if (!on) btn.hidden = true; }, // 切到别的页时收起来
       tip: () => (!live().length && tree.tree().has(sel.g) ? '分组为空，可将左侧的关注拖入' : ''),
       // 打开关注页：先铺已经存下的，再去更新超过 5 分钟没更新、上次没取到、或者还没存过图的。
       start() {
@@ -4727,12 +4731,13 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       app.tip = () => (mode === 'subs' ? feed.tip() : mode === 'stars' ? stars.tip() : mode === 'views' ? views.tip() : '');
       stars.attach(() => mode === 'stars');
       left.append(srcs, feed.side, stars.side, views.side, pbox);
-      right.append(feed.bar, views.bar, app.grid.host);
+      right.append(views.bar, app.grid.host);
+      app.grid.dupBtn.before(feed.btn);
       app.watchPanel();
     }
     srcs.hidden = m !== 'search';
     // 关注页左边放名单，筛选面板收进图墙上方的「筛选」按钮里。
-    feed.side.hidden = feed.bar.hidden = m !== 'subs';
+    feed.show(m === 'subs');
     views.side.hidden = views.bar.hidden = m !== 'views';
     stars.side.hidden = m !== 'stars';
     pbox.hidden = m === 'subs';

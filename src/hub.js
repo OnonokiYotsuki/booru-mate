@@ -75,12 +75,13 @@
       app.tip = () => (mode === 'subs' ? feed.tip() : mode === 'stars' ? stars.tip() : mode === 'views' ? views.tip() : '');
       stars.attach(() => mode === 'stars');
       left.append(srcs, feed.side, stars.side, views.side, pbox);
-      right.append(feed.bar, views.bar, app.grid.host);
+      right.append(views.bar, app.grid.host);
+      app.grid.dupBtn.before(feed.btn);
       app.watchPanel();
     }
     srcs.hidden = m !== 'search';
     // 关注页左边放名单，筛选面板收进图墙上方的「筛选」按钮里。
-    feed.side.hidden = feed.bar.hidden = m !== 'subs';
+    feed.show(m === 'subs');
     views.side.hidden = views.bar.hidden = m !== 'views';
     stars.side.hidden = m !== 'stars';
     pbox.hidden = m === 'subs';

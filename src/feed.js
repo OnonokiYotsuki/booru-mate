@@ -1,13 +1,12 @@
-// 关注页：左边是关注名单（可以分组），右边是所有关注的作品合成的一面图墙。图墙本身由聚合页的 App 负责，这里只管名单和顶栏。
+// 关注页：左边是关注名单（可以分组），右边是所有关注的作品合成的一面图墙。图墙本身由聚合页的 App 负责，这里只管名单和刷新。
 (() => {
-  const BM = globalThis.BM, { h } = BM;
+  const BM = globalThis.BM, { h, icon } = BM;
   const GROUPS = [['artist', '画师'], ['copyright', '作品'], ['character', '角色'], ['search', '搜索']];
-  const ago = (t) => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? '刚刚更新' : m < 60 ? `${m} 分钟前更新` : m < 2880 ? `${Math.round(m / 60)} 小时前更新` : `${Math.round(m / 1440)} 天前更新`; };
 
   // reload：重新铺图墙；app：聚合页的 App，弹提示和菜单用。
   BM.makeFeed = ({ reload: again, app }) => {
-    const bar = h('div', { class: 'feedbar' }), nameOf = BM.subName, siteOf = (s) => BM.siteOf(s.host)?.short || s.host, toast = (...a) => app().toast(...a);
-    let sel = BM.lastPick('subs') || {}, busy = '', shown = ''; // sel.s：只看这个关注；sel.g：看这个分组；都没有就是全部
+    const btn = h('button', { type: 'button', title: '检查所关注的内容是否有新作品', onclick: () => refresh(live(), true) }, icon('reload', 15), h('span', { class: 'tx' })), nameOf = BM.subName, siteOf = (s) => BM.siteOf(s.host)?.short || s.host, toast = (...a) => app().toast(...a);
+    let sel = BM.lastPick('subs') || {}, busy = '', here = false, shown = ''; // sel.s：只看这个关注；sel.g：看这个分组；都没有就是全部
     // 名字后面的小字：有重名时写上是哪个站，再写附带的筛选。
     const noteOf = (s) => [BM.subList().some((x) => x.id !== s.id && nameOf(x) === nameOf(s)) && siteOf(s), BM.subExtra(s)].filter(Boolean).join('，');
     // 正在看的那些。分组连里面套的一起算。
@@ -55,14 +54,15 @@
 
     function draw() {
       const subs = BM.subList();
+      btn.hidden = !here || !subs.length;
+      btn.disabled = !!busy || !live().length;
+      btn.setAttribute('aria-busy', String(!!busy));
+      btn.setAttribute('aria-label', busy || '刷新');
+      btn.lastChild.textContent = busy || '刷新'; // 图标不重建，免得转动时一顿一顿
       if (!subs.length && !tree.tree().size) {
-        tree.side.replaceChildren(h('p', { class: 'dim' }, '暂无关注。在图站左侧的「图中标签」中，点击画师、作品或角色旁的人像图标即可关注。'));
-        return bar.replaceChildren();
+        return tree.side.replaceChildren(h('p', { class: 'dim' }, '暂无关注。在图站左侧的「图中标签」中，点击画师、作品或角色旁的人像图标即可关注。'));
       }
       tree.draw();
-      const last = Math.max(0, ...live().map((s) => s.at || 0));
-      bar.replaceChildren(h('span', { class: 'dim small' }, busy || (last ? ago(last) : '')),
-        h('button', { type: 'button', disabled: !!busy || !live().length, onclick: () => refresh(live(), true) }, '刷新'));
     }
 
     async function refresh(subs, manual) {
@@ -76,7 +76,8 @@
     }
 
     return {
-      side: tree.side, bar, draw, source: new BM.FeedSource(live, BM.http),
+      side: tree.side, btn, draw, source: new BM.FeedSource(live, BM.http),
+      show(on) { here = on; tree.side.hidden = !on; if (!on) btn.hidden = true; }, // 切到别的页时收起来
       tip: () => (!live().length && tree.tree().has(sel.g) ? '分组为空，可将左侧的关注拖入' : ''),
       // 打开关注页：先铺已经存下的，再去更新超过 5 分钟没更新、上次没取到、或者还没存过图的。
       start() {
