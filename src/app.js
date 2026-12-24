@@ -448,13 +448,17 @@
       navigator.clipboard.writeText(t).catch(() => { if (typeof GM_setClipboard !== 'function') throw 0; GM_setClipboard(t); }).then(() => this.toast('已复制'), () => this.toast('无法写入剪贴板', true));
     }
     // act：提示里带的按钮 {label, run}，比如「撤销」，这种提示多留一会儿。
-    toast(t, bad, slot, act) {
+    // acts 是一个或几个按钮；带 stay 的点了以后提示还留着。
+    toast(t, bad, slot, acts) {
       const old = slot && this.toasts.querySelector(`[data-slot=${slot}]`);
-      const el = h('div', { class: `toast${bad ? ' bad' : ''}`, dataset: slot ? { slot } : {} }, t, act && h('button', { type: 'button', onclick: () => { BM.drop(el); act.run(); } }, act.label));
+      const el = h('div', { class: `toast${bad ? ' bad' : ''}`, dataset: slot ? { slot } : {} }, t, [].concat(acts || []).map((act) => h('button', { type: 'button', onclick: () => { if (!act.stay) BM.drop(el); act.run(); } }, act.label)));
       old ? old.replaceWith(el) : this.toasts.append(el);
       this.overlay.append(this.toasts);
       while (this.toasts.children.length > 3) BM.drop(this.toasts.firstChild);
-      setTimeout(() => BM.drop(el), act ? 8000 : bad ? 5000 : 2400);
+      const ms = acts ? 8000 : bad ? 5000 : 2400;
+      // 有按钮的，切到别的标签页时先不收，回来再计时
+      const end = () => (acts && document.hidden ? document.addEventListener('visibilitychange', () => setTimeout(end, ms), { once: true }) : BM.drop(el));
+      setTimeout(end, ms);
     }
     menu(anchor, items, extra) {
       this.closeMenu();

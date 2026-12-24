@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.32
+// @version      0.3.34
 // @author       booru-mate
 // @license      GPL-3.0-only
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
@@ -55,6 +55,7 @@
 // @connect      e926.net
 // @connect      aibooru.download
 // @connect      api.github.com
+// @connect      update.greasyfork.org
 // @connect      *
 // ==/UserScript==
 
@@ -166,6 +167,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     onlineZh: true,
     seen: 'dim', // dim | hide | off，只管怎么显示
     logViews: true, // 记录观看历史
+    checkUpdate: true, // 每天检查一次新版本
     sticky: false,
     stickyState: null,
     openIn: 'viewer', // viewer | page
@@ -1625,8 +1627,8 @@ summary:hover{color:var(--fg)}
 /* ---- 浮层 ---- */
 .drawer{position:fixed;z-index:2147483000;left:0;top:0;bottom:0;width:320px;max-width:92vw;background:var(--bg);box-shadow:4px 0 30px #0008;overflow:auto;padding:10px}
 .scrim{position:fixed;inset:0;z-index:2147482999;background:#0006}
-.toasts{position:fixed;z-index:2147483600;left:50%;bottom:78px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
-.toast{background:#1d1f27;color:#fff;border-radius:6px;padding:8px 14px;box-shadow:0 4px 18px #0007;max-width:70vw}.toast.bad{background:#8e2f2f}.toast button{pointer-events:auto;height:28px;margin:-5px -9px -5px 8px;background:none;color:#8cc8ff;font-weight:600}.toast button:hover{background:#ffffff24}
+.toasts{position:fixed;z-index:2147483600;left:50%;bottom:78px;transform:translateX(-50%);width:max-content;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+.toast{background:#1d1f27;color:#fff;border-radius:6px;padding:8px 14px;box-shadow:0 4px 18px #0007;max-width:min(92vw,900px)}.toast.bad{background:#8e2f2f}.toast button{pointer-events:auto;height:28px;margin:-5px -9px -5px 8px;background:none;color:#8cc8ff;font-weight:600}.toast button:hover{background:#ffffff24}
 .pickbar{position:fixed;z-index:2147482900;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:5px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 9px 7px 14px;box-shadow:0 6px 26px #0007;max-width:96vw;flex-wrap:wrap}
 .pickbar b{margin-right:8px}
 .dock{position:fixed;z-index:2147482900;right:16px;bottom:16px;display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px;box-shadow:0 6px 26px #0006}
@@ -2560,6 +2562,62 @@ summary:hover{color:var(--fg)}
       F('令牌', token, [link('https://github.com/settings/personal-access-tokens/new?name=booru-mate&description=booru-mate+sync&expires_in=366&contents=write', '生成令牌'), '：Repository access 选择「Only select repositories」并勾选该仓库，其余保持默认。有效期一年']),
       F('可选内容', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过记录和观看历史'), h('label', { class: 'sw' }, past, '搜索历史')), '仅对本机生效。关闭后停止上传，已上传的数据须在仓库中手动删除：看过记录和观看历史为 seen.json、views.json，搜索历史为 history.json'),
       h('div', { class: 'acts' }, go, off, msg)];
+  };
+})();
+
+// ===== update.js =====
+// 版本检查：每天看一次 Greasy Fork 上的版本号，有新版就提醒一次。安装由油猴完成。
+(() => {
+  const BM = NS.BM, { h } = BM;
+  const AT = 'https://update.greasyfork.org/scripts/612712/script', LOG = 'https://sleazyfork.org/zh-CN/scripts/612712/versions', HOUR = 36e5;
+  BM.version = () => (typeof GM_info === 'object' && GM_info.script?.version) || '';
+  // a 是不是比 b 新：按点分开，一段一段比数字。
+  BM.newer = (a, b) => {
+    const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  };
+  const got = () => ({ at: 0, ver: '', told: '', ...BM.kv.get('update').update }), put = (o) => BM.kv.set({ update: { ...got(), ...o } });
+  // 已知的新版本号；没有就是空的。
+  BM.newVersion = () => { const { ver } = got(), mine = BM.version(); return ver && mine && BM.newer(ver, mine) ? ver : ''; };
+  BM.checkUpdate = async () => {
+    put({ at: Date.now() - 23 * HOUR }); // 先记下，别的标签页就不会一起查；没查成的，一小时后再试
+    const r = await BM.send(`${AT}.meta.js`, { ms: 20000 }), ver = r.ok && r.body.match(/^\/\/ @version\s+(\d+(?:\.\d+)*)\s*$/m)?.[1];
+    if (!ver) throw new Error(r.ok ? '无法读取 Greasy Fork 上的版本号' : `Greasy Fork 返回 ${r.status}`);
+    put({ at: Date.now(), ver });
+    return BM.newVersion();
+  };
+  BM.getUpdate = () => BM.openTab(`${AT}.user.js`);
+
+  BM.startUpdate = () => setTimeout(async () => {
+    if (document.hidden || !BM.settings.checkUpdate) return;
+    if (Math.abs(Date.now() - got().at) > 24 * HOUR) await BM.checkUpdate().catch(() => {});
+    const ver = BM.newVersion();
+    if (!ver || got().told === ver || !BM.say) return;
+    put({ told: ver }); // 一个版本只提醒一次，之后在设置页和油猴菜单里都能更新
+    BM.say(`Booru Mate 有新版本 ${ver}`, false, 'update', [{ label: '更新内容', stay: true, run: () => BM.openTab(LOG) }, { label: '更新', run: BM.getUpdate }]);
+  }, 4000);
+
+  // ---------- 设置页里的一栏 ----------
+  BM.updateBox = () => {
+    const go = h('button', { type: 'button' }), msg = h('span', { role: 'status' }), log = h('a', { href: LOG, target: '_blank', rel: 'noopener' }, '更新内容');
+    const say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'bad' : 'dim'; };
+    const draw = (done) => {
+      const ver = BM.newVersion();
+      go.textContent = ver ? `更新到 ${ver}` : '检查更新';
+      go.className = ver ? 'main' : '';
+      say(`当前版本 ${BM.version()}${done && !ver ? '，已是最新版本' : ''}`);
+    };
+    go.onclick = async () => {
+      if (BM.newVersion()) { BM.getUpdate(); return say('安装完成后，刷新页面即可生效'); }
+      go.disabled = true;
+      say('正在检查…');
+      try { await BM.checkUpdate(); draw(true); } catch (e) { say(e.message, true); }
+      go.disabled = false;
+    };
+    draw();
+    return [h('h2', {}, '版本'), h('div', { class: 'acts' }, go, msg, h('span', {}, log)),
+      h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: BM.settings.checkUpdate, onchange: (e) => BM.saveSettings({ checkUpdate: e.target.checked }) }), '每天自动检查更新')];
   };
 })();
 
@@ -4131,13 +4189,17 @@ summary:hover{color:var(--fg)}
       navigator.clipboard.writeText(t).catch(() => { if (typeof GM_setClipboard !== 'function') throw 0; GM_setClipboard(t); }).then(() => this.toast('已复制'), () => this.toast('无法写入剪贴板', true));
     }
     // act：提示里带的按钮 {label, run}，比如「撤销」，这种提示多留一会儿。
-    toast(t, bad, slot, act) {
+    // acts 是一个或几个按钮；带 stay 的点了以后提示还留着。
+    toast(t, bad, slot, acts) {
       const old = slot && this.toasts.querySelector(`[data-slot=${slot}]`);
-      const el = h('div', { class: `toast${bad ? ' bad' : ''}`, dataset: slot ? { slot } : {} }, t, act && h('button', { type: 'button', onclick: () => { BM.drop(el); act.run(); } }, act.label));
+      const el = h('div', { class: `toast${bad ? ' bad' : ''}`, dataset: slot ? { slot } : {} }, t, [].concat(acts || []).map((act) => h('button', { type: 'button', onclick: () => { if (!act.stay) BM.drop(el); act.run(); } }, act.label)));
       old ? old.replaceWith(el) : this.toasts.append(el);
       this.overlay.append(this.toasts);
       while (this.toasts.children.length > 3) BM.drop(this.toasts.firstChild);
-      setTimeout(() => BM.drop(el), act ? 8000 : bad ? 5000 : 2400);
+      const ms = acts ? 8000 : bad ? 5000 : 2400;
+      // 有按钮的，切到别的标签页时先不收，回来再计时
+      const end = () => (acts && document.hidden ? document.addEventListener('visibilitychange', () => setTimeout(end, ms), { once: true }) : BM.drop(el));
+      setTimeout(end, ms);
     }
     menu(anchor, items, extra) {
       this.closeMenu();
@@ -4871,7 +4933,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     show.textContent = shown(BM.fileName(demo, S.nameTpl));
     const F = (label, ctl, hint) => h('div', { class: 'f' }, h('span', {}, label), ctl, hint && h('div', { class: 'h' }, hint));
 
-    box.append(h('h2', {}, '下载'),
+    box.append(...BM.updateBox(), h('h2', {}, '下载'),
       F('文件名', tpl, ['保存为 ', show]),
       F('', h('div', { class: 'small dim' }, '可用变量：{site} {id} {md5} {artist} {character} {copyright} {rating} {score} {date} {w} {h} {tags} {ext}。用 / 分隔文件夹')),
       F('', h('div', { class: 'small dim' }, folders ? '当前油猴下载模式支持子文件夹。' : '当前油猴下载模式不支持子文件夹，/ 将替换为 -。如需子文件夹，请使用「打包 zip」，或在油猴设置（配置模式：高级）中将下载模式改为「浏览器 API」。')),
@@ -4909,7 +4971,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     box.append(h('h2', {}, '备份'), h('p', {}, '导入的内容将与本机数据合并，不会删除本机的收藏、关注、分组和预设。显示、下载等单项设置以备份为准。'), h('div', { class: 'acts' },
       h('button', { type: 'button', onclick: async () => {
         const all = BM.kv.get(null);
-        for (const k in all) if (/^(trCache|trPause|subsAt|setAt|groupsShut|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
+        for (const k in all) if (/^(trCache|trPause|subsAt|update|setAt|groupsShut|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
         if (all.settings) all.settings = { ...all.settings, creds: {} }; // 密钥不进备份文件
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
@@ -5010,6 +5072,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   const menu = (label, fn, id) => { if (typeof GM_registerMenuCommand === 'function') return GM_registerMenuCommand(label, fn, { id, autoClose: true }); };
   for (const [v, t] of [['search', '多站搜索'], ['subs', '关注'], ['stars', '本地收藏'], ['views', '观看历史'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
   const off = site && BM.settings.disabled[site.host];
+  if (BM.newVersion()) menu(`更新到 ${BM.newVersion()}`, BM.getUpdate, 'update');
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
 
   // 老图站没适配手机，浏览器会把整页缩到看不清。补上这一句，按手机宽度排版。
@@ -5019,10 +5082,11 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     for (let i = 0; i < 10 && innerWidth > 760; i++) await BM.sleep(30);
   };
   if (narrow && hub) await fitPhone();
-  if (hub) { root.dataset.booruMate = '1'; BM.startSync(); return BM.runHub(); }
+  if (hub) { root.dataset.booruMate = '1'; BM.startSync(); BM.startUpdate(); return BM.runHub(); }
   addEventListener('hashchange', () => BM.isHub() && location.reload());
   if (off) return;
   BM.startSync();
+  BM.startUpdate();
   site.base = location.origin;
   const e = BM.engineOf(site), $ = (s) => { for (const x of s ? s.split(/,\s*/) : []) { const el = document.querySelector(x); if (el) return el; } return null; };
 

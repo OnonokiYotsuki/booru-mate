@@ -101,6 +101,7 @@
     onlineZh: true,
     seen: 'dim', // dim | hide | off，只管怎么显示
     logViews: true, // 记录观看历史
+    checkUpdate: true, // 每天检查一次新版本
     sticky: false,
     stickyState: null,
     openIn: 'viewer', // viewer | page

@@ -65,6 +65,7 @@
   const menu = (label, fn, id) => { if (typeof GM_registerMenuCommand === 'function') return GM_registerMenuCommand(label, fn, { id, autoClose: true }); };
   for (const [v, t] of [['search', '多站搜索'], ['subs', '关注'], ['stars', '本地收藏'], ['views', '观看历史'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
   const off = site && BM.settings.disabled[site.host];
+  if (BM.newVersion()) menu(`更新到 ${BM.newVersion()}`, BM.getUpdate, 'update');
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
 
   // 老图站没适配手机，浏览器会把整页缩到看不清。补上这一句，按手机宽度排版。
@@ -74,10 +75,11 @@
     for (let i = 0; i < 10 && innerWidth > 760; i++) await BM.sleep(30);
   };
   if (narrow && hub) await fitPhone();
-  if (hub) { root.dataset.booruMate = '1'; BM.startSync(); return BM.runHub(); }
+  if (hub) { root.dataset.booruMate = '1'; BM.startSync(); BM.startUpdate(); return BM.runHub(); }
   addEventListener('hashchange', () => BM.isHub() && location.reload());
   if (off) return;
   BM.startSync();
+  BM.startUpdate();
   site.base = location.origin;
   const e = BM.engineOf(site), $ = (s) => { for (const x of s ? s.split(/,\s*/) : []) { const el = document.querySelector(x); if (el) return el; } return null; };
 

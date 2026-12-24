@@ -1,13 +1,13 @@
 // 把 src/ 合成一个可直接装进油猴的脚本：node build.js
 const fs = require('fs'), path = require('path'), at = (...p) => path.join(__dirname, ...p);
-const VERSION = '0.3.32';
-const FILES = ['core', 'query', 'engines', 'dict', 'source', 'same', 'styles', 'local', 'subs', 'groups', 'sync', 'download', 'panel', 'grid', 'viewer', 'app', 'hub-css', 'tree', 'feed', 'stars', 'views', 'hub', 'main'];
+const VERSION = '0.3.34';
+const FILES = ['core', 'query', 'engines', 'dict', 'source', 'same', 'styles', 'local', 'subs', 'groups', 'sync', 'update', 'download', 'panel', 'grid', 'viewer', 'app', 'hub-css', 'tree', 'feed', 'stars', 'views', 'hub', 'main'];
 globalThis.document = undefined;
 for (const f of ['core', 'query', 'engines']) require(at('src', f + '.js'));
 const hosts = globalThis.BM.SITES.map((s) => s.host);
 const icon = fs.readFileSync(at('src/styles.js'), 'utf8').match(/BM\.ICON = '([^']+)'/)[1];
 // 图片和接口所在的域名；写主域名就包含子域名。最后的 * 让油猴在遇到新站点时询问，而不是直接拒绝。
-const connect = [...new Set(hosts.map((h) => h.replace(/^(danbooru|safebooru)\.donmai/, 'donmai'))), 'aibooru.download', 'api.github.com', '*'];
+const connect = [...new Set(hosts.map((h) => h.replace(/^(danbooru|safebooru)\.donmai/, 'donmai'))), 'aibooru.download', 'api.github.com', 'update.greasyfork.org', '*'];
 // 油猴靠 name 加 namespace 认脚本，name 一改就会当成新脚本装，原来的收藏和关注都留在旧脚本里。所以 name 不动，显示的名字写在各语言的 name 里。
 const head = [
   ['name', 'Booru 伴侣'], ...['en', 'zh', 'zh-CN', 'zh-TW'].map((l) => [`name:${l}`, 'Booru Mate']), ['namespace', 'booru-mate'], ['version', VERSION], ['author', 'booru-mate'], ['license', 'GPL-3.0-only'],

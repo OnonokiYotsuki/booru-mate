@@ -165,8 +165,8 @@ summary:hover{color:var(--fg)}
 /* ---- 浮层 ---- */
 .drawer{position:fixed;z-index:2147483000;left:0;top:0;bottom:0;width:320px;max-width:92vw;background:var(--bg);box-shadow:4px 0 30px #0008;overflow:auto;padding:10px}
 .scrim{position:fixed;inset:0;z-index:2147482999;background:#0006}
-.toasts{position:fixed;z-index:2147483600;left:50%;bottom:78px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
-.toast{background:#1d1f27;color:#fff;border-radius:6px;padding:8px 14px;box-shadow:0 4px 18px #0007;max-width:70vw}.toast.bad{background:#8e2f2f}.toast button{pointer-events:auto;height:28px;margin:-5px -9px -5px 8px;background:none;color:#8cc8ff;font-weight:600}.toast button:hover{background:#ffffff24}
+.toasts{position:fixed;z-index:2147483600;left:50%;bottom:78px;transform:translateX(-50%);width:max-content;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+.toast{background:#1d1f27;color:#fff;border-radius:6px;padding:8px 14px;box-shadow:0 4px 18px #0007;max-width:min(92vw,900px)}.toast.bad{background:#8e2f2f}.toast button{pointer-events:auto;height:28px;margin:-5px -9px -5px 8px;background:none;color:#8cc8ff;font-weight:600}.toast button:hover{background:#ffffff24}
 .pickbar{position:fixed;z-index:2147482900;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:5px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 9px 7px 14px;box-shadow:0 6px 26px #0007;max-width:96vw;flex-wrap:wrap}
 .pickbar b{margin-right:8px}
 .dock{position:fixed;z-index:2147482900;right:16px;bottom:16px;display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px;box-shadow:0 6px 26px #0006}

@@ -142,7 +142,7 @@
     show.textContent = shown(BM.fileName(demo, S.nameTpl));
     const F = (label, ctl, hint) => h('div', { class: 'f' }, h('span', {}, label), ctl, hint && h('div', { class: 'h' }, hint));
 
-    box.append(h('h2', {}, '下载'),
+    box.append(...BM.updateBox(), h('h2', {}, '下载'),
       F('文件名', tpl, ['保存为 ', show]),
       F('', h('div', { class: 'small dim' }, '可用变量：{site} {id} {md5} {artist} {character} {copyright} {rating} {score} {date} {w} {h} {tags} {ext}。用 / 分隔文件夹')),
       F('', h('div', { class: 'small dim' }, folders ? '当前油猴下载模式支持子文件夹。' : '当前油猴下载模式不支持子文件夹，/ 将替换为 -。如需子文件夹，请使用「打包 zip」，或在油猴设置（配置模式：高级）中将下载模式改为「浏览器 API」。')),
@@ -180,7 +180,7 @@
     box.append(h('h2', {}, '备份'), h('p', {}, '导入的内容将与本机数据合并，不会删除本机的收藏、关注、分组和预设。显示、下载等单项设置以备份为准。'), h('div', { class: 'acts' },
       h('button', { type: 'button', onclick: async () => {
         const all = BM.kv.get(null);
-        for (const k in all) if (/^(trCache|trPause|subsAt|setAt|groupsShut|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
+        for (const k in all) if (/^(trCache|trPause|subsAt|update|setAt|groupsShut|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
         if (all.settings) all.settings = { ...all.settings, creds: {} }; // 密钥不进备份文件
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
