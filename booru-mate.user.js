@@ -7,6 +7,7 @@
 // @namespace    booru-mate
 // @version      0.3.29
 // @author       booru-mate
+// @license      GPL-3.0-only
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @description:en Filter panel, masonry wall, image viewer, Chinese tag translations, multi-site search, following, batch download and sync for Danbooru, Gelbooru, yande.re, Konachan, Safebooru, e621 and other booru sites. The interface is in Chinese.
 // @description:zh-TW 為 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等圖站提供篩選面板、瀑布流、看圖器、中文標籤、多站搜尋、關注、批次下載和自動同步（介面為簡體中文）

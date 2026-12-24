@@ -10,7 +10,7 @@ const icon = fs.readFileSync(at('src/styles.js'), 'utf8').match(/BM\.ICON = '([^
 const connect = [...new Set(hosts.map((h) => h.replace(/^(danbooru|safebooru)\.donmai/, 'donmai'))), 'aibooru.download', 'api.github.com', '*'];
 // 油猴靠 name 加 namespace 认脚本，name 一改就会当成新脚本装，原来的收藏和关注都留在旧脚本里。所以 name 不动，显示的名字写在各语言的 name 里。
 const head = [
-  ['name', 'Booru 伴侣'], ...['en', 'zh', 'zh-CN', 'zh-TW'].map((l) => [`name:${l}`, 'Booru Mate']), ['namespace', 'booru-mate'], ['version', VERSION], ['author', 'booru-mate'],
+  ['name', 'Booru 伴侣'], ...['en', 'zh', 'zh-CN', 'zh-TW'].map((l) => [`name:${l}`, 'Booru Mate']), ['namespace', 'booru-mate'], ['version', VERSION], ['author', 'booru-mate'], ['license', 'GPL-3.0-only'],
   ['description', '为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步'],
   ['description:en', 'Filter panel, masonry wall, image viewer, Chinese tag translations, multi-site search, following, batch download and sync for Danbooru, Gelbooru, yande.re, Konachan, Safebooru, e621 and other booru sites. The interface is in Chinese.'],
   ['description:zh-TW', '為 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等圖站提供篩選面板、瀑布流、看圖器、中文標籤、多站搜尋、關注、批次下載和自動同步（介面為簡體中文）'],
