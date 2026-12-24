@@ -37,8 +37,8 @@ const cloudOf = (f) => JSON.parse(cloud.files[f].text).data;
 
 test('第二台电脑接上：两边的关注、收藏、预设、历史合在一起', async () => {
   newCloud();
-  const A = pc({ settings: { cols: 5, creds: { x: { key: 'secret' } }, stickyState: { score: 9 } }, subs: [{ ...sub('甲'), at: 123, err: '超时' }], presets: [{ name: 'p', state: { tags: ['x'] } }], history: [{ tags: ['a'] }], 'c:yande.re:1': post(1), 'seen:yande.re:0': '\u3401\u3402' });
-  const B = pc({ settings: { cols: 3, quality: 'high' }, subs: [sub('乙')], history: [{ tags: ['b'] }], 'c:yande.re:2': post(2), 'seen:yande.re:0': '\u3402\u3403', 'seen:e621.net:9': '\u3400' });
+  const A = pc({ settings: { slideSec: 5, cols: 6, colsAt: 1500, creds: { x: { key: 'secret' } }, stickyState: { score: 9 } }, subs: [{ ...sub('甲'), at: 123, err: '超时' }], presets: [{ name: 'p', state: { tags: ['x'] } }], history: [{ tags: ['a'] }], 'c:yande.re:1': post(1), 'seen:yande.re:0': '\u3401\u3402' });
+  const B = pc({ settings: { slideSec: 3, cols: 2, colsAt: 350, quality: 'high' }, subs: [sub('乙')], history: [{ tags: ['b'] }], 'c:yande.re:2': post(2), 'seen:yande.re:0': '\u3402\u3403', 'seen:e621.net:9': '\u3400' });
   await sync(A); await sync(B); await sync(A);
   for (const m of [A, B]) {
     assert.deepEqual(names(m).sort(), ['乙', '甲'].sort());
@@ -47,7 +47,7 @@ test('第二台电脑接上：两边的关注、收藏、预设、历史合在�
     assert.equal(m['seen:e621.net:9'], '\u3400');
     assert.equal(m.presets[0].name, 'p');
     assert.equal(m.history.length, 2);
-    assert.equal(m.settings.cols, 5, '都没记时间的听云端的'); assert.equal(m.settings.quality, 'high');
+    assert.equal(m.settings.slideSec, 5, '都没记时间的听云端的'); assert.equal(m.settings.quality, 'high');
   }
   assert.deepEqual(A.settings.creds, { x: { key: 'secret' } }); assert.equal(B.settings.creds, undefined);
   assert.equal(A.subs.find((s) => s.name === '甲').at, 123, '更新时间留在本机');
@@ -79,11 +79,25 @@ test('设置：每一项都是后改的算数', async () => {
   let t = 1e12; Date.now = () => (t += 1000);
   try {
     await sync(A); await sync(B);
-    on(A); await BM.saveSettings({ cols: 4, uiZh: false });
-    on(B); await BM.saveSettings({ cols: 6 }); await BM.syncNow(true);
+    on(A); await BM.saveSettings({ slideSec: 4, uiZh: false });
+    on(B); await BM.saveSettings({ slideSec: 6 }); await BM.syncNow(true);
     await sync(A); await sync(B);
   } finally { Date.now = now; }
-  for (const m of [A, B]) assert.deepEqual([m.settings.cols, m.settings.uiZh], [6, false]);
+  for (const m of [A, B]) assert.deepEqual([m.settings.slideSec, m.settings.uiZh], [6, false]);
+});
+
+test('列数看屏幕大小，各设备分别设置：不上传，云端留着的旧值也不理', async () => {
+  newCloud();
+  const PC = pc({ settings: { cols: 6, colsAt: 1500, slideSec: 9 } }), phone = pc({ settings: { cols: 2, colsAt: 350 } }), fresh = pc({}), cols = (m) => [m.settings.cols, m.settings.colsAt];
+  await sync(PC); await sync(phone); await sync(PC);
+  assert.deepEqual([cols(PC), cols(phone), phone.settings.slideSec], [[6, 1500], [2, 350], 9]);
+  on(PC); await BM.saveSettings({ cols: 8, colsAt: 1500 }); await BM.syncNow(true); await sync(phone);
+  assert.deepEqual([cols(PC), cols(phone)], [[8, 1500], [2, 350]]);
+  assert.ok(!('cols' in cloudOf('settings.json').settings) && !('cols' in cloudOf('settings.json').setAt));
+  const f = cloud.files['settings.json'], d = JSON.parse(f.text); // 0.3.31 以前传上去的
+  d.data.settings.cols = 6; d.data.setAt.cols = Date.now() + 1e6; cloud.files['settings.json'] = { sha: `s${++seq}`, text: JSON.stringify(d) };
+  await sync(phone); await sync(fresh);
+  assert.deepEqual([cols(phone), cols(fresh), fresh.settings.slideSec], [[2, 350], [undefined, undefined], 9]);
 });
 
 test('黑名单、常用标签、停用的站：两边加的都留下，删的也同步', async () => {
@@ -282,7 +296,7 @@ test('三台电脑随便折腾，最后都一样，一个不多一个不少', as
 
 test('导入备份：和本机合并，本机的一条不丢；备份里的分组、自定义站点、所选站点都回来', () => {
   const p = (name, tags) => ({ name, state: { tags } }), grp = (id, name) => ({ id, name, pos: 1 });
-  const A = { settings: { cols: 5, blacklist: 'guro\nscat\nloli -rating:g\nshota -rating:g\n本机加的', pinned: ['solo'], creds: { x: { key: '密钥' } } }, subs: [{ ...sub('甲') }, { ...sub('乙'), up: 'g0' }], presets: [p('同名', ['a']), p('一样', ['b'])], subGroups: [grp('g0', '本机组')],
+  const A = { settings: { cols: 5, colsAt: 350, blacklist: 'guro\nscat\nloli -rating:g\nshota -rating:g\n本机加的', pinned: ['solo'], creds: { x: { key: '密钥' } } }, subs: [{ ...sub('甲') }, { ...sub('乙'), up: 'g0' }], presets: [p('同名', ['a']), p('一样', ['b'])], subGroups: [grp('g0', '本机组')],
     history: [{ tags: ['新'] }, { tags: ['都有'] }], 'c:yande.re:1': post(1, { savedAt: 9000, up: 's0' }), 'c:yande.re:2': post(2), 'seen:yande.re:0': '\u3401', customSites: [{ host: 'a.test', engine: 'gelbooru' }], hubSites: ['yande.re'] };
   on(A);
   const data = { settings: { cols: 3, blacklist: 'guro\n备份里的', pinned: ['1girl'], creds: {}, 不认识: 1 }, subs: [{ ...sub('甲'), up: 'g1', pos: 2 }, { ...sub('乙'), up: 'g1' }, sub('丙'), null, { id: '坏的' }], presets: [p('同名', ['z']), p('一样', ['b']), p('多的', ['c'])], subGroups: [grp('g1', '备份组')], starGroups: [grp('s1', '壁纸')],
@@ -296,7 +310,7 @@ test('导入备份：和本机合并，本机的一条不丢；备份里的分�
   assert.deepEqual([A.subGroups.length, A.starGroups.length, A.customSites.map((x) => x.host), A.hubSites], [2, 1, ['a.test', 'b.test'], ['safebooru.org']]);
   assert.deepEqual(A.history.map((x) => x.tags[0]), ['新', '都有', '旧']);
   assert.equal(A['seen:yande.re:0'], '\u3401\u3402');
-  assert.deepEqual([A.settings.cols, A.settings.blacklist, A.settings.pinned, A.settings.creds.x.key, A.settings.不认识, A.sync], [3, 'guro\n备份里的\n本机加的', ['1girl'], '密钥', undefined, undefined]);
+  assert.equal(A.settings.colsAt, 0, '旧备份没记宽度'); assert.deepEqual([A.settings.cols, A.settings.blacklist, A.settings.pinned, A.settings.creds.x.key, A.settings.不认识, A.sync], [3, 'guro\n备份里的\n本机加的', ['1girl'], '密钥', undefined, undefined]);
   // 再导一次：什么也不多
   const before = JSON.stringify({ ...A, setAt: 0 }), again = BM.mergeBackup(data);
   assert.ok(Object.values(again).every((x) => !x), JSON.stringify(again)); assert.equal(JSON.stringify({ ...A, setAt: 0 }), before);

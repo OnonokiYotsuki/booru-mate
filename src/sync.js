@@ -54,7 +54,7 @@
   };
 
   const LISTS = { subs: (x) => x.id, presets: (x) => x.name, hubSites: (x) => x, customSites: (x) => x.host, subGroups: (x) => x.id, starGroups: (x) => x.id }, PLAIN = Object.keys(LISTS).filter((k) => k !== 'subs');
-  const LOCAL = ['creds', 'sticky', 'stickyState']; // 密钥不上传；「保持筛选」是这台电脑眼下的状态
+  const LOCAL = ['creds', 'sticky', 'stickyState', 'cols', 'colsAt']; // 密钥不上传；「保持筛选」是这台电脑眼下的状态；列数看屏幕大小，各设备分别设置
   const drop = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !LOCAL.includes(k)));
   // 一条一个键的数据：收藏、观看历史。head 是键的开头，when 取时间，load 和 line 是云端一行的读和写，stale 挑出该丢掉的。
   const keyed = ({ file, head, when, load, line, stale }) => ({
@@ -223,6 +223,7 @@
       const [cut, glue] = SPLIT[k], theirs = cut(v), skip = new Set([...theirs, ...cut(BM.DEFAULTS[k])]), own = cut(cur[k]).filter((x) => !skip.has(x));
       next[k] = own.length ? glue([...theirs, ...own]) : v;
     }
+    if (cur.colsAt && 'cols' in next && !('colsAt' in next)) next.colsAt = 0; // 旧备份没记宽度，别和本机的凑成一对
     if (Object.keys(next).length) BM.saveSettings(next);
     return n;
   };
@@ -423,7 +424,7 @@
     };
     draw();
     status();
-    return [h('h2', {}, '自动同步'), h('p', {}, '通过你的 GitHub 私有仓库同步关注、本地收藏、预设和设置。在其他设备填写相同的仓库和令牌即可合并数据。API 密钥和令牌不会上传。'),
+    return [h('h2', {}, '自动同步'), h('p', {}, '通过你的 GitHub 私有仓库同步关注、本地收藏、预设和设置。在其他设备填写相同的仓库和令牌即可合并数据。API 密钥、令牌和列数不会同步。'),
       F('仓库', repo, ['须为私有仓库。', link('https://github.com/new?name=booru-mate-data&visibility=private', '新建仓库')]),
       F('令牌', token, [link('https://github.com/settings/personal-access-tokens/new?name=booru-mate&description=booru-mate+sync&expires_in=366&contents=write', '生成令牌'), '：Repository access 选择「Only select repositories」并勾选该仓库，其余保持默认。有效期一年']),
       F('可选内容', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过记录和观看历史'), h('label', { class: 'sw' }, past, '搜索历史')), '仅对本机生效。关闭后停止上传，已上传的数据须在仓库中手动删除：看过记录和观看历史为 seen.json、views.json，搜索历史为 history.json'),
