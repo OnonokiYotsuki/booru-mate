@@ -9,6 +9,11 @@
 :host([data-dark]){--t-artist:#ff8a8b;--t-copyright:#c797ff;--t-character:#4fd268;--t-species:#ffa06b;--t-meta:#ead084}
 :host([hidden]),[hidden]{display:none!important}
 *,*::before,*::after{box-sizing:border-box}
+/* 滚动条：细，没有底槽和箭头，颜色跟随所在区域。Firefox 只能用后一种写法 */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:5px;background:color-mix(in srgb,var(--fg) 26%,transparent) padding-box}
+::-webkit-scrollbar-thumb:hover{border-width:2px;background-color:color-mix(in srgb,var(--fg) 48%,transparent)}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 30%,transparent) transparent}}
 button,input,select,textarea{font:inherit;color:inherit;margin:0}
 button{cursor:pointer;background:var(--ctl);border:0;border-radius:5px;padding:0 9px;height:26px;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
 button:hover{background:var(--ctl2)}

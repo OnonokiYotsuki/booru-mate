@@ -14,7 +14,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);margin:0;fle
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 a{color:var(--acc)}
 .dim{color:var(--dim)}.bad{color:#d9443f}.acts span{align-self:center}.small{font-size:12px}
-.subs{position:sticky;top:0;z-index:2;max-height:100vh;overflow:auto;scrollbar-width:thin;margin:0 -7px;padding:0 7px 8px;background:var(--bg)}.subs:is(.stars,.days){max-height:55vh;margin-bottom:10px;border-bottom:1px solid var(--line)}.subs.days{max-height:40vh}
+.subs{position:sticky;top:0;z-index:2;max-height:100vh;overflow:auto;margin:0 -7px;padding:0 7px 8px;background:var(--bg)}.subs:is(.stars,.days){max-height:55vh;margin-bottom:10px;border-bottom:1px solid var(--line)}.subs.days{max-height:40vh}
 .subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
 .sub{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;margin:0 -7px;padding-left:calc(var(--d,0)*20px);user-select:none}
 .tw{flex:none;width:18px;height:28px;padding:0;background:none;color:var(--dim)}.tw:hover{background:none;color:var(--fg)}.tw svg{transition:transform .12s}.tw[aria-expanded=true] svg{transform:rotate(90deg)}.tw:disabled{visibility:hidden}
