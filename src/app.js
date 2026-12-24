@@ -45,12 +45,13 @@
       const tagsChanged = JSON.stringify(next.tags) !== JSON.stringify(this.state.tags);
       this.state = next;
       this.tagApi.state = next;
-      if (BM.settings.sticky && !tagsChanged && !this.plain) this.savePref({ stickyState: this.filtersOnly() }, true);
+      if (BM.settings.sticky && !tagsChanged && !this.plain) this.savePref({ stickyState: this.toKeep() }, true);
       this.panel.sync();
       if (from === 'url') return;
       tagsChanged ? this.search() : this.searchSoon();
     }
     filtersOnly() { const c = BM.compact(this.state); delete c.tags; return c; }
+    toKeep() { const c = this.filtersOnly(); if (c.order === 'oldest') delete c.order; return c; } // 「保持筛选」会带到各个站，只有收藏页认得的排序不带
     parse(text) { return (this.site ? BM.engineOf(this.site) : BM.engines.danbooru).parse(text); }
     addTag(t) {
       const name = t.replace(/^[-~]/, ''), rest = this.state.tags.filter((x) => x.replace(/^[-~]/, '') !== name);
@@ -191,7 +192,7 @@
       const S = BM.settings, native = this.canNative && S.layout === 'native';
       const black = BM.parseBlacklist(S.blacklist), blur = S.blackMode === 'blur';
       const seen = S.seen === 'hide' && !this.noSeen ? this.seenBefore : null;
-      const test = BM.makeFilter(this.state, { localTags: this.plan.local });
+      const test = BM.makeFilter(this.state, { localTags: this.plan.local, when: this.source.when });
       const stats = { black: 0, cond: 0, seen: 0, dup: 0 };
       let out = [];
       for (const p of this.posts) {
@@ -436,17 +437,25 @@
 
     // 滚远了以后，把整个面板挪进左侧抽屉；关掉再放回原位。
     toggleDrawer(focus) {
-      if (this.drawer) { this.home.replaceWith(this.panel.host); BM.drop(this.drawer); BM.drop(this.scrim); this.drawer = null; return; }
+      if (this.drawer) { this.home.replaceWith(this.panel.host); BM.drop(this.drawer); BM.drop(this.scrim); this.drawer = null; this.trim(); return; }
       this.home = h('div', { style: { height: this.panel.host.offsetHeight + 'px' } });
       if (this.panel.host.isConnected) this.panel.host.replaceWith(this.home);
       this.scrim = h('div', { class: 'scrim', onclick: () => this.toggleDrawer() });
       this.drawer = h('div', { class: 'drawer' }, this.panel.host);
       this.overlay.append(this.scrim, this.drawer);
+      this.trim();
       this.drawer.addEventListener('keydown', (e) => e.key === 'Escape' && this.toggleDrawer());
       if (focus) this.panel.search.input.focus();
     }
+    // brief（聚合页）：窄屏上面板只留搜索框，其余的点「筛选」在抽屉里看，免得把图挤到好几屏以下。
+    trim() { this.panel.host.toggleAttribute('data-brief', !!this.brief && !this.drawer); }
     watchPanel() {
-      new IntersectionObserver(([e]) => { if (!this.drawer) this.grid.fBtn.hidden = e.isIntersecting; }).observe(this.panel.host);
+      const small = matchMedia('(max-width:820px)');
+      let seen = false;
+      const mark = () => { if (!this.drawer) this.grid.fBtn.hidden = seen && !(this.brief && small.matches); };
+      new IntersectionObserver(([e]) => { seen = e.isIntersecting; mark(); }).observe(this.panel.host);
+      small.addEventListener('change', mark);
+      this.trim();
       // 滚动时记下看到第几页，写回网址，刷新后回到附近。
       addEventListener('scroll', BM.debounce(() => {
         if (!this.visible.length || this.viewer.isOpen) return;

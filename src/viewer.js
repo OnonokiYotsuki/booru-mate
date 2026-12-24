@@ -54,19 +54,20 @@
 
     get list() { return this.fixed || this.app.visible; }
     async go(d) {
-      const i = this.list.indexOf(this.post), n = this.list[i + d];
+      const i = this.list.indexOf(this.post), to = i < 0 ? this.at + (d > 0 ? 0 : -1) : i + d, n = this.list[to]; // 刚取消收藏的图已经不在列表里，从它原来的位置接着翻
       if (n) return this.show(n);
       if (d > 0 && !this.fixed && this.app.more) {
         const before = this.list.length;
         this.app.toast('正在加载下一页…');
         await this.app.loadMore();
-        if (this.el && this.list.length > before) this.show(this.list[i + 1]);
+        if (this.el && this.list.length > before) this.show(this.list[to]);
         else if (this.el) { this.stopSlide(); this.app.toast('没有更多图片'); }
       } else { this.stopSlide(); this.app.toast(d > 0 ? '已是最后一张' : '已是第一张'); }
     }
 
     async show(post) {
       this.post = post;
+      this.at = Math.max(0, this.list.indexOf(post));
       const { app } = this;
       app.markSeen(post);
       this.stage.replaceChildren(this.prev, this.next, this.hud, this.tools);

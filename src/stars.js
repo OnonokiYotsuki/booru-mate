@@ -1,6 +1,18 @@
 // 收藏页左边的分组：点分组看里面的图；图可以拖进去，也可以点图上的文件夹按钮，或者多选以后一起移。
 (() => {
   const BM = globalThis.BM, { h } = BM;
+  // 收藏页的排序和「时间」都按收藏的时间算，不按上传时间。
+  BM.StarSource = class extends BM.LocalSource {
+    supports() { const s = super.supports(); return { ...s, orders: { ...s.orders, oldest: 1 }, saved: true }; }
+    when(p) { return p.savedAt; }
+    // 搜索框的提示：只列这些收藏里有的标签，英文、中文、中文别名都能找。
+    own(q) {
+      const zh = new Set(BM.hasCJK(q) ? BM.searchZh(q).map((x) => x.name) : []), w = q.replace(/_/g, ' '), count = new Map();
+      for (const p of this.shown()) for (const t of p.tags) { const x = count.get(t); if (x) x.count++; else count.set(t, { name: t, count: 1, post: p }); }
+      return [...count.values()].filter(({ name }) => name.replace(/_/g, ' ').includes(w) || zh.has(name) || BM.tr(name).toLowerCase().includes(w))
+        .map(({ name, count, post }) => ({ name, count, type: BM.typeOf(name, post) })).sort((a, b) => (b.name === q) - (a.name === q) || b.count - a.count);
+    }
+  };
   BM.makeStars = ({ reload, app }) => {
     let all = [], sel = ''; // sel：空的是全部，- 是未分组，其余是分组编号
     const upOf = (p, t) => (t.has(p.up) ? p.up : '');
@@ -35,9 +47,26 @@
       tree.draw();
       a.toast(`${keys.length > 1 ? `${keys.length} 张` : ''}${up ? `已移到「${t.name(up)}」` : '已移出分组'}`, false, 'move');
     }
+    // 取消收藏：从图墙上拿掉这几张，别的不动，滚动位置也不变。返回的函数用来撤销，按原来的顺序放回去。
+    function drop(posts) {
+      const a = app(), K = new Set(posts.map((p) => p.key));
+      all = all.filter((p) => !K.has(p.key));
+      a.posts = a.posts.filter((p) => !K.has(p.key));
+      for (const k of K) a.picked.delete(k);
+      a.refilter(); a.onTail(); a.pickBar(); tree.draw();
+      return () => {
+        const list = a.plan.all || [];
+        all = BM.allStars(); tree.draw();
+        if (!posts.every((p) => list.includes(p))) return reload(); // 中间换过分组或条件
+        const now = new Set(a.posts);
+        a.posts = list.filter((p) => now.has(p) || K.has(p.key));
+        a.refilter(); a.pickBar();
+      };
+    }
+    const source = new BM.StarSource(async () => { all = BM.allStars(); tree.draw(); return all.filter(inSel()); }, BM.http);
+    source.shown = () => all.filter(inSel());
     return {
-      side: tree.side, draw: tree.draw,
-      source: new BM.LocalSource(async () => { all = BM.allStars(); tree.draw(); return all.filter(inSel()); }, BM.http),
+      side: tree.side, draw: tree.draw, source, drop,
       start() { sel = ''; tree.draw(); },
       tip: () => (sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
       // 从别的标签页回来，那边可能收藏了新的图，或者同步取回了别的电脑挪的。

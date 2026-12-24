@@ -1,7 +1,7 @@
 // 左侧筛选面板：搜索框（中文补全）、筛选按钮、预设、当前结果的标签。
 (() => {
   const BM = globalThis.BM, { h, icon } = BM;
-  const ORDERS = [['', '最新'], ['score', '评分'], ['fav', '收藏'], ['rank', '热度'], ['random', '随机'], ['comment', '评论'], ['updated', '更新'], ['mpixels', '像素'], ['filesize', '大小']];
+  const ORDERS = [['', '最新'], ['oldest', '最早收藏'], ['score', '评分'], ['fav', '收藏'], ['rank', '热度'], ['random', '随机'], ['comment', '评论'], ['updated', '更新'], ['mpixels', '像素'], ['filesize', '大小']];
   const toggle = (arr, x) => (arr.includes(x) ? arr.filter((y) => y !== x) : [...arr, x]);
 
   BM.Panel = class {
@@ -60,7 +60,7 @@
       const clear = h('button', { type: 'button', title: '清空筛选，保留标签', onclick: () => set({ ...BM.emptyState(), tags: st().tags }) }, '清空');
       this.syncs.push(() => (clear.hidden = !Object.keys(app.filtersOnly()).length));
       el.append(h('h3', {}, '筛选', h('span', { class: 'r' }, clear,
-        full(this.btn('保持筛选', () => BM.settings.sticky, () => app.savePref({ sticky: !BM.settings.sticky, stickyState: BM.settings.sticky ? null : app.filtersOnly() }), { title: '在所有支持的站点沿用当前筛选条件' })))));
+        full(this.btn('保持筛选', () => BM.settings.sticky, () => app.savePref({ sticky: !BM.settings.sticky, stickyState: BM.settings.sticky ? null : app.toKeep() }), { title: '在所有支持的站点沿用当前筛选条件' })))));
 
       // 分级：和图墙右上角的彩点是同一套颜色。亮着 = 显示，划掉 = 不看。
       const levels = eng ? eng.ratings : BM.engines.danbooru.ratings;
@@ -78,8 +78,11 @@
         this.btn(label, () => st().order === k, () => (k === 'random' && st().order === k ? app.search(true) : set({ order: st().order === k ? '' : k })), {
           class: k ? null : 'def',
           can: () => (k && !sup().orders[k] ? `${name} 不支持按${label}排序` : ''),
-          title: { rank: '近期热门', mpixels: '像素从高到低', filesize: '文件从大到小', random: '再次点击可重新随机' }[k] || '',
+          title: { rank: '近期热门', oldest: '收藏时间从早到晚', mpixels: '像素从高到低', filesize: '文件从大到小', random: '再次点击可重新随机' }[k] || '',
         })))));
+
+      const newest = el.lastChild.querySelector('.def');
+      this.syncs.push(() => (newest.textContent = sup().saved ? '最近收藏' : '最新'));
 
       // 类型、画幅
       const flag = (label, key, val, tip) => this.btn(label, () => st()[key].includes(val), () => set({ [key]: toggle(st()[key], val) }), { title: tip });
@@ -92,8 +95,10 @@
       const noAge = () => (sup().age ? '' : `${name} 的网页不提供日期${site ? '，填写 API 密钥后可用' : ''}`);
       const ageN = h('input', { type: 'text', inputmode: 'numeric', title: '时间范围', 'aria-label': '时间范围', onchange: () => { const n = Math.max(0, parseInt(ageN.value) || 0); set({ ageN: n, ageU: st().ageU }); } });
       ageN.addEventListener('keydown', (e) => e.key === 'Enter' && ageN.blur());
+      const byStar = h('span', { class: 'dim' }, '按收藏时间');
+      this.syncs.push(() => (byStar.hidden = !sup().saved));
       const age = h('div', { class: 'age' }, '近', ageN, this.set([['d', '天'], ['w', '周'], ['m', '月'], ['y', '年']].map(([u, t]) =>
-        this.btn(t, () => st().ageN > 0 && st().ageU === u, () => set(st().ageN && st().ageU === u ? { ageN: 0 } : { ageN: Math.max(1, parseInt(ageN.value) || 1), ageU: u })))));
+        this.btn(t, () => st().ageN > 0 && st().ageU === u, () => set(st().ageN && st().ageU === u ? { ageN: 0 } : { ageN: Math.max(1, parseInt(ageN.value) || 1), ageU: u })))), byStar);
       const ageNo = site ? h('button', { type: 'button', onclick: () => BM.openTab(BM.hubUrl('settings')) }, '需填写 API 密钥') : h('span', { class: 'dim' }, '所选站点不提供日期');
       this.syncs.push(() => {
         if (this.root.activeElement !== ageN) ageN.value = st().ageN || 1;
@@ -354,6 +359,7 @@
         return;
       }
       if (/^[a-z]+:/.test(q) && BM.parseRange(q.split(':')[1])) return this.show([]);
+      if (this.app.source.own) return this.show(this.app.source.own(q).slice(0, 12)); // 本地收藏：只提示收藏里有的标签
       const local = BM.hasCJK(q) ? BM.searchZh(q) : [];
       if (local.length) this.show(local);
       const r = await this.remote(q);

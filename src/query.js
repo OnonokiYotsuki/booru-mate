@@ -6,7 +6,7 @@
   BM.emptyState = () => ({
     tags: [], // 原样标签，可带 - 或 ~ 前缀
     ratings: [], // g s q e 的子集，空 = 全部
-    order: '', // '' = 最新
+    order: '', // '' = 最新；oldest = 最早收藏，只有收藏页有
     score: '', // '>=10' '<5' '10..50'
     fav: '',
     ageN: 0,
@@ -126,7 +126,7 @@
     String(text || '').split('\n').map((l) => l.replace(/#.*/, '').trim().toLowerCase()).filter(Boolean).map((l) => BM.tokenize(l));
 
   // 返回 (post) => '' 或者被滤掉的原因。未知信息一律放行，不误杀。
-  BM.makeFilter = (state, { localTags = [], blacklist = [] } = {}) => {
+  BM.makeFilter = (state, { localTags = [], blacklist = [], when = (p) => p.created } = {}) => { // when：「时间」按什么算
     const score = BM.parseRange(state.score), fav = BM.parseRange(state.fav);
     const cutoff = BM.ageCutoff(state);
     const excl = state.excl.flatMap((k) => BM.EXCL[k]?.tags || []);
@@ -136,7 +136,7 @@
       if (state.ratings.length && p.rating && !state.ratings.includes(p.rating) && !(p.levels3 && p.rating === 'g' && state.ratings.includes('s'))) return 'cond';
       if (score && p.score != null && !BM.inRange(score, p.score)) return 'cond';
       if (fav && p.fav != null && !BM.inRange(fav, p.fav)) return 'cond';
-      if (cutoff && p.created && p.created < cutoff) return 'cond';
+      if (cutoff && when(p) && when(p) < cutoff) return 'cond';
       if (state.media.length && p.kind && !state.media.includes(p.kind)) return 'cond';
       if (state.orient && p.ratio) {
         const o = Math.abs(p.ratio - 1) <= 0.02 ? 'square' : p.ratio > 1 ? 'land' : 'port';

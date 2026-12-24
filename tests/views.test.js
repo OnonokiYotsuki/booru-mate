@@ -2,7 +2,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), SRC = path.join(__dirname, '..');
 let mem = {};
 Object.assign(globalThis, { GM_getValue: (k) => (k in mem ? structuredClone(mem[k]) : undefined), GM_setValue: (k, v) => { mem[k] = structuredClone(v); }, GM_deleteValue: (k) => { delete mem[k]; }, GM_listValues: () => Object.keys(mem) });
-for (const f of ['core', 'query', 'engines', 'dict', 'source', 'local', 'views']) require(path.join(SRC, 'src', f + '.js'));
+for (const f of ['core', 'query', 'engines', 'dict', 'source', 'local', 'views', 'stars']) require(path.join(SRC, 'src', f + '.js'));
 const BM = globalThis.BM;
 BM.settings = structuredClone(BM.DEFAULTS);
 const post = (x) => BM.makePost({ site: 'yande.re', id: 5, tags: ['hatsune_miku', 'smile', 'sky'], byType: { artist: ['wlop'], character: ['hatsune_miku'], copyright: ['vocaloid'], general: ['smile', 'sky'] }, rating: 's', ext: 'jpg', w: 800, h: 1200,
@@ -80,4 +80,14 @@ test('点开时去原站取完整的，缩略图和看的时间不变', async ()
   await src.resolve(p); await src.resolve(p);
   assert.deepEqual([p.file, p.partial, p.seenAt, p.thumbs[0].url, p.tags.includes('smile'), asked], ['https://files.yande.re/x.jpg', false, t, 'https://files.yande.re/preview.jpg', true, 1]);
   await assert.rejects(src.resolve({ site: 'gone.example', id: 1, partial: true }), /不支持/);
+});
+
+test('收藏页：默认最近收藏在前，能反过来；「时间」按收藏时间算；提示只列收藏里有的标签', async () => {
+  const day = 864e5, now = Date.now(), l = [post({ id: 1, savedAt: now - 9 * day, created: now }), post({ id: 2, savedAt: now - 1000, created: 1000, tags: ['hatsune_miku', 'long_hair'] }), post({ id: 3, savedAt: now - 2 * day, tags: ['mika'] })];
+  const src = new BM.StarSource(async () => l, null); src.shown = () => l;
+  const ids = async (c) => { const st = BM.expand(c), plan = await src.plan(st), test = BM.makeFilter(st, { when: src.when }); return (await src.page(plan, 1)).posts.filter((p) => !test(p)).map((p) => p.id); };
+  assert.deepEqual([await ids({}), await ids({ order: 'oldest' }), await ids({ ageN: 1, ageU: 'w' })], [[2, 3, 1], [1, 3, 2], [2, 3]]);
+  assert.deepEqual(src.own('mik').map((x) => [x.name, x.count, x.type]), [['hatsune_miku', 2, 'character'], ['mika', 1, 'general']]);
+  assert.equal(src.own('mika')[0].name, 'mika'); assert.deepEqual(src.own('long_h').map((x) => x.name), ['long_hair']); assert.deepEqual(src.own('没有的'), []);
+  assert.ok(src.own('初音').some((x) => x.name === 'hatsune_miku'));
 });

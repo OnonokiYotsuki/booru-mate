@@ -109,6 +109,7 @@ summary:hover{color:var(--fg)}
 .tg .fol{opacity:.45}.tg:hover .fol,.tg .fol:focus-visible,.tg .fol[aria-pressed=true]{opacity:1}.tg .fol[aria-pressed=true]{background:none;color:var(--acc)}
 .tg .pin{opacity:0}.tg:hover .pin,.tg .pin:focus-visible{opacity:1}
 .panel .tg{line-height:20px}.panel .tg button{width:15px;height:20px;padding:0;color:var(--acc)}.panel .tg :is(.pin,.fol){width:20px;color:var(--dim)}.panel .tg .fol[aria-pressed=true]{background:none;color:var(--acc)}.panel .tg .c{min-width:26px;text-align:right}
+@media(max-width:820px){:host([data-brief]) .panel{margin-bottom:0}:host([data-brief]) .panel>:not(.search){display:none!important}}
 @container (max-width:215px){.row{grid-template-columns:1fr}.hubs{grid-template-columns:repeat(2,auto)}}
 
 /* ---- 图墙 ---- */

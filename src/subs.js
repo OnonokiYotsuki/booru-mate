@@ -27,7 +27,7 @@
   BM.describe = (s) => {
     const bits = s.tags.map((t) => { const n = t.replace(/^[-~]/, ''); return (t[0] === '-' ? '排除 ' : '') + (BM.tr(n) || n.replace(/_/g, ' ')); });
     if (s.ratings.length) bits.push('分级 ' + s.ratings.join('').toUpperCase());
-    if (s.order) bits.push({ score: '按评分', fav: '按收藏', rank: '热度', random: '随机', comment: '按评论', updated: '按更新', mpixels: '按像素', filesize: '按大小' }[s.order]);
+    if (s.order) bits.push({ score: '按评分', fav: '按收藏', rank: '热度', random: '随机', comment: '按评论', updated: '按更新', mpixels: '按像素', filesize: '按大小', oldest: '最早收藏' }[s.order]);
     if (s.score) bits.push('评分 ' + s.score); if (s.fav) bits.push('收藏 ' + s.fav);
     if (s.ageN) bits.push(`近 ${s.ageN}${{ d: '天', w: '周', m: '月', y: '年' }[s.ageU]}`);
     if (s.orient) bits.push({ land: '横图', port: '竖图', square: '方图' }[s.orient]);

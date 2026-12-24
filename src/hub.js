@@ -68,7 +68,7 @@
   function wall(m, state) {
     main.replaceChildren(wrap);
     if (!app) {
-      app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: () => { const again = () => mode === 'stars' && app.search(true); again(); return again; } });
+      app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: (posts) => (mode === 'stars' ? stars.drop(posts) : null), brief: true });
       document.documentElement.append(app.ovHost);
       pbox.append(app.panel.host);
       app.onForget = views.forget;
@@ -84,7 +84,6 @@
     views.side.hidden = views.bar.hidden = m !== 'views';
     stars.side.hidden = m !== 'stars';
     pbox.hidden = m === 'subs';
-    pbox.className = m === 'views' ? 'tuck' : ''; // 窄屏上历史页的面板也收进「筛选」按钮，不把图挤下去
     app.moveTo = m === 'stars' ? stars.menu : null;
     app.plain = m === 'views';
     app.noSeen = m === 'views' || m === 'stars';
