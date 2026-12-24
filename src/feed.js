@@ -7,7 +7,7 @@
   // reload：重新铺图墙；app：聚合页的 App，弹提示和菜单用。
   BM.makeFeed = ({ reload: again, app }) => {
     const bar = h('div', { class: 'feedbar' }), nameOf = BM.subName, siteOf = (s) => BM.siteOf(s.host)?.short || s.host, toast = (...a) => app().toast(...a);
-    let sel = {}, busy = '', shown = ''; // sel.s：只看这个关注；sel.g：看这个分组；都没有就是全部
+    let sel = BM.lastPick('subs') || {}, busy = '', shown = ''; // sel.s：只看这个关注；sel.g：看这个分组；都没有就是全部
     // 名字后面的小字：有重名时写上是哪个站，再写附带的筛选。
     const noteOf = (s) => [BM.subList().some((x) => x.id !== s.id && nameOf(x) === nameOf(s)) && siteOf(s), BM.subExtra(s)].filter(Boolean).join('，');
     // 正在看的那些。分组连里面套的一起算。
@@ -19,7 +19,7 @@
     };
     const single = () => live().length === 1, whole = () => !tree.tree().has(sel.g) && !BM.subList().some((s) => s.id === sel.s), keyOf = () => live().map((s) => s.id).sort().join('\n');
     const reload = () => { shown = keyOf(); again(); };
-    const show = (to) => { sel = to; draw(); scrollTo({ top: 0 }); reload(); };
+    const show = (to) => { BM.lastPick('subs', (sel = to)); draw(); scrollTo({ top: 0 }); reload(); };
     // 分组 up 里直接放着的关注，拖过的按拖的顺序，没拖过的按名字。没分组的按类型分开排。
     const upOf = (s, t) => (t.has(s.up) ? s.up : '');
     const items = (up, type) => { const t = tree.tree(); return BM.subList().filter((s) => upOf(s, t) === up && (up || BM.subType(s) === type)).sort((a, b) => BM.byPos(a, b) || nameOf(a).localeCompare(nameOf(b))); };
@@ -29,7 +29,7 @@
       tree.name([h('span', { class: `t-${BM.subType(s)}` }, nameOf(s)), noteOf(s) && h('small', {}, noteOf(s))], sel.s === s.id || (whole() && single()), () => show({ s: s.id }), `${s.state.tags?.join(' ') || s.name}\n${siteOf(s)}\n点击查看，拖动排序`),
       tree.ic('folder', '移到分组', (el) => tree.goto(el, { up: upOf(s, tree.tree()), run: (up) => { put(s.id, up); moved(); } }), `将 ${s.name} 移到分组`),
       tree.ic('open', `在 ${siteOf(s)} 打开`, () => BM.act.openSub(s.id), `在原站打开 ${s.name}`),
-      tree.ic('close', '取消关注', () => { BM.act.unfollow(s.id); toast(`已取消关注「${nameOf(s)}」`); reload(); }, `取消关注 ${s.name}`),
+      tree.ic('close', '取消关注', () => app().unfollow(s, nameOf(s), reload), `取消关注 ${s.name}`),
       s.err && h('div', { class: 'why' }, `更新失败：${s.err}`));
     const put = (id, up) => { const sibs = items(up).filter((s) => s.id !== id); BM.act.moveSub(id, up, sibs, up ? sibs.length : undefined); };
     const moved = () => { draw(); if (keyOf() !== shown) reload(); }; // 正看的分组里多了或少了谁，图墙跟着换
@@ -50,7 +50,7 @@
         return { up, sibs, n: n + below, mark: below ? 'after' : 'before' };
       },
       drop: (what, { up, sibs, n }) => (sibs ? BM.act.moveSub(what.i, up, sibs, n) : put(what.i, up)),
-      gone: (id, up) => { if (sel.g === id) sel = up ? { g: up } : {}; moved(); },
+      gone: (id, up) => { if (sel.g === id) BM.lastPick('subs', (sel = up ? { g: up } : {})); moved(); },
     });
 
     function draw() {
@@ -80,7 +80,7 @@
       tip: () => (!live().length && tree.tree().has(sel.g) ? '分组为空，可将左侧的关注拖入' : ''),
       // 打开关注页：先铺已经存下的，再去更新超过 5 分钟没更新、上次没取到、或者还没存过图的。
       start() {
-        sel = {}; shown = keyOf(); draw();
+        shown = keyOf(); draw();
         const subs = BM.subList(), got = BM.kv.get(subs.map((s) => `f:${s.id}`));
         refresh(subs.filter((s) => s.err || !got[`f:${s.id}`] || Date.now() - (s.at || 0) >= 5 * 60e3));
       },

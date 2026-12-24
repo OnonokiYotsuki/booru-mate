@@ -64,6 +64,12 @@
     });
   };
 
+  // 这个标签页里正在看哪个分组，刷新后接着看。不给 v 就是读。
+  BM.lastPick = (kind, v) => {
+    const k = `booru-mate:${kind}`;
+    try { return v === undefined ? JSON.parse(sessionStorage.getItem(k)) : sessionStorage.setItem(k, JSON.stringify(v)); } catch { return null; }
+  };
+
   // ---------- 分组树 ----------
   // kind：subs 或 stars。items(up)、row(x, d)：分组里要列出来的东西和怎么画（收藏太多，不列）。count(ids)：这些分组里一共有多少。
   // head、foot：树上面、下面的几行。on(id)、pick(id)：是不是正在看这个分组、点了它。

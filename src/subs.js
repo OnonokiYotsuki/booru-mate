@@ -155,7 +155,18 @@
       write((l) => [...l, s]);
       return BM.act.refreshSub(s); // 先存下最近的几张，打开关注页时马上能看到
     },
-    unfollow(id) { write((l) => l.filter((s) => s.id !== id)); BM.kv.remove(`f:${id}`); },
+    // 返回删掉的那一条，撤销时交给 refollow 原样放回去，分组、排序和存下的图都不变。
+    unfollow(id) {
+      const at = BM.subList().findIndex((s) => s.id === id), sub = BM.subList()[at], kept = BM.kv.get(`f:${id}`);
+      write((l) => l.filter((s) => s.id !== id));
+      BM.kv.remove(`f:${id}`);
+      return { at, sub, kept };
+    },
+    refollow({ at, sub, kept }) {
+      if (!sub || BM.subList().some((s) => s.id === sub.id)) return; // 已经又关注上了
+      BM.kv.set(kept);
+      write((l) => [...l.slice(0, at), sub, ...l.slice(at)]);
+    },
     // 放进分组 up（空的就是移出分组），排在 sibs 的第 n 位；不写 n 就不排，按名字的顺序走。
     moveSub(id, up, sibs, n) {
       const set = n == null ? {} : BM.posAt(sibs, id, n);

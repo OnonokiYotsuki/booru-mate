@@ -326,3 +326,12 @@ test('取消收藏再撤销：分组和收藏时间不变；中间同步过也�
   on(A); BM.act.unstarred(old); assert.deepEqual(A['c:yande.re:1'], was);
   await BM.syncNow(true); await sync(B); assert.deepEqual(B['c:yande.re:1'], was); assert.equal(stars(B).length, 2);
 });
+test('取消关注再撤销：删除已经同步出去的，再同步会恢复，分组和排序不变', async () => {
+  newCloud();
+  const A = pc({ subs: [sub('甲'), { ...sub('乙'), up: 'g', pos: 3 }] }), B = pc({});
+  await sync(A); await sync(B);
+  on(A); const old = BM.act.unfollow(sub('乙').id); await BM.syncNow(true); await sync(B);
+  for (const m of [A, B]) assert.deepEqual(names(m), ['甲']);
+  on(A); BM.act.refollow(old); await BM.syncNow(true); await sync(B); await sync(A);
+  for (const m of [A, B]) { assert.deepEqual(names(m), ['甲', '乙']); const x = m.subs.find((s) => s.name === '乙'); assert.deepEqual([x.up, x.pos], ['g', 3]); }
+});

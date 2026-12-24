@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.18
+// @version      0.3.19
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -1970,7 +1970,18 @@ summary:hover{color:var(--fg)}
       write((l) => [...l, s]);
       return BM.act.refreshSub(s); // 先存下最近的几张，打开关注页时马上能看到
     },
-    unfollow(id) { write((l) => l.filter((s) => s.id !== id)); BM.kv.remove(`f:${id}`); },
+    // 返回删掉的那一条，撤销时交给 refollow 原样放回去，分组、排序和存下的图都不变。
+    unfollow(id) {
+      const at = BM.subList().findIndex((s) => s.id === id), sub = BM.subList()[at], kept = BM.kv.get(`f:${id}`);
+      write((l) => l.filter((s) => s.id !== id));
+      BM.kv.remove(`f:${id}`);
+      return { at, sub, kept };
+    },
+    refollow({ at, sub, kept }) {
+      if (!sub || BM.subList().some((s) => s.id === sub.id)) return; // 已经又关注上了
+      BM.kv.set(kept);
+      write((l) => [...l.slice(0, at), sub, ...l.slice(at)]);
+    },
     // 放进分组 up（空的就是移出分组），排在 sibs 的第 n 位；不写 n 就不排，按名字的顺序走。
     moveSub(id, up, sibs, n) {
       const set = n == null ? {} : BM.posAt(sibs, id, n);
@@ -3996,13 +4007,19 @@ summary:hover{color:var(--fg)}
       try { BM.act.follow(o); } catch (e) { return this.toast(e.message, true); }
       this.toast(`已关注「${o.name}」`);
     }
+    // after：名单变了以后还要做什么，取消和撤销时都会调用
+    unfollow(sub, name, after) {
+      const old = BM.act.unfollow(sub.id);
+      after?.();
+      this.toast(`已取消关注「${name}」`, false, '', { label: '撤销', run: () => { BM.act.refollow(old); after?.(); this.toast(`已恢复关注「${name}」`); } });
+    }
     // 聚合页没有单一站点，就用图所在的站。
     subHost(t, post) { return post?.site || this.site?.host || this.visible.find((p) => p.tagSet.has(t))?.site; }
     // 标签旁的关注按钮：没订就订，订了就取消。正开着筛选时，问一下要不要一起带上。
     followTag(anchor, t, type, post) {
       const host = this.subHost(t, post), old = BM.subOf(host, t), name = BM.tr(t) || t.replace(/_/g, ' ');
       if (!host) return;
-      if (old) { BM.act.unfollow(old.id); return this.toast(`已取消关注「${name}」`); }
+      if (old) return this.unfollow(old, name);
       const f = BM.subState(this.filtersOnly()), go = (extra) => this.subscribe({ host, name: Object.keys(extra).length ? this.describe(BM.expand({ ...extra, tags: [t] })) : name, type, state: { ...extra, tags: [t] } });
       if (!Object.keys(f).length) return go({});
       this.menu(anchor, [{ label: `关注「${name}」的全部作品`, run: () => go({}) }, { label: `仅关注符合筛选条件的：${this.describe(BM.expand(f))}`, run: () => go(f) }]);
@@ -4199,6 +4216,12 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     });
   };
 
+  // 这个标签页里正在看哪个分组，刷新后接着看。不给 v 就是读。
+  BM.lastPick = (kind, v) => {
+    const k = `booru-mate:${kind}`;
+    try { return v === undefined ? JSON.parse(sessionStorage.getItem(k)) : sessionStorage.setItem(k, JSON.stringify(v)); } catch { return null; }
+  };
+
   // ---------- 分组树 ----------
   // kind：subs 或 stars。items(up)、row(x, d)：分组里要列出来的东西和怎么画（收藏太多，不列）。count(ids)：这些分组里一共有多少。
   // head、foot：树上面、下面的几行。on(id)、pick(id)：是不是正在看这个分组、点了它。
@@ -4319,7 +4342,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   // reload：重新铺图墙；app：聚合页的 App，弹提示和菜单用。
   BM.makeFeed = ({ reload: again, app }) => {
     const bar = h('div', { class: 'feedbar' }), nameOf = BM.subName, siteOf = (s) => BM.siteOf(s.host)?.short || s.host, toast = (...a) => app().toast(...a);
-    let sel = {}, busy = '', shown = ''; // sel.s：只看这个关注；sel.g：看这个分组；都没有就是全部
+    let sel = BM.lastPick('subs') || {}, busy = '', shown = ''; // sel.s：只看这个关注；sel.g：看这个分组；都没有就是全部
     // 名字后面的小字：有重名时写上是哪个站，再写附带的筛选。
     const noteOf = (s) => [BM.subList().some((x) => x.id !== s.id && nameOf(x) === nameOf(s)) && siteOf(s), BM.subExtra(s)].filter(Boolean).join('，');
     // 正在看的那些。分组连里面套的一起算。
@@ -4331,7 +4354,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     };
     const single = () => live().length === 1, whole = () => !tree.tree().has(sel.g) && !BM.subList().some((s) => s.id === sel.s), keyOf = () => live().map((s) => s.id).sort().join('\n');
     const reload = () => { shown = keyOf(); again(); };
-    const show = (to) => { sel = to; draw(); scrollTo({ top: 0 }); reload(); };
+    const show = (to) => { BM.lastPick('subs', (sel = to)); draw(); scrollTo({ top: 0 }); reload(); };
     // 分组 up 里直接放着的关注，拖过的按拖的顺序，没拖过的按名字。没分组的按类型分开排。
     const upOf = (s, t) => (t.has(s.up) ? s.up : '');
     const items = (up, type) => { const t = tree.tree(); return BM.subList().filter((s) => upOf(s, t) === up && (up || BM.subType(s) === type)).sort((a, b) => BM.byPos(a, b) || nameOf(a).localeCompare(nameOf(b))); };
@@ -4341,7 +4364,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       tree.name([h('span', { class: `t-${BM.subType(s)}` }, nameOf(s)), noteOf(s) && h('small', {}, noteOf(s))], sel.s === s.id || (whole() && single()), () => show({ s: s.id }), `${s.state.tags?.join(' ') || s.name}\n${siteOf(s)}\n点击查看，拖动排序`),
       tree.ic('folder', '移到分组', (el) => tree.goto(el, { up: upOf(s, tree.tree()), run: (up) => { put(s.id, up); moved(); } }), `将 ${s.name} 移到分组`),
       tree.ic('open', `在 ${siteOf(s)} 打开`, () => BM.act.openSub(s.id), `在原站打开 ${s.name}`),
-      tree.ic('close', '取消关注', () => { BM.act.unfollow(s.id); toast(`已取消关注「${nameOf(s)}」`); reload(); }, `取消关注 ${s.name}`),
+      tree.ic('close', '取消关注', () => app().unfollow(s, nameOf(s), reload), `取消关注 ${s.name}`),
       s.err && h('div', { class: 'why' }, `更新失败：${s.err}`));
     const put = (id, up) => { const sibs = items(up).filter((s) => s.id !== id); BM.act.moveSub(id, up, sibs, up ? sibs.length : undefined); };
     const moved = () => { draw(); if (keyOf() !== shown) reload(); }; // 正看的分组里多了或少了谁，图墙跟着换
@@ -4362,7 +4385,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
         return { up, sibs, n: n + below, mark: below ? 'after' : 'before' };
       },
       drop: (what, { up, sibs, n }) => (sibs ? BM.act.moveSub(what.i, up, sibs, n) : put(what.i, up)),
-      gone: (id, up) => { if (sel.g === id) sel = up ? { g: up } : {}; moved(); },
+      gone: (id, up) => { if (sel.g === id) BM.lastPick('subs', (sel = up ? { g: up } : {})); moved(); },
     });
 
     function draw() {
@@ -4392,7 +4415,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       tip: () => (!live().length && tree.tree().has(sel.g) ? '分组为空，可将左侧的关注拖入' : ''),
       // 打开关注页：先铺已经存下的，再去更新超过 5 分钟没更新、上次没取到、或者还没存过图的。
       start() {
-        sel = {}; shown = keyOf(); draw();
+        shown = keyOf(); draw();
         const subs = BM.subList(), got = BM.kv.get(subs.map((s) => `f:${s.id}`));
         refresh(subs.filter((s) => s.err || !got[`f:${s.id}`] || Date.now() - (s.at || 0) >= 5 * 60e3));
       },
@@ -4416,8 +4439,6 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
         .map(({ name, count, post }) => ({ name, count, type: BM.typeOf(name, post) })).sort((a, b) => (b.name === q) - (a.name === q) || b.count - a.count);
     }
   };
-  const LAST = 'booru-mate:starGroup'; // 这个标签页里正在看的分组，刷新后接着看
-  const last = (v) => { try { return v == null ? sessionStorage.getItem(LAST) || '' : sessionStorage.setItem(LAST, v); } catch { return ''; } };
   BM.makeStars = ({ reload, app }) => {
     let all = [], sel = ''; // sel：空的是全部，- 是未分组，其余是分组编号
     const upOf = (p, t) => (t.has(p.up) ? p.up : '');
@@ -4425,7 +4446,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       const t = tree.tree(), u = t.has(sel) && t.under(sel);
       return u ? (p) => u.has(p.up) : sel === '-' && t.size ? (p) => !upOf(p, t) : () => true;
     };
-    const pick = (id) => { last((sel = id)); tree.draw(); scrollTo({ top: 0 }); reload(); };
+    const pick = (id) => { BM.lastPick('stars', (sel = id)); tree.draw(); scrollTo({ top: 0 }); reload(); };
     const row = (z, text, n, on, id, title) => tree.line(0, { z }, tree.name([h('span', {}, text), h('small', {}, n)], on, () => pick(id), title));
     const tree = BM.makeTree({
       kind: 'stars', unit: '张图片', app, pick,
@@ -4436,7 +4457,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       where: ({ z }) => (z === 'loose' ? { up: '', mark: 'into' } : null),
       drop: (what, { up }) => move(what.keys, up),
       moved: () => {},
-      gone: (id, up) => { if (sel === id) last((sel = up)); tree.draw(); reload(); },
+      gone: (id, up) => { if (sel === id) BM.lastPick('stars', (sel = up)); tree.draw(); reload(); },
     });
 
     // 叠起来的重复图跟着一起走，不然上面那张移走了，下面的又冒出来。
@@ -4472,7 +4493,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     source.shown = () => all.filter(inSel());
     return {
       side: tree.side, draw: tree.draw, source, drop,
-      start() { sel = last(); tree.draw(); },
+      start() { sel = BM.lastPick('stars') || ''; tree.draw(); },
       tip: () => (!all.length ? '暂无收藏。点击图片上的星形图标，即可加入本地收藏。' : sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
       // 从别的标签页回来，那边可能收藏了新的图，或者同步取回了别的电脑挪的。
       check() {

@@ -139,3 +139,15 @@ test('看过的记录：旧格式自动转换；导入备份是并进来', () =>
   BM.mergeSeen({ 'seen:yande.re': ['7'], 'seen:yande.re:0': mem['seen:yande.re:0'] });
   assert.deepEqual(seen([5, 6, 7, 40000]), [5, 6, 7, 40000]); assert.equal(mem['seen:yande.re:0'].length, 3);
 });
+
+test('取消关注再撤销：分组、排序、在名单里的位置和存下的图都不变；已经又关注上了就不重复', () => {
+  for (const s of BM.subList()) BM.act.unfollow(s.id);
+  const mk = (n, x) => ({ id: `yande.re|{"tags":["${n}"]}`, host: 'yande.re', name: n, type: 'artist', state: { tags: [n] }, at: 5, err: '', ...x });
+  BM.putSubs([mk('甲'), mk('乙', { up: 'g', pos: 3 }), mk('丙')]);
+  const id = mk('乙').id; mem[`f:${id}`] = [{ id: 1 }];
+  const was = structuredClone(mem), old = BM.act.unfollow(id);
+  assert.deepEqual([mem.subs.map((s) => s.name), `f:${id}` in mem], [['甲', '丙'], false]);
+  BM.act.refollow(old); assert.deepEqual(mem, was);
+  BM.act.refollow(old); assert.equal(mem.subs.length, 3);
+  for (const s of BM.subList()) BM.act.unfollow(s.id);
+});

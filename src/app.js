@@ -393,13 +393,19 @@
       try { BM.act.follow(o); } catch (e) { return this.toast(e.message, true); }
       this.toast(`已关注「${o.name}」`);
     }
+    // after：名单变了以后还要做什么，取消和撤销时都会调用
+    unfollow(sub, name, after) {
+      const old = BM.act.unfollow(sub.id);
+      after?.();
+      this.toast(`已取消关注「${name}」`, false, '', { label: '撤销', run: () => { BM.act.refollow(old); after?.(); this.toast(`已恢复关注「${name}」`); } });
+    }
     // 聚合页没有单一站点，就用图所在的站。
     subHost(t, post) { return post?.site || this.site?.host || this.visible.find((p) => p.tagSet.has(t))?.site; }
     // 标签旁的关注按钮：没订就订，订了就取消。正开着筛选时，问一下要不要一起带上。
     followTag(anchor, t, type, post) {
       const host = this.subHost(t, post), old = BM.subOf(host, t), name = BM.tr(t) || t.replace(/_/g, ' ');
       if (!host) return;
-      if (old) { BM.act.unfollow(old.id); return this.toast(`已取消关注「${name}」`); }
+      if (old) return this.unfollow(old, name);
       const f = BM.subState(this.filtersOnly()), go = (extra) => this.subscribe({ host, name: Object.keys(extra).length ? this.describe(BM.expand({ ...extra, tags: [t] })) : name, type, state: { ...extra, tags: [t] } });
       if (!Object.keys(f).length) return go({});
       this.menu(anchor, [{ label: `关注「${name}」的全部作品`, run: () => go({}) }, { label: `仅关注符合筛选条件的：${this.describe(BM.expand(f))}`, run: () => go(f) }]);
