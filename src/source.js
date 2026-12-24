@@ -64,11 +64,11 @@
         await Promise.race([Promise.all(all.map((j) => j.p)), some.then(() => BM.sleep(this.grace))]);
         signal?.throwIfAborted();
       }
-      const errors = [], lists = this.subs.map(() => []);
+      const errors = [], lost = [], lists = this.subs.map(() => []); // lost：哪些站出错了，图墙上方要一直写着
       for (const [i, j] of [...jobs]) {
         if (!j.out) { j.left = true; continue; }
         jobs.delete(i);
-        if (j.out.error) { done.add(i); errors.push(`${this.subs[i].site.short}：${j.out.error.message}`); continue; }
+        if (j.out.error) { const { site } = this.subs[i], why = j.out.error.message; done.add(i); lost.push({ site, why }); errors.push(`${site.short}：${why}`); continue; }
         lists[i] = j.out.posts;
         at[i]++;
         if (!j.out.more) done.add(i);
@@ -82,7 +82,7 @@
         if (p.md5) plan.md5.set(p.md5, p);
         posts.push(p);
       }
-      return { posts, more: done.size < this.subs.length, errors, late, waiting: [...jobs.keys()].map((i) => this.subs[i].site.short) };
+      return { posts, more: done.size < this.subs.length, errors, lost, late, waiting: [...jobs.keys()].map((i) => this.subs[i].site.short) };
     }
     of(post) { return this.subs.find((s) => s.site.host === post.site) || new BM.SiteSource(BM.siteOf(post.site), BM.http); }
     resolve(post) { return this.of(post).resolve(post); }

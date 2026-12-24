@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.14
+// @version      0.3.15
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -1271,11 +1271,11 @@ mammal 哺乳动物|canid 犬科|canine 犬|felid 猫科|feline 猫科动物|ant
         await Promise.race([Promise.all(all.map((j) => j.p)), some.then(() => BM.sleep(this.grace))]);
         signal?.throwIfAborted();
       }
-      const errors = [], lists = this.subs.map(() => []);
+      const errors = [], lost = [], lists = this.subs.map(() => []); // lost：哪些站出错了，图墙上方要一直写着
       for (const [i, j] of [...jobs]) {
         if (!j.out) { j.left = true; continue; }
         jobs.delete(i);
-        if (j.out.error) { done.add(i); errors.push(`${this.subs[i].site.short}：${j.out.error.message}`); continue; }
+        if (j.out.error) { const { site } = this.subs[i], why = j.out.error.message; done.add(i); lost.push({ site, why }); errors.push(`${site.short}：${why}`); continue; }
         lists[i] = j.out.posts;
         at[i]++;
         if (!j.out.more) done.add(i);
@@ -1289,7 +1289,7 @@ mammal 哺乳动物|canid 犬科|canine 犬|felid 猫科|feline 猫科动物|ant
         if (p.md5) plan.md5.set(p.md5, p);
         posts.push(p);
       }
-      return { posts, more: done.size < this.subs.length, errors, late, waiting: [...jobs.keys()].map((i) => this.subs[i].site.short) };
+      return { posts, more: done.size < this.subs.length, errors, lost, late, waiting: [...jobs.keys()].map((i) => this.subs[i].site.short) };
     }
     of(post) { return this.subs.find((s) => s.site.host === post.site) || new BM.SiteSource(BM.siteOf(post.site), BM.http); }
     resolve(post) { return this.of(post).resolve(post); }
@@ -1559,6 +1559,7 @@ summary:hover{color:var(--fg)}
 .bar .stat{margin-right:auto;color:var(--dim);display:flex;gap:10px;flex-wrap:wrap}.bar .stat b{color:var(--fg);font-weight:600}
 .bar>button{background:none;color:var(--acc);padding:0 7px;border-radius:var(--r,5px)}.bar>button:hover{background:var(--ctl)}.bar>button[aria-pressed=true]{background:var(--acc);color:var(--on)}
 .bar .stat button{height:auto;padding:0;background:none;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
+.bar .stat .lost{color:color-mix(in srgb,#e0322d 72%,var(--fg))}
 .wall{display:flex;gap:var(--gap,8px);align-items:flex-start;min-height:60px}
 .col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:var(--gap,8px)}
 .card{position:relative;display:block;border-radius:5px;overflow:hidden;background:var(--ctl);content-visibility:auto;contain-intrinsic-size:auto 240px;outline-offset:-3px}
@@ -3235,6 +3236,7 @@ summary:hover{color:var(--fg)}
       if (app.page) parts.push(h('button', { type: 'button', title: '跳到指定页', onclick: (e) => app.askPage(e.currentTarget) }, `第 ${app.viewPage || app.page} 页`));
       if (total || app.reveal) parts.push(h('button', { type: 'button', title: `${hid.map(([k, v]) => `${names[k]} ${v}`).join('，')}\n点击${app.reveal ? '重新隐藏' : '临时显示'}`, onclick: () => app.toggleReveal() }, app.reveal ? '正在显示已过滤的图片' : `已过滤 ${total}`));
       if (app.waiting?.length) parts.push(h('span', {}, `正在等待 ${app.waiting.join('、')}`));
+      if (app.lost.length) parts.push(h('button', { type: 'button', class: 'lost', title: app.lost.map((x) => `${x.site.short}：${x.why}`).join('\n'), onclick: (e) => app.askLost(e.currentTarget) }, `${app.lost.length > 2 ? `${app.lost.length} 个站点` : app.lost.map((x) => x.site.short).join('、')} 未返回结果`));
       this.stat.replaceChildren(...parts);
       this.pickBtn.setAttribute('aria-pressed', String(app.picking));
     }
@@ -3614,7 +3616,7 @@ summary:hover{color:var(--fg)}
     get native() { return this.canNative && BM.settings.layout === 'native'; }
     get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
     canFav(p) { return !!(this.canFavSite && p.site === this.site.host); }
-    reset() { this.posts = []; this.links = new Map(); this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
+    reset() { this.posts = []; this.links = new Map(); this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.lost = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
 
     // ---------- 状态 ----------
     setState(patch, { from } = {}) {
@@ -3723,6 +3725,7 @@ summary:hover{color:var(--fg)}
           if (seq !== this.seq) return;
           if (!r.late) this.page++; // 迟到的站补交的图，不算新的一页
           this.waiting = r.waiting || [];
+          this.lost.push(...(r.lost || []));
           const fresh = r.posts.filter((p) => !this.keys.has(p.key) && this.keys.add(p.key));
           for (const p of fresh) p._page = this.page;
           if (quick && this.posts === quick) { // 比例沿用先排的那份，差一两个像素也会让图换列
@@ -3826,14 +3829,14 @@ summary:hover{color:var(--fg)}
       if (this.paused) return g.setTail(h('div', {}, `已检查 ${this.posts.length} 张，符合条件的较少`), btn('继续加载', () => this.loadMore()));
       const hidden = Object.values(this.stats).reduce((a, b) => a + b, 0);
       if (!this.visible.length) {
-        return g.setTail(h('div', { class: 'empty' }, hidden ? `${hidden} 张结果均已被过滤` : this.tip?.() || '没有符合条件的图片'), hidden ? btn('显示已过滤的图片', () => this.toggleReveal()) : null,
+        return g.setTail(h('div', { class: 'empty' }, hidden ? `${hidden} 张结果均已被过滤` : this.tip?.() || (this.lost.length && this.lost.length === this.source.sites.length ? '所选站点均未返回结果' : '没有符合条件的图片')), hidden ? btn('显示已过滤的图片', () => this.toggleReveal()) : null,
           this.state.tags.length > 1 && btn(`移除标签「${this.state.tags.at(-1)}」`, () => this.setState({ tags: this.state.tags.slice(0, -1) })), BM.compact(this.filtersOnly()) && Object.keys(this.filtersOnly()).length ? btn('清空筛选', () => this.setState({ ...BM.emptyState(), tags: this.state.tags })) : null);
       }
       g.setTail(this.more ? (BM.settings.infinite ? null : btn('加载下一页', () => this.loadMore())) : h('div', {}, '已全部加载'));
     }
 
     remember() {
-      if (!this.state.tags.length || !this.site) return;
+      if (!this.state.tags.length || !(this.site || this.source instanceof BM.MultiSource)) return; // 收藏、关注、观看历史里的搜索不记
       BM.store.get('history', []).then((l) => BM.store.set('history', [BM.compact(this.state), ...l.filter((x) => JSON.stringify(x.tags) !== JSON.stringify(this.state.tags))].slice(0, 30)));
     }
 
@@ -3986,6 +3989,11 @@ summary:hover{color:var(--fg)}
       i.addEventListener('keydown', (e) => { const n = parseInt(i.value); if (e.key === 'Enter' && n > 0) { this.closeMenu(); this.search(true, n); } if (e.key === 'Escape') this.closeMenu(); });
       this.menu(anchor, [], i);
       i.focus();
+    }
+    // 多站搜索时有的站没给结果：说明原因，可以打开那个站去验证或登录。
+    askLost(anchor) {
+      this.menu(anchor, [...this.lost.map(({ site }) => ({ label: `打开 ${site.short}`, href: site.base })), { label: '重新搜索', run: () => this.search(true) }],
+        this.lost.map(({ site, why }) => h('p', { class: 'ask' }, `${site.short}：${why}`)));
     }
     copy(t) {
       navigator.clipboard.writeText(t).catch(() => { if (typeof GM_setClipboard !== 'function') throw 0; GM_setClipboard(t); }).then(() => this.toast('已复制'), () => this.toast('无法写入剪贴板', true));

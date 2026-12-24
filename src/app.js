@@ -36,7 +36,7 @@
     get native() { return this.canNative && BM.settings.layout === 'native'; }
     get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
     canFav(p) { return !!(this.canFavSite && p.site === this.site.host); }
-    reset() { this.posts = []; this.links = new Map(); this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
+    reset() { this.posts = []; this.links = new Map(); this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.lost = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
 
     // ---------- 状态 ----------
     setState(patch, { from } = {}) {
@@ -145,6 +145,7 @@
           if (seq !== this.seq) return;
           if (!r.late) this.page++; // 迟到的站补交的图，不算新的一页
           this.waiting = r.waiting || [];
+          this.lost.push(...(r.lost || []));
           const fresh = r.posts.filter((p) => !this.keys.has(p.key) && this.keys.add(p.key));
           for (const p of fresh) p._page = this.page;
           if (quick && this.posts === quick) { // 比例沿用先排的那份，差一两个像素也会让图换列
@@ -248,14 +249,14 @@
       if (this.paused) return g.setTail(h('div', {}, `已检查 ${this.posts.length} 张，符合条件的较少`), btn('继续加载', () => this.loadMore()));
       const hidden = Object.values(this.stats).reduce((a, b) => a + b, 0);
       if (!this.visible.length) {
-        return g.setTail(h('div', { class: 'empty' }, hidden ? `${hidden} 张结果均已被过滤` : this.tip?.() || '没有符合条件的图片'), hidden ? btn('显示已过滤的图片', () => this.toggleReveal()) : null,
+        return g.setTail(h('div', { class: 'empty' }, hidden ? `${hidden} 张结果均已被过滤` : this.tip?.() || (this.lost.length && this.lost.length === this.source.sites.length ? '所选站点均未返回结果' : '没有符合条件的图片')), hidden ? btn('显示已过滤的图片', () => this.toggleReveal()) : null,
           this.state.tags.length > 1 && btn(`移除标签「${this.state.tags.at(-1)}」`, () => this.setState({ tags: this.state.tags.slice(0, -1) })), BM.compact(this.filtersOnly()) && Object.keys(this.filtersOnly()).length ? btn('清空筛选', () => this.setState({ ...BM.emptyState(), tags: this.state.tags })) : null);
       }
       g.setTail(this.more ? (BM.settings.infinite ? null : btn('加载下一页', () => this.loadMore())) : h('div', {}, '已全部加载'));
     }
 
     remember() {
-      if (!this.state.tags.length || !this.site) return;
+      if (!this.state.tags.length || !(this.site || this.source instanceof BM.MultiSource)) return; // 收藏、关注、观看历史里的搜索不记
       BM.store.get('history', []).then((l) => BM.store.set('history', [BM.compact(this.state), ...l.filter((x) => JSON.stringify(x.tags) !== JSON.stringify(this.state.tags))].slice(0, 30)));
     }
 
@@ -408,6 +409,11 @@
       i.addEventListener('keydown', (e) => { const n = parseInt(i.value); if (e.key === 'Enter' && n > 0) { this.closeMenu(); this.search(true, n); } if (e.key === 'Escape') this.closeMenu(); });
       this.menu(anchor, [], i);
       i.focus();
+    }
+    // 多站搜索时有的站没给结果：说明原因，可以打开那个站去验证或登录。
+    askLost(anchor) {
+      this.menu(anchor, [...this.lost.map(({ site }) => ({ label: `打开 ${site.short}`, href: site.base })), { label: '重新搜索', run: () => this.search(true) }],
+        this.lost.map(({ site, why }) => h('p', { class: 'ask' }, `${site.short}：${why}`)));
     }
     copy(t) {
       navigator.clipboard.writeText(t).catch(() => { if (typeof GM_setClipboard !== 'function') throw 0; GM_setClipboard(t); }).then(() => this.toast('已复制'), () => this.toast('无法写入剪贴板', true));

@@ -215,6 +215,7 @@
       if (app.page) parts.push(h('button', { type: 'button', title: '跳到指定页', onclick: (e) => app.askPage(e.currentTarget) }, `第 ${app.viewPage || app.page} 页`));
       if (total || app.reveal) parts.push(h('button', { type: 'button', title: `${hid.map(([k, v]) => `${names[k]} ${v}`).join('，')}\n点击${app.reveal ? '重新隐藏' : '临时显示'}`, onclick: () => app.toggleReveal() }, app.reveal ? '正在显示已过滤的图片' : `已过滤 ${total}`));
       if (app.waiting?.length) parts.push(h('span', {}, `正在等待 ${app.waiting.join('、')}`));
+      if (app.lost.length) parts.push(h('button', { type: 'button', class: 'lost', title: app.lost.map((x) => `${x.site.short}：${x.why}`).join('\n'), onclick: (e) => app.askLost(e.currentTarget) }, `${app.lost.length > 2 ? `${app.lost.length} 个站点` : app.lost.map((x) => x.site.short).join('、')} 未返回结果`));
       this.stat.replaceChildren(...parts);
       this.pickBtn.setAttribute('aria-pressed', String(app.picking));
     }

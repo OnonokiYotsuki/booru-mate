@@ -268,3 +268,10 @@ test('取图：Gelbooru 带上来源页面，别的站不带；拿回来的是�
   reply.type = 'text/html; charset=UTF-8';
   await assert.rejects(BM.blob('https://img4.gelbooru.com/images/a.jpg'), /不是图片/);
 });
+
+test('聚合：没给结果的站连同原因一起交出来，别的站照常', async () => {
+  const src = new BM.MultiSource(['yande.re', 'konachan.net'].map((h) => BM.siteOf(h)), () => {});
+  src.subs.forEach((s, i) => { s.plan = async () => ({ key: String(i), local: [] }); s.page = async () => { if (i) throw new Error('需要人机验证'); return { posts: [post({ site: s.site.host, id: 1, md5: 'x' })], more: false }; }; });
+  const r = await src.page(await src.plan(st({ tags: ['a'] })), 1);
+  assert.deepEqual([r.posts.length, r.lost.map((x) => [x.site.host, x.why]), r.more], [1, [['konachan.net', '需要人机验证']], false]);
+});
