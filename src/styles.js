@@ -170,11 +170,13 @@ summary:hover{color:var(--fg)}
 .pickbar{position:fixed;z-index:2147482900;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:5px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 9px 7px 14px;box-shadow:0 6px 26px #0007;max-width:96vw;flex-wrap:wrap}
 .pickbar b{margin-right:8px}
 .dock{position:fixed;z-index:2147482900;right:16px;bottom:16px;display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px;box-shadow:0 6px 26px #0006}
-.menu{position:fixed;z-index:2147483500;min-width:170px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:4px;box-shadow:0 8px 28px #0008;display:flex;flex-direction:column}
+.menu{position:fixed;z-index:2147483500;min-width:170px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:4px;box-shadow:0 8px 28px #0008;display:flex;flex-direction:column;max-width:min(420px,calc(100vw - 12px));max-height:calc(100vh - 12px);overflow:auto;user-select:none}
+.menu>*{flex:none}.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0;width:100%}
+.menu span{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}.menu svg{flex:none;opacity:.75}.menu kbd{font:inherit;color:var(--dim);padding-left:14px}
 .menu .ask{margin:5px 9px 7px;max-width:240px;color:var(--dim);line-height:1.6}
 .ghost{position:fixed;left:0;top:0;z-index:2147483600;pointer-events:none;display:flex;gap:8px;align-items:center;max-width:240px;padding:4px 10px 4px 5px;background:var(--acc);color:var(--on);border-radius:6px;box-shadow:0 4px 16px #0007;white-space:nowrap}.ghost.no{background:var(--ctl2);color:var(--fg)}.ghost img{width:40px;height:40px;object-fit:cover;border-radius:3px;margin:0 0 0 0}
 .dragging,.dragging *{cursor:grabbing!important;user-select:none}
-.menu button,.menu a{height:28px;justify-content:flex-start;background:none;border-radius:4px;padding:0 9px;color:inherit;display:flex;align-items:center;gap:7px}.menu button:hover,.menu a:hover{background:var(--ctl2);text-decoration:none}
+.menu button,.menu a{height:28px;justify-content:flex-start;background:none;border-radius:4px;padding:0 9px;color:inherit;display:flex;align-items:center;gap:7px}.menu button:hover,.menu a:hover,.menu .on{background:var(--ctl2);text-decoration:none}
 
 /* ---- 看图器：固定深色，图片才是主角 ---- */
 .vw a:not([class]){color:color-mix(in srgb,var(--acc) 55%,#fff)}

@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.34
+// @version      0.3.39
 // @author       booru-mate
 // @license      GPL-3.0-only
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
@@ -109,6 +109,11 @@ const NS = {}; // 不往页面上挂任何全局变量
     filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
     folder: 'M3 5h7l2 2h9v12H3V5Zm2 2v10h14V9h-7.8l-2-2H5Z',
     plus: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z',
+    minus: 'M5 11h14v2H5v-2Z',
+    note: 'M4 4h16v12H9l-5 4V4Zm2 2v10l2.3-2H18V6H6Zm2 2h8v1.8H8V8Zm0 3h5v1.8H8V11Z',
+    fit: 'M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z',
+    wide: 'M3 5h2v14H3V5Zm16 0h2v14h-2V5ZM9.5 8 6 12l3.5 4v-3h5v3l3.5-4-3.5-4v3h-5V8Z',
+    real: 'M4 5h16v14H4V5Zm2 2v10h12V7H6Zm2.2 1.8H10v6.4H8.2V8.8Zm5.8 0h1.8v6.4H14V8.8ZM11.2 10h1.6v1.6h-1.6V10Zm0 2.4h1.6V14h-1.6v-1.6Z',
     more: 'M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
     check: 'm9.5 17.4-5-5L6 11l3.5 3.5L18 6l1.5 1.4-10 10Z',
     pin: 'M9 3h6v2l-1 1v5l3 3v2h-4v5l-1 1-1-1v-5H7v-2l3-3V6L9 5V3Z',
@@ -172,6 +177,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     stickyState: null,
     openIn: 'viewer', // viewer | page
     hoverPlay: true,
+    ctxMenu: true, // 在图片、看图器和标签上用自己的右键菜单
     blacklist: 'guro\nscat\nloli -rating:g\nshota -rating:g',
     blackMode: 'hide', // hide | blur
     pinned: ['1girl', 'solo', 'scenery', 'highres'],
@@ -1632,11 +1638,13 @@ summary:hover{color:var(--fg)}
 .pickbar{position:fixed;z-index:2147482900;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:5px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 9px 7px 14px;box-shadow:0 6px 26px #0007;max-width:96vw;flex-wrap:wrap}
 .pickbar b{margin-right:8px}
 .dock{position:fixed;z-index:2147482900;right:16px;bottom:16px;display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px;box-shadow:0 6px 26px #0006}
-.menu{position:fixed;z-index:2147483500;min-width:170px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:4px;box-shadow:0 8px 28px #0008;display:flex;flex-direction:column}
+.menu{position:fixed;z-index:2147483500;min-width:170px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:4px;box-shadow:0 8px 28px #0008;display:flex;flex-direction:column;max-width:min(420px,calc(100vw - 12px));max-height:calc(100vh - 12px);overflow:auto;user-select:none}
+.menu>*{flex:none}.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0;width:100%}
+.menu span{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}.menu svg{flex:none;opacity:.75}.menu kbd{font:inherit;color:var(--dim);padding-left:14px}
 .menu .ask{margin:5px 9px 7px;max-width:240px;color:var(--dim);line-height:1.6}
 .ghost{position:fixed;left:0;top:0;z-index:2147483600;pointer-events:none;display:flex;gap:8px;align-items:center;max-width:240px;padding:4px 10px 4px 5px;background:var(--acc);color:var(--on);border-radius:6px;box-shadow:0 4px 16px #0007;white-space:nowrap}.ghost.no{background:var(--ctl2);color:var(--fg)}.ghost img{width:40px;height:40px;object-fit:cover;border-radius:3px;margin:0 0 0 0}
 .dragging,.dragging *{cursor:grabbing!important;user-select:none}
-.menu button,.menu a{height:28px;justify-content:flex-start;background:none;border-radius:4px;padding:0 9px;color:inherit;display:flex;align-items:center;gap:7px}.menu button:hover,.menu a:hover{background:var(--ctl2);text-decoration:none}
+.menu button,.menu a{height:28px;justify-content:flex-start;background:none;border-radius:4px;padding:0 9px;color:inherit;display:flex;align-items:center;gap:7px}.menu button:hover,.menu a:hover,.menu .on{background:var(--ctl2);text-decoration:none}
 
 /* ---- 看图器：固定深色，图片才是主角 ---- */
 .vw a:not([class]){color:color-mix(in srgb,var(--acc) 55%,#fff)}
@@ -2723,6 +2731,161 @@ summary:hover{color:var(--fg)}
   };
 })();
 
+// ===== context.js =====
+// 右键菜单：图片、选中的一批图、标签各有哪些项。菜单怎么画、放在哪，在 app.js 的 menu 里。
+(() => {
+  const BM = NS.BM;
+
+  // ---------- 什么时候接管 ----------
+  // 关了开关、按着 Shift、手指长按、键盘上的菜单键，都交给浏览器。Mac 上按住 Ctrl 点也算右键。
+  let touch = false; // 有的浏览器不说右键是手指还是鼠标，就看前一次按下的是什么
+  if (typeof addEventListener === 'function') addEventListener('pointerdown', (e) => { touch = e.pointerType === 'touch'; }, true);
+  BM.ownsMenu = (e) => !!BM.settings.ctxMenu && !e.shiftKey && !(e.pointerType ? e.pointerType === 'touch' : touch) && (e.button === 2 || !!e.ctrlKey);
+
+  // ---------- 黑名单 ----------
+  // 有的标签名写进黑名单会变成别的意思：「-_-」是排除，带 * 的是通配，# 后面是注释，score:5 是条件。这些不给加。
+  BM.canBlock = (t) => {
+    const r = BM.parseBlacklist(t);
+    return !/^[-~]|[*\s]/.test(t) && r.length === 1 && BM.matchAll(r[0], { ...BM.PROBE, tags: [t], tagSet: new Set([t, t.toLowerCase()]) });
+  };
+  const only = (line, t) => { const r = BM.parseBlacklist(line)[0]; return r?.length === 1 && r[0] === t.toLowerCase(); };
+  BM.isBlocked = (text, t) => text.split('\n').some((l) => only(l, t));
+  // 加一行，或者去掉只写了这个标签的那行；和别的条件写在一起的不动。
+  BM.setBlock = (text, t, on) => {
+    if (on) return BM.isBlocked(text, t) ? text : [text.trimEnd(), t].filter(Boolean).join('\n');
+    return text.split('\n').filter((l) => !only(l, t)).join('\n');
+  };
+
+  // ---------- 图片 ----------
+  BM.artistsOf = (p) => (p.byType?.artist?.length ? p.byType.artist : p.tags.filter((t) => BM.typeOf(t, p) === 'artist')).filter((a) => !/^(banned_artist|conditional_dnp|sound_warning)$/.test(a));
+  // Gelbooru 这类列表不写标签分类，要到单图页去取才知道画师是谁。
+  const vague = (p) => { const s = BM.siteOf(p.site); return !!s && (!!p.partial || (!p.typed && !!BM.engineOf(s).resolve)); };
+  const whole = async (app, p) => { if (p.partial || !(p.file || p.sample)) await app.source.resolve(p); };
+  const safe = (app, fn) => async () => { try { await fn(); } catch (e) { app.toast(e.message, true); } };
+  const nice = (t) => t.replace(/_/g, ' ');
+
+  // 剪贴板里的图只认 PNG。
+  const toPng = async (b) => {
+    if (b.type === 'image/png') return b;
+    let bmp;
+    try { bmp = await createImageBitmap(b); } catch { throw new Error('图片无法解码'); }
+    const cv = new OffscreenCanvas(bmp.width, bmp.height);
+    cv.getContext('2d').drawImage(bmp, 0, 0);
+    bmp.close();
+    return cv.convertToBlob({ type: 'image/png' });
+  };
+  // write 要在点击的当下就调用，图可以晚点给；等图取完再调用，浏览器就不认这次点击了。
+  BM.copyImage = async (app, p) => {
+    let why;
+    const png = (async () => {
+      await whole(app, p);
+      let err = new Error('无法获取图片，可能需要登录');
+      for (const url of new Set([p.file, p.sample].filter(Boolean))) try { return await toPng(await BM.blob(url)); } catch (e) { err = e; }
+      throw err;
+    })().catch((e) => { why = e; throw e; });
+    png.catch(() => {});
+    app.toast('正在复制图片…', false, 'copy');
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      app.toast('已复制图片', false, 'copy');
+    } catch { app.toast(why ? `复制失败：${why.message}` : '无法写入剪贴板。复制完成前请勿切换页面', true, 'copy'); }
+  };
+  BM.copyMenu = (app, p) => [
+    { label: '图片地址', run: safe(app, async () => { await whole(app, p); const u = p.file || p.sample; if (!u) throw new Error('无法获取图片地址，可能需要登录'); app.copy(u); }) },
+    { label: '页面地址', run: () => app.copy(p.url) },
+    { label: '原样标签（空格分隔）', run: safe(app, async () => { await whole(app, p); app.copy(p.tags.join(' ')); }) },
+    { label: 'AI 提示词（逗号分隔）', run: safe(app, async () => { await whole(app, p); app.copy(BM.toPrompt(p)); }) },
+  ];
+
+  // 搜画师、关注画师。画师不止一位时，在下一级里挑；还不知道是谁的，点了再去取。
+  const artistItems = (app, p, at, jump) => {
+    const who = BM.artistsOf(p), host = app.subHost(who[0], p);
+    const search = (a) => ({ label: nice(a), run: () => jump(a) }), follow = (a) => ({ label: `${BM.subOf(host, a) ? '取消关注：' : ''}${nice(a)}`, run: () => app.followTag(at, a, 'artist', p) });
+    if (who.length > 1) return [{ icon: 'search', label: '仅搜索画师', sub: who.map(search) }, { icon: 'follow', label: '关注画师', sub: who.map(follow) }];
+    if (who.length) {
+      const on = BM.subOf(host, who[0]);
+      return [{ ...search(who[0]), icon: 'search', label: `仅搜索画师：${nice(who[0])}` }, { ...follow(who[0]), icon: on ? 'followed' : 'follow', label: `${on ? '取消关注' : '关注'}画师：${nice(who[0])}` }];
+    }
+    if (!vague(p)) return [];
+    const ask = (fn) => safe(app, async () => { await app.source.resolve(p); const a = BM.artistsOf(p)[0]; if (!a) throw new Error('该图片未标注画师'); fn(a); });
+    return [{ icon: 'search', label: '仅搜索该画师', run: ask(jump) }, { icon: 'follow', label: '关注该画师', run: ask((a) => (BM.subOf(host, a) ? app.toast(`已关注「${nice(a)}」`) : app.followTag(at, a, 'artist', p))) }];
+  };
+
+  // 看图器里多出来的几项：只列眼下点了有变化的。
+  const viewItems = (v, p, at) => {
+    const size = (mode) => () => { v.mode = mode; v.fit(); }, r = v.stage.getBoundingClientRect();
+    return [
+      (v.touched || v.mode !== 'fit') && { icon: 'fit', label: '适应窗口', key: v.mode === 'width' ? 'W' : '', run: size('fit') },
+      v.mode !== 'width' && { icon: 'wide', label: '适应宽度', key: 'W', run: size('width') },
+      Math.abs(v.s - 1) > 0.001 && { icon: 'real', label: '原始大小', run: () => v.zoom(1 / v.s, at.x - r.left, at.y - r.top) },
+      p.kind === 'still' && { icon: 'note', label: v.notesOn ? '隐藏译注' : '显示译注', key: 'N', run: () => v.toggleNotes() },
+      { icon: 'info', label: v.side.hidden ? '显示信息栏' : '隐藏信息栏', key: 'I', run: () => v.toggleSide() },
+      !v.fixed && { icon: v.sliding ? 'pause' : 'play', label: v.sliding ? '停止放映' : '自动放映', key: '空格', run: () => v.toggleSlide() },
+    ];
+  };
+  // at 是鼠标的位置；view 是看图器，在图墙上点的就没有。
+  BM.postMenu = (app, p, at, view) => {
+    const src = BM.sourceUrl(p.source), star = app.starred.has(p.key), key = (k) => (view ? k : ''), alike = BM.reverseLinks(p), picked = app.picked.has(p.key);
+    return [
+      { icon: 'open', label: '打开原站页面', key: key('O'), href: p.url },
+      src ? { icon: 'link', label: `打开来源：${BM.hostName(src)}`, href: src } : p.partial && { icon: 'link', label: '打开来源', run: () => app.openSource(p) },
+      '-',
+      { icon: 'down', label: '下载原图', key: key('D'), run: () => app.download([p]) },
+      { icon: 'star', label: star ? '取消收藏' : '本地收藏', key: key('S'), run: () => app.star([p]) },
+      app.canFav(p) && { icon: 'heart', label: '站内收藏', key: key('F'), run: () => app.siteFav(p) },
+      app.moveTo && { icon: 'folder', label: '移到分组…', run: () => app.moveTo([p], at) },
+      '-',
+      p.kind === 'still' && { icon: 'copy', label: '复制图片', run: () => BM.copyImage(app, p) },
+      { icon: 'copy', label: '复制信息', sub: BM.copyMenu(app, p) },
+      alike.length > 0 && { icon: 'globe', label: '以图搜图', sub: alike },
+      '-',
+      ...artistItems(app, p, at, (t) => (view ? view.jumpTag(t) : app.jumpTag(t))),
+      '-',
+      ...(view ? viewItems(view, p, at) : [
+        { icon: 'play', label: '从此处开始放映', run: () => { app.open(p); app.viewer.startSlide(); } },
+        app.canFade([p]) && { icon: 'hide', label: '标为看过', run: () => app.fade([p]) },
+        { icon: 'check', label: picked ? '取消选中' : '选中', run: () => { app.pick(p); app.grid.lastPick = p; } },
+        app.plain && { icon: 'close', label: '从观看历史中删除', run: () => app.onForget(p) },
+      ]),
+    ];
+  };
+  // 右键点的是选中的图：对选中的全部生效。
+  BM.picksMenu = (app, posts, at) => {
+    const zip = { icon: 'down', label: '打包下载 zip', run: () => app.download(posts, true) }, one = { icon: 'down', label: '逐张下载', run: () => app.download(posts) };
+    return [
+      { head: `已选 ${posts.length} 张` },
+      ...(BM.dlFolders() ? [one, zip] : [zip, one]),
+      { icon: 'star', label: app.allStarred(posts) ? '取消收藏' : '本地收藏', run: () => app.star(posts) },
+      app.moveTo && { icon: 'folder', label: '移到分组…', run: () => app.moveTo(posts, at) },
+      { icon: 'copy', label: '复制页面地址', run: () => app.copy(posts.map((p) => p.url).join('\n')) },
+      app.canFade(posts) && { icon: 'hide', label: '标为看过', run: () => app.fade(posts) },
+      '-',
+      { icon: 'close', label: '取消全部选中', run: () => app.setPicking(false) },
+    ];
+  };
+
+  // ---------- 标签 ----------
+  // api 和 BM.tagRow 的 app 一样：面板里是 App 本身，看图器里是 app.tagApi 改过的那份，点了要先关看图器。
+  BM.tagMenu = (api, t, type, post, at) => {
+    const app = api.app || api, S = BM.settings, zh = BM.tr(t), has = api.state.tags, pinned = S.pinned.includes(t), blocked = BM.isBlocked(S.blacklist, t);
+    const host = BM.canFollow(type) && app.subHost(t, post), on = host && !!BM.subOf(host, t);
+    return [
+      { head: [nice(t), zh && zh !== t && ` ${zh}`] },
+      { icon: 'search', label: '仅搜索此标签', run: () => api.setState({ tags: [t] }, { from: 'tag' }) },
+      !has.includes(t) && { icon: 'plus', label: '加入搜索', run: () => api.addTag(t) },
+      !has.includes('-' + t) && { icon: 'minus', label: '排除', run: () => api.addTag('-' + t) },
+      { icon: 'open', label: '在新标签页搜索', run: () => (app.site ? app.openTag(t) : BM.openTab(BM.hubUrl('search', { ...BM.emptyState(), tags: [t] }))) }, // 聚合页没有单一站点，用多站搜索
+      '-',
+      host && { icon: on ? 'followed' : 'follow', label: on ? '取消关注' : '关注', run: () => app.followTag(at, t, type, post) },
+      { icon: 'pin', label: pinned ? '从常用中移除' : '加入常用', run: () => app.savePref({ pinned: pinned ? BM.settings.pinned.filter((x) => x !== t) : [...BM.settings.pinned, t] }) },
+      (blocked || BM.canBlock(t)) && { icon: 'hide', label: blocked ? '移出黑名单' : '加入黑名单', run: () => app.block(t, !blocked) },
+      '-',
+      { icon: 'copy', label: '复制标签', run: () => app.copy(t) },
+      zh && zh !== t && { icon: 'copy', label: '复制中文名', run: () => app.copy(zh) },
+    ];
+  };
+})();
+
 // ===== panel.js =====
 // 左侧筛选面板：搜索框（中文补全）、筛选按钮、预设、当前结果的标签。
 (() => {
@@ -2920,7 +3083,7 @@ summary:hover{color:var(--fg)}
     renderPinned() {
       const { app } = this, pins = BM.settings.pinned;
       this.pinned.replaceChildren(...pins.map((t) => h('span', { class: 'pre' },
-        h('button', { type: 'button', class: `t-${BM.typeOf(t)}`, 'aria-pressed': String(app.state.tags.includes(t)), title: t, onclick: () => app.setState({ tags: toggle(app.state.tags, t) }) }, BM.tr(t) || t.replace(/_/g, ' ')),
+        h('button', { type: 'button', class: `t-${BM.typeOf(t)}`, 'aria-pressed': String(app.state.tags.includes(t)), title: t, onclick: () => app.setState({ tags: toggle(app.state.tags, t) }), oncontextmenu: (e) => app.menuAt(e, (at) => BM.tagMenu(app, t, BM.typeOf(t), null, at)) }, BM.tr(t) || t.replace(/_/g, ' ')),
         h('button', { class: 'x', type: 'button', 'aria-label': `从常用里移除 ${t}`, onclick: () => app.savePref({ pinned: pins.filter((x) => x !== t) }) }, '×'))),
         pins.length || this.presetCount ? '' : h('span', { class: 'note' }, '点击标签旁的图钉可添加'));
       this.saveBtn.hidden = !!app.source.supports().bare || !Object.keys(BM.compact(app.state)).length;
@@ -2992,13 +3155,13 @@ summary:hover{color:var(--fg)}
     sync() { for (const f of this.syncs) f(); }
   };
 
-  // 一行标签：＋加入 －排除 人像关注 图钉常用，点名字则换成只搜它。
+  // 一行标签：＋加入 －排除 人像关注 图钉常用，点名字则换成只搜它。右键是完整的菜单。
   BM.tagRow = (app, t, type, n, post) => {
     const zh = BM.tr(t), has = app.state.tags;
     // 画师、作品、角色旁边的关注按钮
     const host = BM.canFollow(type) && app.subHost(t, post), on = host && !!BM.subOf(host, t);
     const fol = host && h('button', { type: 'button', class: 'fol', 'aria-pressed': String(on), title: on ? '取消关注' : '关注', 'aria-label': `${on ? '取消关注' : '关注'} ${t}`, onclick: (e) => app.followTag(e.currentTarget, t, type, post) }, icon(on ? 'followed' : 'follow', 14));
-    return h('div', { class: 'tg' },
+    return h('div', { class: 'tg', oncontextmenu: (e) => (app.app || app).menuAt(e, (at) => BM.tagMenu(app, t, type, post, at)) },
       h('button', { type: 'button', title: '加入搜索', 'aria-label': `加入搜索 ${t}`, onclick: () => app.addTag(t) }, '+'),
       h('button', { type: 'button', title: '排除', 'aria-label': `排除 ${t}`, onclick: () => app.addTag('-' + t) }, '−'),
       h('span', { class: `n t-${type}`, title: `${t}\n点击仅搜索此标签`, style: has.includes(t) ? { fontWeight: '700' } : {}, onclick: (e) => (e.ctrlKey || e.metaKey ? app.openTag(t) : app.setState({ tags: [t] }, { from: 'tag' })) }, t.replace(/_/g, ' '), zh && zh !== t && h('i', {}, zh)), fol,
@@ -3163,6 +3326,7 @@ summary:hover{color:var(--fg)}
       new IntersectionObserver((es) => { this.near = es.some((e) => e.isIntersecting); if (this.near) app.onTail(); }, { rootMargin: '2400px 0px' }).observe(this.tail);
       this.wall.addEventListener('click', (e) => this.click(e));
       this.wall.addEventListener('mouseover', (e) => this.hover(e));
+      this.wall.addEventListener('contextmenu', (e) => this.context(e));
     }
 
     get width() { return this.host.clientWidth || 900; }
@@ -3325,6 +3489,19 @@ summary:hover{color:var(--fg)}
       }
       if (BM.settings.openIn === 'viewer') { e.preventDefault(); app.open(p); } else app.markSeen(p);
     }
+    context(e) {
+      const c = e.target.closest?.('.card'), { app } = this;
+      if (!c || e.target.closest('.src a') || !BM.ownsMenu(e)) return;
+      const show = (at, p) => {
+        const many = app.picked.has(p.key) ? app.visible.filter((x) => app.picked.has(x.key)) : [];
+        return many.length > 1 ? BM.picksMenu(app, many, at) : BM.postMenu(app, p, at);
+      };
+      const p = c._post;
+      if (!p.quick) return app.menuAt(e, (at) => show(at, p));
+      e.preventDefault(); // 数据还没到：等到了再弹出
+      const at = { x: e.clientX, y: e.clientY };
+      app.pending?.then(() => app.menu(at, show(at, this.cards.get(p.key)?._post || p)));
+    }
     hover(e) {
       const c = e.target.closest?.('.card');
       if (!c || c === this.hot) return;
@@ -3380,7 +3557,7 @@ summary:hover{color:var(--fg)}
     const u = p.thumbs[p.thumbs.length - 1]?.url || p.sample || p.file;
     return u ? REVERSE.map(([n, b]) => ({ label: n, href: b + encodeURIComponent(u) })) : [];
   };
-  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '本地收藏'], ['F', '站内收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['Esc', '关闭']];
+  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '本地收藏'], ['F', '站内收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['右键', '打开菜单，按住 Shift 为浏览器菜单'], ['Esc', '关闭']];
 
   BM.Viewer = class {
     constructor(app) { this.app = app; this.volume = 0.5; }
@@ -3468,6 +3645,7 @@ summary:hover{color:var(--fg)}
       this.post = post;
       this.at = Math.max(0, this.list.indexOf(post));
       const { app } = this;
+      app.closeMenu(); // 开着的菜单说的是上一张
       app.markSeen(post);
       this.stage.replaceChildren(this.prev, this.next, this.hud, this.tools);
       this.notesOn = false;
@@ -3620,6 +3798,7 @@ summary:hover{color:var(--fg)}
         if (this.narrow && !this.side.hidden) this.toggleSide(); // 点信息栏旁边露出的地方，先收起信息栏
         else if (!was.onPic) this.close(); // 点空白处关闭
       });
+      st.addEventListener('contextmenu', (e) => this.app.menuAt(e, (at) => BM.postMenu(this.app, this.post, at, this)));
       st.addEventListener('pointerup', up);
       st.addEventListener('pointercancel', up);
       st.addEventListener('dblclick', (e) => {
@@ -3653,7 +3832,7 @@ summary:hover{color:var(--fg)}
     toggleSlide() { this.sliding ? this.stopSlide() : this.startSlide(); }
     startSlide() { this.sliding = true; this.playBtn.replaceChildren(icon('pause', 17)); this.app.toast(`自动放映，每 ${BM.settings.slideSec} 秒一张`); if (this.media?.tagName === 'VIDEO') this.media.loop = false; else this.armSlide(); }
     stopSlide() { this.sliding = false; clearTimeout(this.timer); this.playBtn?.replaceChildren(icon('play', 17)); if (this.media?.tagName === 'VIDEO') this.media.loop = true; }
-    armSlide() { clearTimeout(this.timer); if (this.sliding) this.timer = setTimeout(() => this.go(1), BM.settings.slideSec * 1000); }
+    armSlide() { clearTimeout(this.timer); if (this.sliding) this.timer = setTimeout(() => (this.app._menu ? this.armSlide() : this.go(1)), BM.settings.slideSec * 1000); } // 正在选菜单时先不换
 
     // ---------- 图上译注 ----------
     async toggleNotes() {
@@ -3687,7 +3866,7 @@ summary:hover{color:var(--fg)}
       const btn = (ic, label, fn, props = {}) => h('button', { type: 'button', onclick: fn, ...props }, icon(ic, 15), label);
       const rating = { g: p.levels3 ? '安全' : '全年龄', s: '轻微', q: '存疑', e: '限制级' }[p.rating];
       const src = BM.sourceUrl(p.source), srcLink = src && h('a', { href: src, target: '_blank', rel: 'noopener noreferrer', title: src }, BM.hostName(src));
-      const artist = p.byType?.artist?.filter((a) => !/^(banned_artist|conditional_dnp|sound_warning)$/.test(a)) || [];
+      const artist = BM.artistsOf(p), api = { ...app.tagApi, setState: ({ tags }) => this.jumpTag(tags[0]) };
       const groups = {};
       for (const t of p.tags) (groups[BM.typeOf(t, p)] ||= []).push(t);
       BM.wantTr(p.tags.filter((t) => BM.typeOf(t, p) !== 'artist'));
@@ -3702,17 +3881,15 @@ summary:hover{color:var(--fg)}
           btn('open', '原站页面', () => open(p.url, '_blank', 'noopener'), { title: 'O' }),
           btn('search', '以图搜图', (e) => app.menu(e.currentTarget, BM.reverseLinks(p))),
           btn('globe', '查找同图', () => this.findElsewhere(p, found), { title: '按 MD5 在其他站点查找' }),
-          btn('copy', '复制标签', (e) => app.menu(e.currentTarget, [
-            { label: '原样标签（空格分隔）', run: () => app.copy(p.tags.join(' ')) }, { label: 'AI 提示词（逗号分隔）', run: () => app.copy(BM.toPrompt(p)) },
-            { label: '图片地址', run: () => app.copy(p.file || p.sample) }, { label: '页面地址', run: () => app.copy(p.url) }]))),
+          btn('copy', '复制标签', (e) => app.menu(e.currentTarget, BM.copyMenu(app, p)))),
         found,
         h('dl', { class: 'kv' },
-          kv('画师', artist.length ? artist.map((a, i) => [i ? '、' : '', h('a', { href: '#', class: 't-artist', onclick: (e) => { e.preventDefault(); this.jumpTag(a); } }, a.replace(/_/g, ' '))]).flat() : ''),
+          kv('画师', artist.length ? artist.map((a, i) => [i ? '、' : '', h('a', { href: '#', class: 't-artist', onclick: (e) => { e.preventDefault(); this.jumpTag(a); }, oncontextmenu: (e) => app.menuAt(e, (at) => BM.tagMenu(api, a, 'artist', p, at)) }, a.replace(/_/g, ' '))]).flat() : ''),
           kv('分级', rating), kv('评分', p.score != null ? `${p.score}${p.fav != null ? `，${p.fav} 人收藏` : ''}` : ''), kv('尺寸', p.w ? `${p.w} × ${p.h}` : ''), kv('文件', [p.ext?.toUpperCase(), BM.fmtSize(p.size), BM.fmtDur(p.duration)].filter(Boolean).join('，')),
           kv('上传', [BM.fmtDate(p.created), p.uploader].filter(Boolean).join('，')), kv('来源', srcLink || p.source),
           kv('同组', p.parent || p.hasChildren ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.jumpTag(`parent:${p.parent || p.id}`); } }, '查看') : ''),
           kv('同图', p.twins ? p.twins.map((t) => h('a', { href: t.url, target: '_blank', rel: 'noopener', style: { marginRight: '8px' } }, BM.siteOf(t.site)?.short)) : '')),
-        h('div', { class: 'tags' }, BM.TYPES.filter((t) => groups[t]).flatMap((ty) => [h('h4', {}, BM.TYPE_NAMES[ty]), ...groups[ty].map((t) => BM.tagRow({ ...app.tagApi, setState: () => this.jumpTag(t) }, t, ty, 0, p))])),
+        h('div', { class: 'tags' }, BM.TYPES.filter((t) => groups[t]).flatMap((ty) => [h('h4', {}, BM.TYPE_NAMES[ty]), ...groups[ty].map((t) => BM.tagRow(api, t, ty, 0, p))])),
         h('details', {}, h('summary', {}, '快捷键'), h('dl', { class: 'kv' }, HELP.map(([k, v]) => kv(k, v)))));
       this.side.scrollTop = keep;
     }
@@ -3743,6 +3920,13 @@ summary:hover{color:var(--fg)}
 (() => {
   const BM = NS.BM, { h, icon } = BM;
   const AUTO_PAGES = 8; // 本地筛得太狠时，最多自动连翻几页就停下来问
+  // 按下的这一次作废，连同松手后补发的点击。
+  const mute = (e) => {
+    const stop = (ev) => { ev.stopImmediatePropagation(); ev.preventDefault(); };
+    stop(e);
+    addEventListener('click', stop, { capture: true, once: true });
+    addEventListener('pointerdown', () => removeEventListener('click', stop, true), { capture: true, once: true }); // 按下后拖走了，就没有点击
+  };
 
   BM.App = class {
     constructor(o) {
@@ -3772,7 +3956,7 @@ summary:hover{color:var(--fg)}
       BM.store.on('presets', () => this.panel.renderPresets());
       BM.dl.onChange((ev) => this.dlPill(ev));
       // 给看图器里的标签行用，排除"只搜它"以外的行为差异
-      this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加入搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
+      this.tagApi = { app: this, state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加入搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
     }
     get native() { return this.canNative && BM.settings.layout === 'native'; }
     get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
@@ -4039,9 +4223,13 @@ summary:hover{color:var(--fg)}
     markSeen(p) {
       this.logView(p);
       if ((BM.settings.seen === 'off' && !BM.settings.logViews) || this.plain || this.isSeen(p)) return; // 不标记也记下，改回淡化时还认得
-      this.seen.add(p.key);
-      BM.act.seen(p.site, p.id);
-      if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this); else this.grid.refresh(p); // 当场变淡
+      this.fade([p]);
+    }
+    canFade(posts) { return BM.settings.seen !== 'off' && !this.noSeen && posts.some((p) => !this.isSeen(p)); }
+    // 标成看过，不记进观看历史。
+    fade(posts) {
+      for (const p of posts) if (!this.isSeen(p)) { this.seen.add(p.key); BM.act.seen(p.site, p.id); this.grid.refresh(p); } // 当场变淡
+      if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this);
     }
     allStarred(posts) { return posts.length > 0 && posts.every((p) => this.starred.has(p.key)); }
     // 有没收藏的就收藏它们，已经收藏的不动；全都收藏过了才是取消。
@@ -4174,6 +4362,12 @@ summary:hover{color:var(--fg)}
       if (!Object.keys(f).length) return go({});
       this.menu(anchor, [{ label: `关注「${name}」的全部作品`, run: () => go({}) }, { label: `仅关注符合筛选条件的：${this.describe(BM.expand(f))}`, run: () => go(f) }]);
     }
+    // 加进黑名单，或者移出来。
+    block(t, on) {
+      const set = (v) => this.savePref({ blacklist: BM.setBlock(BM.settings.blacklist, t, v) }), name = BM.tr(t) || t.replace(/_/g, ' ');
+      set(on);
+      this.toast(on ? `已将「${name}」加入黑名单` : `已将「${name}」移出黑名单`, false, 'block', { label: '撤销', run: () => set(!on) });
+    }
     askPage(anchor) {
       const i = h('input', { type: 'text', inputmode: 'numeric', placeholder: '页码，回车跳转' });
       i.addEventListener('keydown', (e) => { const n = parseInt(i.value); if (e.key === 'Enter' && n > 0) { this.closeMenu(); this.search(true, n); } if (e.key === 'Escape') this.closeMenu(); });
@@ -4201,19 +4395,62 @@ summary:hover{color:var(--fg)}
       const end = () => (acts && document.hidden ? document.addEventListener('visibilitychange', () => setTimeout(end, ms), { once: true }) : BM.drop(el));
       setTimeout(end, ms);
     }
+    // 右键菜单：在鼠标的位置弹出。get 返回菜单项。
+    menuAt(e, get) {
+      if (!BM.ownsMenu(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      const at = { x: e.clientX, y: e.clientY };
+      this.menu(at, get(at));
+    }
+    // anchor 是按钮，或者鼠标的位置 {x, y}。
+    // items：{label, run} 或 {label, href}，还可以有 icon、key（快捷键）、sub（下一级的 items）；{head} 是一行说明，'-' 是分隔线，空的跳过。
     menu(anchor, items, extra) {
       this.closeMenu();
-      const r = anchor.getBoundingClientRect();
-      const m = h('div', { class: 'menu' }, extra, items.map((it) => it.href ? h('a', { href: it.href, target: '_blank', rel: 'noopener noreferrer', onclick: () => this.closeMenu() }, it.label) : h('button', { type: 'button', onclick: () => { this.closeMenu(); it.run(); } }, it.label)));
+      const point = !anchor.getBoundingClientRect, r = point ? { left: anchor.x, top: anchor.y, bottom: anchor.y } : anchor.getBoundingClientRect(), gap = point ? 0 : 4, W = document.documentElement.clientWidth || innerWidth; // 不算滚动条
+      const off = new AbortController(), on = (type, fn) => addEventListener(type, fn, { capture: true, signal: off.signal });
+      let fly = null, timer;
+      const open = (it, row) => { // 展开 it 的下一级；it 没有下一级就只是收起
+        clearTimeout(timer);
+        if (fly?.it === it) return;
+        if (fly) { BM.drop(fly.el); fly.row.classList.remove('on'); fly = null; }
+        if (!it.sub) return;
+        const el = h('div', { class: 'menu', onmouseenter: () => clearTimeout(timer) }, draw(it.sub)), a = m.getBoundingClientRect(), b = row.getBoundingClientRect();
+        fly = { it, row, el };
+        row.classList.add('on');
+        m.append(el); // 放在 m 里面，点它就不算点外面
+        el.style.left = Math.max(6, a.right + el.offsetWidth > W - 6 ? a.left - el.offsetWidth + 3 : a.right - 3) + 'px';
+        el.style.top = Math.max(6, Math.min(b.top - 5, innerHeight - el.offsetHeight - 6)) + 'px';
+      };
+      const draw = (list, top) => {
+        const l = list.filter(Boolean).filter((it, i, a) => it !== '-' || (i && a[i + 1] && a[i + 1] !== '-')); // 首尾和连着的分隔线不要
+        return l.map((it) => {
+          if (it === '-') return h('hr');
+          if (it.head) return h('p', { class: 'ask' }, it.head);
+          const kids = [it.icon && icon(it.icon, 15), h('span', {}, it.label), it.key && h('kbd', {}, it.key), it.sub && icon('right', 13)];
+          const hover = top && { onmouseenter: (e) => { const row = e.currentTarget; clearTimeout(timer); timer = setTimeout(() => open(it, row), 120); } };
+          if (it.href) return h('a', { href: it.href, target: '_blank', rel: 'noopener noreferrer', onclick: () => this.closeMenu(), ...hover }, kids);
+          return h('button', { type: 'button', 'aria-haspopup': it.sub ? 'menu' : null, onclick: (e) => { if (it.sub) return open(it, e.currentTarget); this.closeMenu(); it.run(); }, ...hover }, kids);
+        });
+      };
+      const m = h('div', { class: 'menu' }, extra, draw(items, true));
       this.overlay.append(m);
-      m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
-      m.style.top = Math.max(6, r.bottom + 4 + m.offsetHeight > innerHeight ? r.top - m.offsetHeight - 4 : r.bottom + 4) + 'px';
-      m.style.maxHeight = '80vh'; m.style.overflow = 'auto';
+      const H = m.offsetHeight, down = r.bottom + gap, up = r.top - gap - H;
+      m.style.left = Math.max(6, Math.min(r.left, W - m.offsetWidth - 8)) + 'px';
+      m.style.top = Math.max(6, down + H <= innerHeight ? down : up >= 6 || !point ? up : innerHeight - H - 6) + 'px';
       this._menu = m;
-      this._away = (e) => { if (!e.composedPath().includes(m)) this.closeMenu(); };
-      setTimeout(() => this._menu === m && addEventListener('pointerdown', this._away, true));
+      this._off = () => { clearTimeout(timer); off.abort(); };
+      const inside = (e) => e.composedPath().includes(m);
+      on('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); this.closeMenu(); } });
+      setTimeout(() => this._menu === m && on('pointerdown', (e) => {
+        if (inside(e)) return;
+        this.closeMenu();
+        if (point && !e.button) mute(e); // 右键菜单铺在图上，点旁边只是收起菜单，不能顺带打开底下的图
+      }));
+      if (!point) return;
+      on('wheel', (e) => { if (!inside(e)) this.closeMenu(); });
+      m.addEventListener('contextmenu', (e) => { if (!e.target.closest('a')) e.preventDefault(); }); // 链接上留着浏览器的菜单
     }
-    closeMenu() { if (!this._menu) return false; BM.drop(this._menu); this._menu = null; removeEventListener('pointerdown', this._away, true); return true; }
+    closeMenu() { if (!this._menu) return false; BM.drop(this._menu); this._menu = null; this._off(); return true; }
 
     // 滚远了以后，把整个面板挪进左侧抽屉；关掉再放回原位。
     toggleDrawer(focus) {
@@ -4940,6 +5177,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       F('', ck('sidecar', '同时保存同名 .txt 标签文件')),
       h('p', { class: 'small dim' }, '逐张下载需允许浏览器下载多个文件。如每张都弹出保存窗口，请在浏览器下载设置中关闭「下载前询问每个文件的保存位置」。'),
       h('h2', {}, '看图'), F('放映间隔（秒）', num('slideSec', 1, 120)),
+      F('右键菜单', ck('ctxMenu', '在图片、看图器和标签上使用脚本的右键菜单'), '按住 Shift 点击右键，可打开浏览器菜单'),
       F('联网查询标签中文名', ck('onlineZh', '内置词典未收录的标签名将发送到 Danbooru 查询')));
 
     box.append(h('h2', {}, 'API 密钥'), h('p', {}, '选填，仅保存在本机。填写后，Gelbooru 可按时间和尺寸筛选，Rule34 可获取完整信息并加入多站搜索。'));

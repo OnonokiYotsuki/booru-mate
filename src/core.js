@@ -43,6 +43,11 @@
     filter: 'M4 5h16v2l-6 6.5V20l-4-2v-4.5L4 7V5Z',
     folder: 'M3 5h7l2 2h9v12H3V5Zm2 2v10h14V9h-7.8l-2-2H5Z',
     plus: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z',
+    minus: 'M5 11h14v2H5v-2Z',
+    note: 'M4 4h16v12H9l-5 4V4Zm2 2v10l2.3-2H18V6H6Zm2 2h8v1.8H8V8Zm0 3h5v1.8H8V11Z',
+    fit: 'M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z',
+    wide: 'M3 5h2v14H3V5Zm16 0h2v14h-2V5ZM9.5 8 6 12l3.5 4v-3h5v3l3.5-4-3.5-4v3h-5V8Z',
+    real: 'M4 5h16v14H4V5Zm2 2v10h12V7H6Zm2.2 1.8H10v6.4H8.2V8.8Zm5.8 0h1.8v6.4H14V8.8ZM11.2 10h1.6v1.6h-1.6V10Zm0 2.4h1.6V14h-1.6v-1.6Z',
     more: 'M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
     check: 'm9.5 17.4-5-5L6 11l3.5 3.5L18 6l1.5 1.4-10 10Z',
     pin: 'M9 3h6v2l-1 1v5l3 3v2h-4v5l-1 1-1-1v-5H7v-2l3-3V6L9 5V3Z',
@@ -106,6 +111,7 @@
     stickyState: null,
     openIn: 'viewer', // viewer | page
     hoverPlay: true,
+    ctxMenu: true, // 在图片、看图器和标签上用自己的右键菜单
     blacklist: 'guro\nscat\nloli -rating:g\nshota -rating:g',
     blackMode: 'hide', // hide | blur
     pinned: ['1girl', 'solo', 'scenery', 'highres'],

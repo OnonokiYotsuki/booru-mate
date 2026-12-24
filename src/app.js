@@ -2,6 +2,13 @@
 (() => {
   const BM = globalThis.BM, { h, icon } = BM;
   const AUTO_PAGES = 8; // 本地筛得太狠时，最多自动连翻几页就停下来问
+  // 按下的这一次作废，连同松手后补发的点击。
+  const mute = (e) => {
+    const stop = (ev) => { ev.stopImmediatePropagation(); ev.preventDefault(); };
+    stop(e);
+    addEventListener('click', stop, { capture: true, once: true });
+    addEventListener('pointerdown', () => removeEventListener('click', stop, true), { capture: true, once: true }); // 按下后拖走了，就没有点击
+  };
 
   BM.App = class {
     constructor(o) {
@@ -31,7 +38,7 @@
       BM.store.on('presets', () => this.panel.renderPresets());
       BM.dl.onChange((ev) => this.dlPill(ev));
       // 给看图器里的标签行用，排除"只搜它"以外的行为差异
-      this.tagApi = { state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加入搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
+      this.tagApi = { app: this, state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加入搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
     }
     get native() { return this.canNative && BM.settings.layout === 'native'; }
     get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
@@ -298,9 +305,13 @@
     markSeen(p) {
       this.logView(p);
       if ((BM.settings.seen === 'off' && !BM.settings.logViews) || this.plain || this.isSeen(p)) return; // 不标记也记下，改回淡化时还认得
-      this.seen.add(p.key);
-      BM.act.seen(p.site, p.id);
-      if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this); else this.grid.refresh(p); // 当场变淡
+      this.fade([p]);
+    }
+    canFade(posts) { return BM.settings.seen !== 'off' && !this.noSeen && posts.some((p) => !this.isSeen(p)); }
+    // 标成看过，不记进观看历史。
+    fade(posts) {
+      for (const p of posts) if (!this.isSeen(p)) { this.seen.add(p.key); BM.act.seen(p.site, p.id); this.grid.refresh(p); } // 当场变淡
+      if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this);
     }
     allStarred(posts) { return posts.length > 0 && posts.every((p) => this.starred.has(p.key)); }
     // 有没收藏的就收藏它们，已经收藏的不动；全都收藏过了才是取消。
@@ -433,6 +444,12 @@
       if (!Object.keys(f).length) return go({});
       this.menu(anchor, [{ label: `关注「${name}」的全部作品`, run: () => go({}) }, { label: `仅关注符合筛选条件的：${this.describe(BM.expand(f))}`, run: () => go(f) }]);
     }
+    // 加进黑名单，或者移出来。
+    block(t, on) {
+      const set = (v) => this.savePref({ blacklist: BM.setBlock(BM.settings.blacklist, t, v) }), name = BM.tr(t) || t.replace(/_/g, ' ');
+      set(on);
+      this.toast(on ? `已将「${name}」加入黑名单` : `已将「${name}」移出黑名单`, false, 'block', { label: '撤销', run: () => set(!on) });
+    }
     askPage(anchor) {
       const i = h('input', { type: 'text', inputmode: 'numeric', placeholder: '页码，回车跳转' });
       i.addEventListener('keydown', (e) => { const n = parseInt(i.value); if (e.key === 'Enter' && n > 0) { this.closeMenu(); this.search(true, n); } if (e.key === 'Escape') this.closeMenu(); });
@@ -460,19 +477,62 @@
       const end = () => (acts && document.hidden ? document.addEventListener('visibilitychange', () => setTimeout(end, ms), { once: true }) : BM.drop(el));
       setTimeout(end, ms);
     }
+    // 右键菜单：在鼠标的位置弹出。get 返回菜单项。
+    menuAt(e, get) {
+      if (!BM.ownsMenu(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      const at = { x: e.clientX, y: e.clientY };
+      this.menu(at, get(at));
+    }
+    // anchor 是按钮，或者鼠标的位置 {x, y}。
+    // items：{label, run} 或 {label, href}，还可以有 icon、key（快捷键）、sub（下一级的 items）；{head} 是一行说明，'-' 是分隔线，空的跳过。
     menu(anchor, items, extra) {
       this.closeMenu();
-      const r = anchor.getBoundingClientRect();
-      const m = h('div', { class: 'menu' }, extra, items.map((it) => it.href ? h('a', { href: it.href, target: '_blank', rel: 'noopener noreferrer', onclick: () => this.closeMenu() }, it.label) : h('button', { type: 'button', onclick: () => { this.closeMenu(); it.run(); } }, it.label)));
+      const point = !anchor.getBoundingClientRect, r = point ? { left: anchor.x, top: anchor.y, bottom: anchor.y } : anchor.getBoundingClientRect(), gap = point ? 0 : 4, W = document.documentElement.clientWidth || innerWidth; // 不算滚动条
+      const off = new AbortController(), on = (type, fn) => addEventListener(type, fn, { capture: true, signal: off.signal });
+      let fly = null, timer;
+      const open = (it, row) => { // 展开 it 的下一级；it 没有下一级就只是收起
+        clearTimeout(timer);
+        if (fly?.it === it) return;
+        if (fly) { BM.drop(fly.el); fly.row.classList.remove('on'); fly = null; }
+        if (!it.sub) return;
+        const el = h('div', { class: 'menu', onmouseenter: () => clearTimeout(timer) }, draw(it.sub)), a = m.getBoundingClientRect(), b = row.getBoundingClientRect();
+        fly = { it, row, el };
+        row.classList.add('on');
+        m.append(el); // 放在 m 里面，点它就不算点外面
+        el.style.left = Math.max(6, a.right + el.offsetWidth > W - 6 ? a.left - el.offsetWidth + 3 : a.right - 3) + 'px';
+        el.style.top = Math.max(6, Math.min(b.top - 5, innerHeight - el.offsetHeight - 6)) + 'px';
+      };
+      const draw = (list, top) => {
+        const l = list.filter(Boolean).filter((it, i, a) => it !== '-' || (i && a[i + 1] && a[i + 1] !== '-')); // 首尾和连着的分隔线不要
+        return l.map((it) => {
+          if (it === '-') return h('hr');
+          if (it.head) return h('p', { class: 'ask' }, it.head);
+          const kids = [it.icon && icon(it.icon, 15), h('span', {}, it.label), it.key && h('kbd', {}, it.key), it.sub && icon('right', 13)];
+          const hover = top && { onmouseenter: (e) => { const row = e.currentTarget; clearTimeout(timer); timer = setTimeout(() => open(it, row), 120); } };
+          if (it.href) return h('a', { href: it.href, target: '_blank', rel: 'noopener noreferrer', onclick: () => this.closeMenu(), ...hover }, kids);
+          return h('button', { type: 'button', 'aria-haspopup': it.sub ? 'menu' : null, onclick: (e) => { if (it.sub) return open(it, e.currentTarget); this.closeMenu(); it.run(); }, ...hover }, kids);
+        });
+      };
+      const m = h('div', { class: 'menu' }, extra, draw(items, true));
       this.overlay.append(m);
-      m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
-      m.style.top = Math.max(6, r.bottom + 4 + m.offsetHeight > innerHeight ? r.top - m.offsetHeight - 4 : r.bottom + 4) + 'px';
-      m.style.maxHeight = '80vh'; m.style.overflow = 'auto';
+      const H = m.offsetHeight, down = r.bottom + gap, up = r.top - gap - H;
+      m.style.left = Math.max(6, Math.min(r.left, W - m.offsetWidth - 8)) + 'px';
+      m.style.top = Math.max(6, down + H <= innerHeight ? down : up >= 6 || !point ? up : innerHeight - H - 6) + 'px';
       this._menu = m;
-      this._away = (e) => { if (!e.composedPath().includes(m)) this.closeMenu(); };
-      setTimeout(() => this._menu === m && addEventListener('pointerdown', this._away, true));
+      this._off = () => { clearTimeout(timer); off.abort(); };
+      const inside = (e) => e.composedPath().includes(m);
+      on('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); this.closeMenu(); } });
+      setTimeout(() => this._menu === m && on('pointerdown', (e) => {
+        if (inside(e)) return;
+        this.closeMenu();
+        if (point && !e.button) mute(e); // 右键菜单铺在图上，点旁边只是收起菜单，不能顺带打开底下的图
+      }));
+      if (!point) return;
+      on('wheel', (e) => { if (!inside(e)) this.closeMenu(); });
+      m.addEventListener('contextmenu', (e) => { if (!e.target.closest('a')) e.preventDefault(); }); // 链接上留着浏览器的菜单
     }
-    closeMenu() { if (!this._menu) return false; BM.drop(this._menu); this._menu = null; removeEventListener('pointerdown', this._away, true); return true; }
+    closeMenu() { if (!this._menu) return false; BM.drop(this._menu); this._menu = null; this._off(); return true; }
 
     // 滚远了以后，把整个面板挪进左侧抽屉；关掉再放回原位。
     toggleDrawer(focus) {

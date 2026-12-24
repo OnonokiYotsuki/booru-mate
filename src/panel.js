@@ -194,7 +194,7 @@
     renderPinned() {
       const { app } = this, pins = BM.settings.pinned;
       this.pinned.replaceChildren(...pins.map((t) => h('span', { class: 'pre' },
-        h('button', { type: 'button', class: `t-${BM.typeOf(t)}`, 'aria-pressed': String(app.state.tags.includes(t)), title: t, onclick: () => app.setState({ tags: toggle(app.state.tags, t) }) }, BM.tr(t) || t.replace(/_/g, ' ')),
+        h('button', { type: 'button', class: `t-${BM.typeOf(t)}`, 'aria-pressed': String(app.state.tags.includes(t)), title: t, onclick: () => app.setState({ tags: toggle(app.state.tags, t) }), oncontextmenu: (e) => app.menuAt(e, (at) => BM.tagMenu(app, t, BM.typeOf(t), null, at)) }, BM.tr(t) || t.replace(/_/g, ' ')),
         h('button', { class: 'x', type: 'button', 'aria-label': `从常用里移除 ${t}`, onclick: () => app.savePref({ pinned: pins.filter((x) => x !== t) }) }, '×'))),
         pins.length || this.presetCount ? '' : h('span', { class: 'note' }, '点击标签旁的图钉可添加'));
       this.saveBtn.hidden = !!app.source.supports().bare || !Object.keys(BM.compact(app.state)).length;
@@ -266,13 +266,13 @@
     sync() { for (const f of this.syncs) f(); }
   };
 
-  // 一行标签：＋加入 －排除 人像关注 图钉常用，点名字则换成只搜它。
+  // 一行标签：＋加入 －排除 人像关注 图钉常用，点名字则换成只搜它。右键是完整的菜单。
   BM.tagRow = (app, t, type, n, post) => {
     const zh = BM.tr(t), has = app.state.tags;
     // 画师、作品、角色旁边的关注按钮
     const host = BM.canFollow(type) && app.subHost(t, post), on = host && !!BM.subOf(host, t);
     const fol = host && h('button', { type: 'button', class: 'fol', 'aria-pressed': String(on), title: on ? '取消关注' : '关注', 'aria-label': `${on ? '取消关注' : '关注'} ${t}`, onclick: (e) => app.followTag(e.currentTarget, t, type, post) }, icon(on ? 'followed' : 'follow', 14));
-    return h('div', { class: 'tg' },
+    return h('div', { class: 'tg', oncontextmenu: (e) => (app.app || app).menuAt(e, (at) => BM.tagMenu(app, t, type, post, at)) },
       h('button', { type: 'button', title: '加入搜索', 'aria-label': `加入搜索 ${t}`, onclick: () => app.addTag(t) }, '+'),
       h('button', { type: 'button', title: '排除', 'aria-label': `排除 ${t}`, onclick: () => app.addTag('-' + t) }, '−'),
       h('span', { class: `n t-${type}`, title: `${t}\n点击仅搜索此标签`, style: has.includes(t) ? { fontWeight: '700' } : {}, onclick: (e) => (e.ctrlKey || e.metaKey ? app.openTag(t) : app.setState({ tags: [t] }, { from: 'tag' })) }, t.replace(/_/g, ' '), zh && zh !== t && h('i', {}, zh)), fol,

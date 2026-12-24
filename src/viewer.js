@@ -6,7 +6,7 @@
     const u = p.thumbs[p.thumbs.length - 1]?.url || p.sample || p.file;
     return u ? REVERSE.map(([n, b]) => ({ label: n, href: b + encodeURIComponent(u) })) : [];
   };
-  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '本地收藏'], ['F', '站内收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['Esc', '关闭']];
+  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '本地收藏'], ['F', '站内收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['右键', '打开菜单，按住 Shift 为浏览器菜单'], ['Esc', '关闭']];
 
   BM.Viewer = class {
     constructor(app) { this.app = app; this.volume = 0.5; }
@@ -94,6 +94,7 @@
       this.post = post;
       this.at = Math.max(0, this.list.indexOf(post));
       const { app } = this;
+      app.closeMenu(); // 开着的菜单说的是上一张
       app.markSeen(post);
       this.stage.replaceChildren(this.prev, this.next, this.hud, this.tools);
       this.notesOn = false;
@@ -246,6 +247,7 @@
         if (this.narrow && !this.side.hidden) this.toggleSide(); // 点信息栏旁边露出的地方，先收起信息栏
         else if (!was.onPic) this.close(); // 点空白处关闭
       });
+      st.addEventListener('contextmenu', (e) => this.app.menuAt(e, (at) => BM.postMenu(this.app, this.post, at, this)));
       st.addEventListener('pointerup', up);
       st.addEventListener('pointercancel', up);
       st.addEventListener('dblclick', (e) => {
@@ -279,7 +281,7 @@
     toggleSlide() { this.sliding ? this.stopSlide() : this.startSlide(); }
     startSlide() { this.sliding = true; this.playBtn.replaceChildren(icon('pause', 17)); this.app.toast(`自动放映，每 ${BM.settings.slideSec} 秒一张`); if (this.media?.tagName === 'VIDEO') this.media.loop = false; else this.armSlide(); }
     stopSlide() { this.sliding = false; clearTimeout(this.timer); this.playBtn?.replaceChildren(icon('play', 17)); if (this.media?.tagName === 'VIDEO') this.media.loop = true; }
-    armSlide() { clearTimeout(this.timer); if (this.sliding) this.timer = setTimeout(() => this.go(1), BM.settings.slideSec * 1000); }
+    armSlide() { clearTimeout(this.timer); if (this.sliding) this.timer = setTimeout(() => (this.app._menu ? this.armSlide() : this.go(1)), BM.settings.slideSec * 1000); } // 正在选菜单时先不换
 
     // ---------- 图上译注 ----------
     async toggleNotes() {
@@ -313,7 +315,7 @@
       const btn = (ic, label, fn, props = {}) => h('button', { type: 'button', onclick: fn, ...props }, icon(ic, 15), label);
       const rating = { g: p.levels3 ? '安全' : '全年龄', s: '轻微', q: '存疑', e: '限制级' }[p.rating];
       const src = BM.sourceUrl(p.source), srcLink = src && h('a', { href: src, target: '_blank', rel: 'noopener noreferrer', title: src }, BM.hostName(src));
-      const artist = p.byType?.artist?.filter((a) => !/^(banned_artist|conditional_dnp|sound_warning)$/.test(a)) || [];
+      const artist = BM.artistsOf(p), api = { ...app.tagApi, setState: ({ tags }) => this.jumpTag(tags[0]) };
       const groups = {};
       for (const t of p.tags) (groups[BM.typeOf(t, p)] ||= []).push(t);
       BM.wantTr(p.tags.filter((t) => BM.typeOf(t, p) !== 'artist'));
@@ -328,17 +330,15 @@
           btn('open', '原站页面', () => open(p.url, '_blank', 'noopener'), { title: 'O' }),
           btn('search', '以图搜图', (e) => app.menu(e.currentTarget, BM.reverseLinks(p))),
           btn('globe', '查找同图', () => this.findElsewhere(p, found), { title: '按 MD5 在其他站点查找' }),
-          btn('copy', '复制标签', (e) => app.menu(e.currentTarget, [
-            { label: '原样标签（空格分隔）', run: () => app.copy(p.tags.join(' ')) }, { label: 'AI 提示词（逗号分隔）', run: () => app.copy(BM.toPrompt(p)) },
-            { label: '图片地址', run: () => app.copy(p.file || p.sample) }, { label: '页面地址', run: () => app.copy(p.url) }]))),
+          btn('copy', '复制标签', (e) => app.menu(e.currentTarget, BM.copyMenu(app, p)))),
         found,
         h('dl', { class: 'kv' },
-          kv('画师', artist.length ? artist.map((a, i) => [i ? '、' : '', h('a', { href: '#', class: 't-artist', onclick: (e) => { e.preventDefault(); this.jumpTag(a); } }, a.replace(/_/g, ' '))]).flat() : ''),
+          kv('画师', artist.length ? artist.map((a, i) => [i ? '、' : '', h('a', { href: '#', class: 't-artist', onclick: (e) => { e.preventDefault(); this.jumpTag(a); }, oncontextmenu: (e) => app.menuAt(e, (at) => BM.tagMenu(api, a, 'artist', p, at)) }, a.replace(/_/g, ' '))]).flat() : ''),
           kv('分级', rating), kv('评分', p.score != null ? `${p.score}${p.fav != null ? `，${p.fav} 人收藏` : ''}` : ''), kv('尺寸', p.w ? `${p.w} × ${p.h}` : ''), kv('文件', [p.ext?.toUpperCase(), BM.fmtSize(p.size), BM.fmtDur(p.duration)].filter(Boolean).join('，')),
           kv('上传', [BM.fmtDate(p.created), p.uploader].filter(Boolean).join('，')), kv('来源', srcLink || p.source),
           kv('同组', p.parent || p.hasChildren ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.jumpTag(`parent:${p.parent || p.id}`); } }, '查看') : ''),
           kv('同图', p.twins ? p.twins.map((t) => h('a', { href: t.url, target: '_blank', rel: 'noopener', style: { marginRight: '8px' } }, BM.siteOf(t.site)?.short)) : '')),
-        h('div', { class: 'tags' }, BM.TYPES.filter((t) => groups[t]).flatMap((ty) => [h('h4', {}, BM.TYPE_NAMES[ty]), ...groups[ty].map((t) => BM.tagRow({ ...app.tagApi, setState: () => this.jumpTag(t) }, t, ty, 0, p))])),
+        h('div', { class: 'tags' }, BM.TYPES.filter((t) => groups[t]).flatMap((ty) => [h('h4', {}, BM.TYPE_NAMES[ty]), ...groups[ty].map((t) => BM.tagRow(api, t, ty, 0, p))])),
         h('details', {}, h('summary', {}, '快捷键'), h('dl', { class: 'kv' }, HELP.map(([k, v]) => kv(k, v)))));
       this.side.scrollTop = keep;
     }

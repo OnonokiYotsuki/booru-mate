@@ -37,6 +37,7 @@
       new IntersectionObserver((es) => { this.near = es.some((e) => e.isIntersecting); if (this.near) app.onTail(); }, { rootMargin: '2400px 0px' }).observe(this.tail);
       this.wall.addEventListener('click', (e) => this.click(e));
       this.wall.addEventListener('mouseover', (e) => this.hover(e));
+      this.wall.addEventListener('contextmenu', (e) => this.context(e));
     }
 
     get width() { return this.host.clientWidth || 900; }
@@ -198,6 +199,19 @@
         return;
       }
       if (BM.settings.openIn === 'viewer') { e.preventDefault(); app.open(p); } else app.markSeen(p);
+    }
+    context(e) {
+      const c = e.target.closest?.('.card'), { app } = this;
+      if (!c || e.target.closest('.src a') || !BM.ownsMenu(e)) return;
+      const show = (at, p) => {
+        const many = app.picked.has(p.key) ? app.visible.filter((x) => app.picked.has(x.key)) : [];
+        return many.length > 1 ? BM.picksMenu(app, many, at) : BM.postMenu(app, p, at);
+      };
+      const p = c._post;
+      if (!p.quick) return app.menuAt(e, (at) => show(at, p));
+      e.preventDefault(); // 数据还没到：等到了再弹出
+      const at = { x: e.clientX, y: e.clientY };
+      app.pending?.then(() => app.menu(at, show(at, this.cards.get(p.key)?._post || p)));
     }
     hover(e) {
       const c = e.target.closest?.('.card');
