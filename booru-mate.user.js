@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.12
+// @version      0.3.13
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -1628,7 +1628,7 @@ summary:hover{color:var(--fg)}
 .vw .nt:hover{background:#fff5;z-index:2}
 .vw .nt span{display:none;position:absolute;left:0;top:calc(100% + 3px);background:#fffff0;color:#111;padding:5px 9px;border-radius:4px;width:max-content;max-width:300px;font-size:14px;white-space:pre-wrap;line-height:1.45}.vw .nt:hover span{display:block}
 .found{font-size:12px;line-height:1.7}
-@media(max-width:760px){.vw{grid-template-columns:1fr}.vw .side{position:absolute;right:0;top:0;bottom:0;max-width:84vw}}
+@media(max-width:760px){.vw{grid-template-columns:1fr}.vw .side{position:absolute;right:0;top:46px;bottom:0;max-width:84vw;border-top:1px solid var(--line);border-top-left-radius:9px}}
 @media(max-width:760px){.pill{left:8px;bottom:74px}.pickbar{width:max-content;padding:7px 9px}.pickbar b{margin-right:2px}}
 /* 触屏没有悬停：操作按钮常显，按钮加大 */
 @media(hover:none){.card .ov{opacity:1}.card .ov :is(button,a){width:34px;height:32px;flex:0 1 34px}.card .ov span{flex:0 9999 auto}.panel{--h:32px}.tg .pin{opacity:1}.panel .tg{line-height:30px}.panel .tg button{width:28px;height:30px}.bar button,.pickbar button{min-height:32px}.vw .nav{display:none}}
@@ -3249,6 +3249,7 @@ summary:hover{color:var(--fg)}
   BM.Viewer = class {
     constructor(app) { this.app = app; this.volume = 0.5; }
     get isOpen() { return !!this.el; }
+    get narrow() { return innerWidth <= 760; } // 窄屏上信息栏盖在图上面
 
     open(post, list) {
       this.fixed = list || null; // 单图页没有列表
@@ -3258,7 +3259,7 @@ summary:hover{color:var(--fg)}
     mount() {
       this.stage = h('div', { class: 'stage' });
       this.hud = h('div', { class: 'hud' });
-      this.side = h('aside', { class: 'side', hidden: !BM.settings.infoPane || innerWidth <= 760 });
+      this.side = h('aside', { class: 'side', hidden: !BM.settings.infoPane || this.narrow });
       const tb = (ic, t, fn) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: fn }, icon(ic, 17));
       this.playBtn = tb('play', '自动放映（空格）', () => this.toggleSlide());
       this.tools = h('div', { class: 'tools' }, this.playBtn, tb('info', '信息栏（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
@@ -3414,10 +3415,11 @@ summary:hover{color:var(--fg)}
           this.apply();
         } else this.zoom(Math.exp(-e.deltaY * 0.0016), e.clientX - r.left, e.clientY - r.top);
       }, { passive: false });
-      let d = null, pinch = null;
+      let d = null, pinch = null, tap = null;
       const fingers = new Map();
       const spread = () => { const [a, b] = [...fingers.values()]; const r = st.getBoundingClientRect(); return { len: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top }; };
       st.addEventListener('pointerdown', (e) => {
+        tap = null;
         if (e.button || e.target.closest('button, .nt') || e.target.tagName === 'VIDEO') return;
         if (e.pointerType === 'touch') fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         st.setPointerCapture(e.pointerId);
@@ -3443,8 +3445,16 @@ summary:hover{color:var(--fg)}
         const was = d; d = null;
         this.media?.classList.remove('drag');
         if (was.swipe && was.moved) { const dx = e.clientX - was.x; this.touched = false; this.fit(); if (e.type === 'pointerup' && Math.abs(dx) > 55) this.go(dx < 0 ? 1 : -1); return; }
-        if (e.type === 'pointerup' && !was.moved && !was.onPic) this.close(); // 点空白处关闭
+        if (e.type === 'pointerup' && !was.moved) tap = was;
       };
+      // 等到 click 再关：触屏上抬手后才补发点击，关早了会点到底下的图，又打开一张。
+      st.addEventListener('click', () => {
+        const was = tap;
+        tap = null;
+        if (!was) return;
+        if (this.narrow && !this.side.hidden) this.toggleSide(); // 点信息栏旁边露出的地方，先收起信息栏
+        else if (!was.onPic) this.close(); // 点空白处关闭
+      });
       st.addEventListener('pointerup', up);
       st.addEventListener('pointercancel', up);
       st.addEventListener('dblclick', (e) => {
@@ -3466,7 +3476,7 @@ summary:hover{color:var(--fg)}
       e.stopImmediatePropagation();
       if (act) { e.preventDefault(); act(); }
     }
-    toggleSide() { this.side.hidden = !this.side.hidden; if (innerWidth > 760) this.app.savePref({ infoPane: !this.side.hidden }, true); }
+    toggleSide() { this.side.hidden = !this.side.hidden; if (!this.narrow) this.app.savePref({ infoPane: !this.side.hidden }, true); }
 
     // ---------- 放映 ----------
     toggleSlide() { this.sliding ? this.stopSlide() : this.startSlide(); }

@@ -11,6 +11,7 @@
   BM.Viewer = class {
     constructor(app) { this.app = app; this.volume = 0.5; }
     get isOpen() { return !!this.el; }
+    get narrow() { return innerWidth <= 760; } // 窄屏上信息栏盖在图上面
 
     open(post, list) {
       this.fixed = list || null; // 单图页没有列表
@@ -20,7 +21,7 @@
     mount() {
       this.stage = h('div', { class: 'stage' });
       this.hud = h('div', { class: 'hud' });
-      this.side = h('aside', { class: 'side', hidden: !BM.settings.infoPane || innerWidth <= 760 });
+      this.side = h('aside', { class: 'side', hidden: !BM.settings.infoPane || this.narrow });
       const tb = (ic, t, fn) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: fn }, icon(ic, 17));
       this.playBtn = tb('play', '自动放映（空格）', () => this.toggleSlide());
       this.tools = h('div', { class: 'tools' }, this.playBtn, tb('info', '信息栏（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
@@ -176,10 +177,11 @@
           this.apply();
         } else this.zoom(Math.exp(-e.deltaY * 0.0016), e.clientX - r.left, e.clientY - r.top);
       }, { passive: false });
-      let d = null, pinch = null;
+      let d = null, pinch = null, tap = null;
       const fingers = new Map();
       const spread = () => { const [a, b] = [...fingers.values()]; const r = st.getBoundingClientRect(); return { len: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top }; };
       st.addEventListener('pointerdown', (e) => {
+        tap = null;
         if (e.button || e.target.closest('button, .nt') || e.target.tagName === 'VIDEO') return;
         if (e.pointerType === 'touch') fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         st.setPointerCapture(e.pointerId);
@@ -205,8 +207,16 @@
         const was = d; d = null;
         this.media?.classList.remove('drag');
         if (was.swipe && was.moved) { const dx = e.clientX - was.x; this.touched = false; this.fit(); if (e.type === 'pointerup' && Math.abs(dx) > 55) this.go(dx < 0 ? 1 : -1); return; }
-        if (e.type === 'pointerup' && !was.moved && !was.onPic) this.close(); // 点空白处关闭
+        if (e.type === 'pointerup' && !was.moved) tap = was;
       };
+      // 等到 click 再关：触屏上抬手后才补发点击，关早了会点到底下的图，又打开一张。
+      st.addEventListener('click', () => {
+        const was = tap;
+        tap = null;
+        if (!was) return;
+        if (this.narrow && !this.side.hidden) this.toggleSide(); // 点信息栏旁边露出的地方，先收起信息栏
+        else if (!was.onPic) this.close(); // 点空白处关闭
+      });
       st.addEventListener('pointerup', up);
       st.addEventListener('pointercancel', up);
       st.addEventListener('dblclick', (e) => {
@@ -228,7 +238,7 @@
       e.stopImmediatePropagation();
       if (act) { e.preventDefault(); act(); }
     }
-    toggleSide() { this.side.hidden = !this.side.hidden; if (innerWidth > 760) this.app.savePref({ infoPane: !this.side.hidden }, true); }
+    toggleSide() { this.side.hidden = !this.side.hidden; if (!this.narrow) this.app.savePref({ infoPane: !this.side.hidden }, true); }
 
     // ---------- 放映 ----------
     toggleSlide() { this.sliding ? this.stopSlide() : this.startSlide(); }
