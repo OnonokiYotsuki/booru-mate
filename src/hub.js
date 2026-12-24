@@ -25,8 +25,6 @@
   css();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', css);
   if (!BM.isDan(location.host)) document.head.append(h('meta', { name: 'referrer', content: 'no-referrer' })); // 有的站看到别站来源就不给图
-  document.querySelectorAll('link[rel~=icon]').forEach((l) => BM.drop(l));
-  document.head.append(h('link', { rel: 'icon', href: BM.ICON }));
 
   const host = h('div'), root = BM.shadow(host), main = h('main'), nav = h('nav', { role: 'tablist' });
   BM.addCss(root, BM.HUB_CSS);

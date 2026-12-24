@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.26
+// @version      0.3.27
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -4692,8 +4692,6 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   css();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', css);
   if (!BM.isDan(location.host)) document.head.append(h('meta', { name: 'referrer', content: 'no-referrer' })); // 有的站看到别站来源就不给图
-  document.querySelectorAll('link[rel~=icon]').forEach((l) => BM.drop(l));
-  document.head.append(h('link', { rel: 'icon', href: BM.ICON }));
 
   const host = h('div'), root = BM.shadow(host), main = h('main'), nav = h('nav', { role: 'tablist' });
   BM.addCss(root, BM.HUB_CSS);
@@ -4890,12 +4888,16 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   const hub = BM.isHub();
   // 聚合页借用图站的页面：尽早把原内容藏掉，不闪。
   if (hub) BM.addCss(document, 'html:not([data-bm-off]){margin:0!important;padding:0!important;height:auto!important;overflow:auto!important;background:none!important}html:not([data-bm-off]) body{display:none!important}');
-  // 借来的页面用不上：叫停它，不等脚本、样式和广告（慢的时候要十几秒）。
-  // 必须等 body 出现再停，停早了浏览器会一直不画，整页空白。
+  // 借来的页面用不上：等 body 出现，把脚本、样式和整个 body 挪进一个不显示的空文档，它们就不再加载、也不会运行（慢的时候要十几秒）。
+  // 不能一上来就 stop()：浏览器等不到「加载完成」，标签页图标就不会换。
   if (hub) {
     if (!document.body) await new Promise((r) => { const m = new MutationObserver(() => { if (document.body) { m.disconnect(); r(); } }); m.observe(root, { childList: true }); });
     if (!BM.hubReady()) return void (root.dataset.bmOff = ''); // 过完验证，页面会自己带着原来的网址重新打开
-    stop();
+    const away = document.implementation.createHTMLDocument('');
+    for (const el of [...document.head.querySelectorAll('script, link'), document.body]) away.adoptNode(el);
+    root.append(document.createElement('body'));
+    document.head.append(BM.h('link', { rel: 'icon', href: BM.ICON }));
+    setTimeout(() => document.readyState !== 'complete' && stop(), 3000); // 网页本身传得太慢，就不等了
   }
   await BM.loadSettings();
   BM.fixSeen();
