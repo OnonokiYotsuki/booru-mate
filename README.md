@@ -49,6 +49,8 @@ Danbooru、Safebooru（Danbooru 版）、AIBooru、Gelbooru、Safebooru.org、ya
 
 点击图片打开看图器。触屏左右滑动翻页，双指缩放，按返回键关闭。
 
+信息栏可通过右上角的互换按钮移到左侧或右侧，位置自动记住。
+
 鼠标移到图片上可打开来源、加入站内收藏或本地收藏、下载。
 
 | 键 | 作用 | 键 | 作用 |

@@ -23,6 +23,7 @@
   };
 
   const ICONS = {
+    swap: 'M7 11 3 15l4 4v-3h7v-2H7v-3Zm14-2-4-4v3h-7v2h7v3l4-4Z',
     reload: 'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z',
     search: 'M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4Zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z',
     down: 'M11 4h2v8.2l3-3 1.4 1.4L12 16l-5.4-5.4L8 9.2l3 3V4ZM5 18h14v2H5z',
@@ -108,6 +109,7 @@
     sidecar: false,
     slideSec: 5,
     infoPane: true,
+    infoLeft: false, // 看图器的信息栏放在左边
     dedupe: true, // 重复的图叠成一张
     creds: {}, // host -> {user, key}
     disabled: {}, // host -> true

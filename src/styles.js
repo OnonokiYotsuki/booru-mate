@@ -189,6 +189,7 @@ summary:hover{color:var(--fg)}
 .vw .tools{position:absolute;right:10px;top:8px;display:flex;gap:3px;background:#0008;border-radius:7px;padding:3px}
 .vw .tools button{width:30px;height:28px;padding:0;background:none}.vw .tools button:hover{background:#fff3}
 .vw .side{width:300px;background:var(--bg);overflow:auto;padding:12px 12px 30px;border-left:1px solid var(--line)}
+@media(min-width:761px){.vw.flip{grid-template-columns:auto minmax(0,1fr)}.vw.flip>*{grid-row:1}.vw.flip .stage{grid-column:2}.vw.flip .side{grid-column:1;border-left:0;border-right:1px solid var(--line)}}
 .vw .side h3{margin:0 0 8px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
 .vw .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;margin:8px 0 10px}.vw .kv dt{color:var(--dim)}.vw .kv dd{margin:0;overflow-wrap:anywhere}
 .vw .acts{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0}
@@ -196,7 +197,7 @@ summary:hover{color:var(--fg)}
 .vw .nt:hover{background:#fff5;z-index:2}
 .vw .nt span{display:none;position:absolute;left:0;top:calc(100% + 3px);background:#fffff0;color:#111;padding:5px 9px;border-radius:4px;width:max-content;max-width:300px;font-size:14px;white-space:pre-wrap;line-height:1.45}.vw .nt:hover span{display:block}
 .found{font-size:12px;line-height:1.7}
-@media(max-width:760px){.vw{grid-template-columns:1fr}.vw .side{position:absolute;right:0;top:46px;bottom:0;max-width:84vw;border-top:1px solid var(--line);border-top-left-radius:9px}}
+@media(max-width:760px){.vw{grid-template-columns:1fr}.vw .side{position:absolute;right:0;top:46px;bottom:0;max-width:84vw;border-top:1px solid var(--line);border-top-left-radius:9px}.vw.flip .side{right:auto;left:0;border-left:0;border-right:1px solid var(--line);border-radius:0 9px 0 0}}
 @media(max-width:760px){.pill{left:8px;bottom:74px}.pickbar{width:max-content;padding:7px 9px}.pickbar b{margin-right:2px}}
 /* 触屏没有悬停：操作按钮常显，按钮加大 */
 @media(hover:none){.card .ov{opacity:1}.card .ov :is(button,a){width:34px;height:32px;flex:0 1 34px}.card .ov span{flex:0 9999 auto}.panel{--h:32px}.tg .pin{opacity:1}.panel .tg{line-height:30px}.panel .tg button{width:28px;height:30px}.bar button,.pickbar button{min-height:32px}.vw .nav{display:none}}

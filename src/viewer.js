@@ -24,10 +24,12 @@
       this.side = h('aside', { class: 'side', hidden: !BM.settings.infoPane || this.narrow });
       const tb = (ic, t, fn) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: fn }, icon(ic, 17));
       this.playBtn = tb('play', '自动放映（空格）', () => this.toggleSlide());
-      this.tools = h('div', { class: 'tools' }, this.playBtn, tb('info', '信息栏（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
+      this.swapBtn = tb('swap', '', () => { this.app.savePref({ infoLeft: !BM.settings.infoLeft }, true); this.placeSide(); });
+      this.tools = h('div', { class: 'tools' }, this.playBtn, this.swapBtn, tb('info', '信息栏（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
       this.prev = h('button', { class: 'nav prev', type: 'button', 'aria-label': '上一张', onclick: () => this.go(-1) }, icon('left', 34));
       this.next = h('button', { class: 'nav next', type: 'button', 'aria-label': '下一张', onclick: () => this.go(1) }, icon('right', 34));
       this.el = h('div', { class: 'vw', role: 'dialog', 'aria-label': '看图器' }, this.stage, this.side);
+      this.placeSide();
       this.app.overlay.append(this.el);
       this.lastFocus = document.activeElement;
       this.key = (e) => this.onKey(e);
@@ -265,7 +267,14 @@
       e.stopImmediatePropagation();
       if (act) { e.preventDefault(); act(); }
     }
-    toggleSide() { this.side.hidden = !this.side.hidden; if (!this.narrow) this.app.savePref({ infoPane: !this.side.hidden }, true); }
+    // 信息栏在左边还是右边；收起来时用不着换边的按钮。
+    placeSide() {
+      const left = !!BM.settings.infoLeft, t = `信息栏移到${left ? '右' : '左'}侧`;
+      this.el.classList.toggle('flip', left);
+      this.swapBtn.hidden = this.side.hidden;
+      this.swapBtn.title = t; this.swapBtn.setAttribute('aria-label', t);
+    }
+    toggleSide() { this.side.hidden = !this.side.hidden; this.placeSide(); if (!this.narrow) this.app.savePref({ infoPane: !this.side.hidden }, true); }
 
     // ---------- 放映 ----------
     toggleSlide() { this.sliding ? this.stopSlide() : this.startSlide(); }

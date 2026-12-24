@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.24
+// @version      0.3.25
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -85,6 +85,7 @@ const NS = {}; // 不往页面上挂任何全局变量
   };
 
   const ICONS = {
+    swap: 'M7 11 3 15l4 4v-3h7v-2H7v-3Zm14-2-4-4v3h-7v2h7v3l4-4Z',
     reload: 'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z',
     search: 'M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4Zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z',
     down: 'M11 4h2v8.2l3-3 1.4 1.4L12 16l-5.4-5.4L8 9.2l3 3V4ZM5 18h14v2H5z',
@@ -170,6 +171,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     sidecar: false,
     slideSec: 5,
     infoPane: true,
+    infoLeft: false, // 看图器的信息栏放在左边
     dedupe: true, // 重复的图叠成一张
     creds: {}, // host -> {user, key}
     disabled: {}, // host -> true
@@ -1632,6 +1634,7 @@ summary:hover{color:var(--fg)}
 .vw .tools{position:absolute;right:10px;top:8px;display:flex;gap:3px;background:#0008;border-radius:7px;padding:3px}
 .vw .tools button{width:30px;height:28px;padding:0;background:none}.vw .tools button:hover{background:#fff3}
 .vw .side{width:300px;background:var(--bg);overflow:auto;padding:12px 12px 30px;border-left:1px solid var(--line)}
+@media(min-width:761px){.vw.flip{grid-template-columns:auto minmax(0,1fr)}.vw.flip>*{grid-row:1}.vw.flip .stage{grid-column:2}.vw.flip .side{grid-column:1;border-left:0;border-right:1px solid var(--line)}}
 .vw .side h3{margin:0 0 8px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
 .vw .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;margin:8px 0 10px}.vw .kv dt{color:var(--dim)}.vw .kv dd{margin:0;overflow-wrap:anywhere}
 .vw .acts{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0}
@@ -1639,7 +1642,7 @@ summary:hover{color:var(--fg)}
 .vw .nt:hover{background:#fff5;z-index:2}
 .vw .nt span{display:none;position:absolute;left:0;top:calc(100% + 3px);background:#fffff0;color:#111;padding:5px 9px;border-radius:4px;width:max-content;max-width:300px;font-size:14px;white-space:pre-wrap;line-height:1.45}.vw .nt:hover span{display:block}
 .found{font-size:12px;line-height:1.7}
-@media(max-width:760px){.vw{grid-template-columns:1fr}.vw .side{position:absolute;right:0;top:46px;bottom:0;max-width:84vw;border-top:1px solid var(--line);border-top-left-radius:9px}}
+@media(max-width:760px){.vw{grid-template-columns:1fr}.vw .side{position:absolute;right:0;top:46px;bottom:0;max-width:84vw;border-top:1px solid var(--line);border-top-left-radius:9px}.vw.flip .side{right:auto;left:0;border-left:0;border-right:1px solid var(--line);border-radius:0 9px 0 0}}
 @media(max-width:760px){.pill{left:8px;bottom:74px}.pickbar{width:max-content;padding:7px 9px}.pickbar b{margin-right:2px}}
 /* 触屏没有悬停：操作按钮常显，按钮加大 */
 @media(hover:none){.card .ov{opacity:1}.card .ov :is(button,a){width:34px;height:32px;flex:0 1 34px}.card .ov span{flex:0 9999 auto}.panel{--h:32px}.tg .pin{opacity:1}.panel .tg{line-height:30px}.panel .tg button{width:28px;height:30px}.bar button,.pickbar button{min-height:32px}.vw .nav{display:none}}
@@ -3299,10 +3302,12 @@ summary:hover{color:var(--fg)}
       this.side = h('aside', { class: 'side', hidden: !BM.settings.infoPane || this.narrow });
       const tb = (ic, t, fn) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: fn }, icon(ic, 17));
       this.playBtn = tb('play', '自动放映（空格）', () => this.toggleSlide());
-      this.tools = h('div', { class: 'tools' }, this.playBtn, tb('info', '信息栏（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
+      this.swapBtn = tb('swap', '', () => { this.app.savePref({ infoLeft: !BM.settings.infoLeft }, true); this.placeSide(); });
+      this.tools = h('div', { class: 'tools' }, this.playBtn, this.swapBtn, tb('info', '信息栏（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
       this.prev = h('button', { class: 'nav prev', type: 'button', 'aria-label': '上一张', onclick: () => this.go(-1) }, icon('left', 34));
       this.next = h('button', { class: 'nav next', type: 'button', 'aria-label': '下一张', onclick: () => this.go(1) }, icon('right', 34));
       this.el = h('div', { class: 'vw', role: 'dialog', 'aria-label': '看图器' }, this.stage, this.side);
+      this.placeSide();
       this.app.overlay.append(this.el);
       this.lastFocus = document.activeElement;
       this.key = (e) => this.onKey(e);
@@ -3540,7 +3545,14 @@ summary:hover{color:var(--fg)}
       e.stopImmediatePropagation();
       if (act) { e.preventDefault(); act(); }
     }
-    toggleSide() { this.side.hidden = !this.side.hidden; if (!this.narrow) this.app.savePref({ infoPane: !this.side.hidden }, true); }
+    // 信息栏在左边还是右边；收起来时用不着换边的按钮。
+    placeSide() {
+      const left = !!BM.settings.infoLeft, t = `信息栏移到${left ? '右' : '左'}侧`;
+      this.el.classList.toggle('flip', left);
+      this.swapBtn.hidden = this.side.hidden;
+      this.swapBtn.title = t; this.swapBtn.setAttribute('aria-label', t);
+    }
+    toggleSide() { this.side.hidden = !this.side.hidden; this.placeSide(); if (!this.narrow) this.app.savePref({ infoPane: !this.side.hidden }, true); }
 
     // ---------- 放映 ----------
     toggleSlide() { this.sliding ? this.stopSlide() : this.startSlide(); }
