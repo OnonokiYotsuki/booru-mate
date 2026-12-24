@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.15
+// @version      0.3.16
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -3285,9 +3285,32 @@ summary:hover{color:var(--fg)}
       this.bindStage();
       this.ro = new ResizeObserver(() => this.fit());
       this.ro.observe(this.stage);
+      this.holdBack();
+    }
+    // 触屏上打开看图器时多记一条浏览记录，按「返回」就是关掉看图器，不会离开网页。用别的办法关掉时，把这一条退回去。
+    holdBack() {
+      if (this.held || !(this.narrow || matchMedia('(hover:none)').matches)) return;
+      const was = history.scrollRestoration, { state } = this.app;
+      history.scrollRestoration = 'manual'; // 退回去时别跳到打开前的位置，要停在刚看的那张
+      history.pushState(history.state, '');
+      this.gone = new Promise((ok) => {
+        const end = () => { removeEventListener('popstate', back, true); history.scrollRestoration = was; this.held = null; ok(); };
+        const same = () => this.app.state === state; // 看图时没有往搜索里加标签，网址也就没变
+        const back = () => {
+          const mine = this.leaving;
+          this.leaving = false;
+          end();
+          if (!mine) this.close(); else if (this.el) this.holdBack(); // 后一种：刚关掉又马上打开了一张
+        };
+        this.held = { same, end };
+        addEventListener('popstate', back, true);
+      });
     }
     close() {
       if (!this.el) return;
+      if (this.held && !this.leaving) {
+        if (this.held.same()) { this.leaving = true; history.back(); } else this.held.end(); // 换过搜索条件，退回去就成了上一次搜索
+      }
       this.stopSlide();
       removeEventListener('keydown', this.key, true);
       document.documentElement.style.overflow = this.overflow;
@@ -3555,7 +3578,7 @@ summary:hover{color:var(--fg)}
         h('details', {}, h('summary', {}, '快捷键'), h('dl', { class: 'kv' }, HELP.map(([k, v]) => kv(k, v)))));
       this.side.scrollTop = keep;
     }
-    jumpTag(t) { this.close(); this.app.jumpTag(t); }
+    async jumpTag(t) { this.close(); if (this.leaving) await this.gone; this.app.jumpTag(t); } // 等那条浏览记录退掉再换网址
     async findElsewhere(p, box) {
       if (!p.md5) { try { await this.app.source.resolve(p); } catch {} }
       if (!p.md5) return box.replaceChildren('缺少 MD5，无法查找。可改用以图搜图。');
@@ -5008,7 +5031,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     app.watchPanel();
 
     addEventListener('popstate', () => {
-      if (BM.isHub()) return;
+      if (BM.isHub() || app.viewer.held?.same()) return; // 后一种：这次返回只是关看图器
       const l = BM.readListUrl(site, location.href);
       if (!l || native) return location.reload();
       app.setState({ ...BM.emptyState(), ...l.state }, { from: 'url' });

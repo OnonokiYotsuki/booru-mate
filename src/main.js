@@ -203,7 +203,7 @@
     app.watchPanel();
 
     addEventListener('popstate', () => {
-      if (BM.isHub()) return;
+      if (BM.isHub() || app.viewer.held?.same()) return; // 后一种：这次返回只是关看图器
       const l = BM.readListUrl(site, location.href);
       if (!l || native) return location.reload();
       app.setState({ ...BM.emptyState(), ...l.state }, { from: 'url' });

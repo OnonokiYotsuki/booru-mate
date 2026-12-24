@@ -38,9 +38,32 @@
       this.bindStage();
       this.ro = new ResizeObserver(() => this.fit());
       this.ro.observe(this.stage);
+      this.holdBack();
+    }
+    // 触屏上打开看图器时多记一条浏览记录，按「返回」就是关掉看图器，不会离开网页。用别的办法关掉时，把这一条退回去。
+    holdBack() {
+      if (this.held || !(this.narrow || matchMedia('(hover:none)').matches)) return;
+      const was = history.scrollRestoration, { state } = this.app;
+      history.scrollRestoration = 'manual'; // 退回去时别跳到打开前的位置，要停在刚看的那张
+      history.pushState(history.state, '');
+      this.gone = new Promise((ok) => {
+        const end = () => { removeEventListener('popstate', back, true); history.scrollRestoration = was; this.held = null; ok(); };
+        const same = () => this.app.state === state; // 看图时没有往搜索里加标签，网址也就没变
+        const back = () => {
+          const mine = this.leaving;
+          this.leaving = false;
+          end();
+          if (!mine) this.close(); else if (this.el) this.holdBack(); // 后一种：刚关掉又马上打开了一张
+        };
+        this.held = { same, end };
+        addEventListener('popstate', back, true);
+      });
     }
     close() {
       if (!this.el) return;
+      if (this.held && !this.leaving) {
+        if (this.held.same()) { this.leaving = true; history.back(); } else this.held.end(); // 换过搜索条件，退回去就成了上一次搜索
+      }
       this.stopSlide();
       removeEventListener('keydown', this.key, true);
       document.documentElement.style.overflow = this.overflow;
@@ -308,7 +331,7 @@
         h('details', {}, h('summary', {}, '快捷键'), h('dl', { class: 'kv' }, HELP.map(([k, v]) => kv(k, v)))));
       this.side.scrollTop = keep;
     }
-    jumpTag(t) { this.close(); this.app.jumpTag(t); }
+    async jumpTag(t) { this.close(); if (this.leaving) await this.gone; this.app.jumpTag(t); } // 等那条浏览记录退掉再换网址
     async findElsewhere(p, box) {
       if (!p.md5) { try { await this.app.source.resolve(p); } catch {} }
       if (!p.md5) return box.replaceChildren('缺少 MD5，无法查找。可改用以图搜图。');

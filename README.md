@@ -46,7 +46,7 @@ Danbooru、Safebooru（Danbooru 版）、AIBooru、Gelbooru、Safebooru.org、ya
 
 ### 看图
 
-点击图片打开看图器。触屏左右滑动翻页，双指缩放。
+点击图片打开看图器。触屏左右滑动翻页，双指缩放，按返回键关闭。
 
 鼠标移到图片上可打开来源、加入站内收藏或本地收藏、下载。
 
