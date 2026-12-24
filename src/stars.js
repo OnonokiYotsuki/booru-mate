@@ -13,6 +13,8 @@
         .map(({ name, count, post }) => ({ name, count, type: BM.typeOf(name, post) })).sort((a, b) => (b.name === q) - (a.name === q) || b.count - a.count);
     }
   };
+  const LAST = 'booru-mate:starGroup'; // 这个标签页里正在看的分组，刷新后接着看
+  const last = (v) => { try { return v == null ? sessionStorage.getItem(LAST) || '' : sessionStorage.setItem(LAST, v); } catch { return ''; } };
   BM.makeStars = ({ reload, app }) => {
     let all = [], sel = ''; // sel：空的是全部，- 是未分组，其余是分组编号
     const upOf = (p, t) => (t.has(p.up) ? p.up : '');
@@ -20,7 +22,7 @@
       const t = tree.tree(), u = t.has(sel) && t.under(sel);
       return u ? (p) => u.has(p.up) : sel === '-' && t.size ? (p) => !upOf(p, t) : () => true;
     };
-    const pick = (id) => { sel = id; tree.draw(); scrollTo({ top: 0 }); reload(); };
+    const pick = (id) => { last((sel = id)); tree.draw(); scrollTo({ top: 0 }); reload(); };
     const row = (z, text, n, on, id, title) => tree.line(0, { z }, tree.name([h('span', {}, text), h('small', {}, n)], on, () => pick(id), title));
     const tree = BM.makeTree({
       kind: 'stars', unit: '张图片', app, pick,
@@ -31,7 +33,7 @@
       where: ({ z }) => (z === 'loose' ? { up: '', mark: 'into' } : null),
       drop: (what, { up }) => move(what.keys, up),
       moved: () => {},
-      gone: (id, up) => { if (sel === id) sel = up; tree.draw(); reload(); },
+      gone: (id, up) => { if (sel === id) last((sel = up)); tree.draw(); reload(); },
     });
 
     // 叠起来的重复图跟着一起走，不然上面那张移走了，下面的又冒出来。
@@ -67,8 +69,8 @@
     source.shown = () => all.filter(inSel());
     return {
       side: tree.side, draw: tree.draw, source, drop,
-      start() { sel = ''; tree.draw(); },
-      tip: () => (sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
+      start() { sel = last(); tree.draw(); },
+      tip: () => (!all.length ? '暂无收藏。点击图片上的星形图标，即可加入本地收藏。' : sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
       // 从别的标签页回来，那边可能收藏了新的图，或者同步取回了别的电脑挪的。
       check() {
         const sig = (l) => l.map((p) => `${p.key}${p.up || ''}`).sort().join();

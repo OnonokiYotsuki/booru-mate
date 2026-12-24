@@ -1,4 +1,4 @@
-// 聚合页：多站一起搜、本地收藏、关注、观看历史、口味、设置。
+// 聚合页：多站一起搜、本地收藏、关注、观看历史、收藏统计、设置。
 // 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
 (() => {
   const BM = globalThis.BM, { h } = BM;
@@ -85,6 +85,7 @@
     stars.side.hidden = m !== 'stars';
     pbox.hidden = m === 'subs';
     app.moveTo = m === 'stars' ? stars.menu : null;
+    app.inStars = m === 'stars';
     app.plain = m === 'views';
     app.noSeen = m === 'views' || m === 'stars';
     if (mode === m && !state) return;
@@ -101,7 +102,7 @@
     if (m === 'subs') feed.start();
   }
 
-  // ---------- 口味 ----------
+  // ---------- 收藏统计 ----------
   async function taste(box) {
     const posts = BM.allStars();
     if (posts.length < 5) return box.append(h('h2', {}, '收藏统计'), h('p', {}, `至少需要 5 张本地收藏，当前 ${posts.length} 张。`));

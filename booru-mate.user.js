@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.16
+// @version      0.3.17
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -3149,7 +3149,7 @@ summary:hover{color:var(--fg)}
       c.classList.toggle('blur', !!p.blur);
       c.classList.toggle('sel', app.picked.has(p.key));
       const star = app.starred.has(p.key);
-      c.classList.toggle('on-star', star);
+      c.classList.toggle('on-star', star && !app.inStars); // 收藏页里全是收藏的，不用再标
       c.querySelector('[data-act=star]')?.setAttribute('aria-pressed', String(star));
       const from = `${p.source || ''}|${!!p.partial}`;
       if (c._from !== from) { c._from = from; c.querySelector('.src').replaceChildren(...this.srcLink(p)); }
@@ -4416,6 +4416,8 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
         .map(({ name, count, post }) => ({ name, count, type: BM.typeOf(name, post) })).sort((a, b) => (b.name === q) - (a.name === q) || b.count - a.count);
     }
   };
+  const LAST = 'booru-mate:starGroup'; // 这个标签页里正在看的分组，刷新后接着看
+  const last = (v) => { try { return v == null ? sessionStorage.getItem(LAST) || '' : sessionStorage.setItem(LAST, v); } catch { return ''; } };
   BM.makeStars = ({ reload, app }) => {
     let all = [], sel = ''; // sel：空的是全部，- 是未分组，其余是分组编号
     const upOf = (p, t) => (t.has(p.up) ? p.up : '');
@@ -4423,7 +4425,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       const t = tree.tree(), u = t.has(sel) && t.under(sel);
       return u ? (p) => u.has(p.up) : sel === '-' && t.size ? (p) => !upOf(p, t) : () => true;
     };
-    const pick = (id) => { sel = id; tree.draw(); scrollTo({ top: 0 }); reload(); };
+    const pick = (id) => { last((sel = id)); tree.draw(); scrollTo({ top: 0 }); reload(); };
     const row = (z, text, n, on, id, title) => tree.line(0, { z }, tree.name([h('span', {}, text), h('small', {}, n)], on, () => pick(id), title));
     const tree = BM.makeTree({
       kind: 'stars', unit: '张图片', app, pick,
@@ -4434,7 +4436,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       where: ({ z }) => (z === 'loose' ? { up: '', mark: 'into' } : null),
       drop: (what, { up }) => move(what.keys, up),
       moved: () => {},
-      gone: (id, up) => { if (sel === id) sel = up; tree.draw(); reload(); },
+      gone: (id, up) => { if (sel === id) last((sel = up)); tree.draw(); reload(); },
     });
 
     // 叠起来的重复图跟着一起走，不然上面那张移走了，下面的又冒出来。
@@ -4470,8 +4472,8 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     source.shown = () => all.filter(inSel());
     return {
       side: tree.side, draw: tree.draw, source, drop,
-      start() { sel = ''; tree.draw(); },
-      tip: () => (sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
+      start() { sel = last(); tree.draw(); },
+      tip: () => (!all.length ? '暂无收藏。点击图片上的星形图标，即可加入本地收藏。' : sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
       // 从别的标签页回来，那边可能收藏了新的图，或者同步取回了别的电脑挪的。
       check() {
         const sig = (l) => l.map((p) => `${p.key}${p.up || ''}`).sort().join();
@@ -4610,7 +4612,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 })();
 
 // ===== hub.js =====
-// 聚合页：多站一起搜、本地收藏、关注、观看历史、口味、设置。
+// 聚合页：多站一起搜、本地收藏、关注、观看历史、收藏统计、设置。
 // 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
 (() => {
   const BM = NS.BM, { h } = BM;
@@ -4697,6 +4699,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     stars.side.hidden = m !== 'stars';
     pbox.hidden = m === 'subs';
     app.moveTo = m === 'stars' ? stars.menu : null;
+    app.inStars = m === 'stars';
     app.plain = m === 'views';
     app.noSeen = m === 'views' || m === 'stars';
     if (mode === m && !state) return;
@@ -4713,7 +4716,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     if (m === 'subs') feed.start();
   }
 
-  // ---------- 口味 ----------
+  // ---------- 收藏统计 ----------
   async function taste(box) {
     const posts = BM.allStars();
     if (posts.length < 5) return box.append(h('h2', {}, '收藏统计'), h('p', {}, `至少需要 5 张本地收藏，当前 ${posts.length} 张。`));

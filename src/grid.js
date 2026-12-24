@@ -128,7 +128,7 @@
       c.classList.toggle('blur', !!p.blur);
       c.classList.toggle('sel', app.picked.has(p.key));
       const star = app.starred.has(p.key);
-      c.classList.toggle('on-star', star);
+      c.classList.toggle('on-star', star && !app.inStars); // 收藏页里全是收藏的，不用再标
       c.querySelector('[data-act=star]')?.setAttribute('aria-pressed', String(star));
       const from = `${p.source || ''}|${!!p.partial}`;
       if (c._from !== from) { c._from = from; c.querySelector('.src').replaceChildren(...this.srcLink(p)); }
