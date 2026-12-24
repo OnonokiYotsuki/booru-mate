@@ -190,7 +190,7 @@ summary:hover{color:var(--fg)}
 .vw .tools button{width:30px;height:28px;padding:0;background:none}.vw .tools button:hover{background:#fff3}
 .vw .side{width:300px;background:var(--bg);overflow:auto;padding:12px 12px 30px;border-left:1px solid var(--line)}
 @media(min-width:761px){.vw.flip{grid-template-columns:auto minmax(0,1fr)}.vw.flip>*{grid-row:1}.vw.flip .stage{grid-column:2}.vw.flip .side{grid-column:1;border-left:0;border-right:1px solid var(--line)}}
-.vw .side h3{margin:0 0 8px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
+.vw .side h3{margin:0 0 8px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}.vw .side h3 button{flex:none;width:30px;height:26px;margin:-3px 0 -3px auto;padding:0;background:none;color:var(--dim)}.vw .side h3 button:hover{background:var(--ctl2);color:var(--fg)}
 .vw .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;margin:8px 0 10px}.vw .kv dt{color:var(--dim)}.vw .kv dd{margin:0;overflow-wrap:anywhere}
 .vw .acts{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0}
 .vw .nt{position:absolute;border:1px solid #fff9;background:#fff3;cursor:help}

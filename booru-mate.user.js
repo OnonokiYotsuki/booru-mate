@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.25
+// @version      0.3.26
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -1635,7 +1635,7 @@ summary:hover{color:var(--fg)}
 .vw .tools button{width:30px;height:28px;padding:0;background:none}.vw .tools button:hover{background:#fff3}
 .vw .side{width:300px;background:var(--bg);overflow:auto;padding:12px 12px 30px;border-left:1px solid var(--line)}
 @media(min-width:761px){.vw.flip{grid-template-columns:auto minmax(0,1fr)}.vw.flip>*{grid-row:1}.vw.flip .stage{grid-column:2}.vw.flip .side{grid-column:1;border-left:0;border-right:1px solid var(--line)}}
-.vw .side h3{margin:0 0 8px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
+.vw .side h3{margin:0 0 8px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}.vw .side h3 button{flex:none;width:30px;height:26px;margin:-3px 0 -3px auto;padding:0;background:none;color:var(--dim)}.vw .side h3 button:hover{background:var(--ctl2);color:var(--fg)}
 .vw .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;margin:8px 0 10px}.vw .kv dt{color:var(--dim)}.vw .kv dd{margin:0;overflow-wrap:anywhere}
 .vw .acts{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0}
 .vw .nt{position:absolute;border:1px solid #fff9;background:#fff3;cursor:help}
@@ -3303,7 +3303,7 @@ summary:hover{color:var(--fg)}
       const tb = (ic, t, fn) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: fn }, icon(ic, 17));
       this.playBtn = tb('play', '自动放映（空格）', () => this.toggleSlide());
       this.swapBtn = tb('swap', '', () => { this.app.savePref({ infoLeft: !BM.settings.infoLeft }, true); this.placeSide(); });
-      this.tools = h('div', { class: 'tools' }, this.playBtn, this.swapBtn, tb('info', '信息栏（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
+      this.tools = h('div', { class: 'tools' }, this.playBtn, tb('info', '信息栏（I）', () => this.toggleSide()), tb('close', '关闭（Esc）', () => this.close()));
       this.prev = h('button', { class: 'nav prev', type: 'button', 'aria-label': '上一张', onclick: () => this.go(-1) }, icon('left', 34));
       this.next = h('button', { class: 'nav next', type: 'button', 'aria-label': '下一张', onclick: () => this.go(1) }, icon('right', 34));
       this.el = h('div', { class: 'vw', role: 'dialog', 'aria-label': '看图器' }, this.stage, this.side);
@@ -3545,14 +3545,13 @@ summary:hover{color:var(--fg)}
       e.stopImmediatePropagation();
       if (act) { e.preventDefault(); act(); }
     }
-    // 信息栏在左边还是右边；收起来时用不着换边的按钮。
+    // 信息栏在左边还是右边。换边的按钮在信息栏标题右端。
     placeSide() {
       const left = !!BM.settings.infoLeft, t = `信息栏移到${left ? '右' : '左'}侧`;
       this.el.classList.toggle('flip', left);
-      this.swapBtn.hidden = this.side.hidden;
       this.swapBtn.title = t; this.swapBtn.setAttribute('aria-label', t);
     }
-    toggleSide() { this.side.hidden = !this.side.hidden; this.placeSide(); if (!this.narrow) this.app.savePref({ infoPane: !this.side.hidden }, true); }
+    toggleSide() { this.side.hidden = !this.side.hidden; if (!this.narrow) this.app.savePref({ infoPane: !this.side.hidden }, true); }
 
     // ---------- 放映 ----------
     toggleSlide() { this.sliding ? this.stopSlide() : this.startSlide(); }
@@ -3600,7 +3599,7 @@ summary:hover{color:var(--fg)}
       const starBtn = btn('star', app.starred.has(p.key) ? '已收藏' : '本地收藏', async () => { await app.star([p]); this.renderSide(); }, { 'aria-pressed': String(app.starred.has(p.key)), title: '保存在本机（S）' });
       const keep = this.side.scrollTop;
       this.side.replaceChildren(
-        h('h3', {}, h('span', { style: { width: '9px', height: '9px', borderRadius: '50%', background: BM.RC[p.rating] || '#888' } }), `${site?.short || p.site} #${p.id}`),
+        h('h3', {}, h('span', { style: { width: '9px', height: '9px', borderRadius: '50%', background: BM.RC[p.rating] || '#888' } }), `${site?.short || p.site} #${p.id}`, this.swapBtn),
         h('div', { class: 'acts' },
           btn('down', '下载原图', () => app.download([p]), { title: 'D' }), starBtn,
           app.canFav(p) && btn('heart', '站内收藏', () => app.siteFav(p), { title: '需登录（F）' }),
