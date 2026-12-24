@@ -41,8 +41,6 @@
       this.tagApi = { app: this, state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加入搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
     }
     get native() { return this.canNative && BM.settings.layout === 'native'; }
-    get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
-    canFav(p) { return !!(this.canFavSite && p.site === this.site.host); }
     reset() { this.posts = []; this.links = new Map(); this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.lost = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
 
     // ---------- 状态 ----------
@@ -298,7 +296,7 @@
       for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
     }
     isSeen(p) { return this.seen.has(p.key); }
-    // noSeen：本地收藏和观看历史里的图本来就多半看过，「看过」的淡化、隐藏在这两页都不起效。
+    // noSeen：收藏和观看历史里的图本来就多半看过，「看过」的淡化、隐藏在这两页都不起效。
     faded(p) { return BM.settings.seen !== 'off' && !this.noSeen && this.isSeen(p); }
     // plain 是观看历史页：不去重；在里面翻看也不算新看的，不然时间就乱了。
     logView(p) { if (BM.settings.logViews && !this.plain) BM.act.view(p); }
@@ -323,15 +321,18 @@
         BM.act.star(true, fresh.map(BM.packPost));
       } catch (e) { return this.toast(e.message, true); }
       this.markStar(fresh, true);
-      this.toast(fresh.length > 1 ? `已收藏 ${fresh.length} 张` : '已加入本地收藏', false, 'star');
+      this.toast(fresh.length > 1 ? `已收藏 ${fresh.length} 张` : '已收藏', false, 'star');
+      this.syncFav(fresh, true);
     }
     unstar(posts) {
       const old = BM.act.star(false, posts);
       this.markStar(posts, false);
+      this.syncFav(posts, false);
       const back = this.onUnstar?.(posts);
       this.toast(`已取消收藏${posts.length > 1 ? ` ${posts.length} 张` : ''}`, false, '', { label: '撤销', run: () => {
         BM.act.unstarred(old);
         this.markStar(posts, true);
+        this.syncFav(posts, true);
         back?.();
         this.toast(posts.length > 1 ? `已恢复 ${posts.length} 张收藏` : '已恢复收藏');
       } });
@@ -342,8 +343,13 @@
       if (this.viewer.isOpen) this.viewer.renderSide();
       this.onStar?.();
     }
-    async siteFav(p) {
-      try { this.toast(await BM.engineOf(this.site).favorite(this.site, p.id)); } catch (e) { this.toast(e.message, true); }
+    // 站内收藏在后台跟着加、跟着取消，没办成才提示。没登录的只说一次，免得每收藏一张都弹。
+    async syncFav(posts, on) {
+      const r = await BM.sendFav(posts, on);
+      if (r?.fail) return this.toast(`${r.fail > 1 ? `${r.fail} 张` : ''}${on ? '未能加入' : '未能移出'}站内收藏：${r.why}`, true);
+      if (!r?.login || !on || this.toldLogin || !posts.some((p) => this.starred.has(p.key))) return;
+      this.toldLogin = true;
+      this.toast(`未登录 ${r.site.short}，仅收藏到本地`, false, 'star');
     }
 
     async openSource(p) {

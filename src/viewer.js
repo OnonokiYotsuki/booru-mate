@@ -6,7 +6,7 @@
     const u = p.thumbs[p.thumbs.length - 1]?.url || p.sample || p.file;
     return u ? REVERSE.map(([n, b]) => ({ label: n, href: b + encodeURIComponent(u) })) : [];
   };
-  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '本地收藏'], ['F', '站内收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['右键', '打开菜单，按住 Shift 为浏览器菜单'], ['Esc', '关闭']];
+  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['右键', '打开菜单，按住 Shift 为浏览器菜单'], ['Esc', '关闭']];
 
   BM.Viewer = class {
     constructor(app) { this.app = app; this.volume = 0.5; }
@@ -262,7 +262,7 @@
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, p = this.post, { app } = this;
       const act = {
         ArrowLeft: () => this.go(-1), ArrowRight: () => this.go(1), Escape: () => (app.closeMenu() ? 0 : this.close()), ' ': () => this.toggleSlide(),
-        d: () => app.download([p]), s: () => app.star([p]).then(() => this.el && this.renderSide()), f: () => app.canFav(p) && app.siteFav(p), o: () => open(p.url, '_blank', 'noopener'), i: () => this.toggleSide(), n: () => this.toggleNotes(),
+        d: () => app.download([p]), s: () => app.star([p]).then(() => this.el && this.renderSide()), o: () => open(p.url, '_blank', 'noopener'), i: () => this.toggleSide(), n: () => this.toggleNotes(),
         w: () => { this.mode = this.mode === 'width' ? 'fit' : 'width'; this.fit(); }, Home: () => this.list[0] && this.show(this.list[0]),
         '+': () => this.zoom(1.25, this.stage.clientWidth / 2, this.stage.clientHeight / 2), '=': () => this.zoom(1.25, this.stage.clientWidth / 2, this.stage.clientHeight / 2), '-': () => this.zoom(0.8, this.stage.clientWidth / 2, this.stage.clientHeight / 2),
       }[k];
@@ -320,13 +320,12 @@
       for (const t of p.tags) (groups[BM.typeOf(t, p)] ||= []).push(t);
       BM.wantTr(p.tags.filter((t) => BM.typeOf(t, p) !== 'artist'));
       const found = h('div', { class: 'found' });
-      const starBtn = btn('star', app.starred.has(p.key) ? '已收藏' : '本地收藏', async () => { await app.star([p]); this.renderSide(); }, { 'aria-pressed': String(app.starred.has(p.key)), title: '保存在本机（S）' });
+      const starBtn = btn('star', app.starred.has(p.key) ? '已收藏' : '收藏', async () => { await app.star([p]); this.renderSide(); }, { 'aria-pressed': String(app.starred.has(p.key)), title: 'S' });
       const keep = this.side.scrollTop;
       this.side.replaceChildren(
         h('h3', {}, h('span', { style: { width: '9px', height: '9px', borderRadius: '50%', background: BM.RC[p.rating] || '#888' } }), `${site?.short || p.site} #${p.id}`, this.swapBtn),
         h('div', { class: 'acts' },
           btn('down', '下载原图', () => app.download([p]), { title: 'D' }), starBtn,
-          app.canFav(p) && btn('heart', '站内收藏', () => app.siteFav(p), { title: '需登录（F）' }),
           btn('open', '原站页面', () => open(p.url, '_blank', 'noopener'), { title: 'O' }),
           btn('search', '以图搜图', (e) => app.menu(e.currentTarget, BM.reverseLinks(p))),
           btn('globe', '查找同图', () => this.findElsewhere(p, found), { title: '按 MD5 在其他站点查找' }),

@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.39
+// @version      0.3.40
 // @author       booru-mate
 // @license      GPL-3.0-only
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
@@ -95,7 +95,6 @@ const NS = {}; // 不往页面上挂任何全局变量
     search: 'M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4Zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z',
     down: 'M11 4h2v8.2l3-3 1.4 1.4L12 16l-5.4-5.4L8 9.2l3 3V4ZM5 18h14v2H5z',
     star: 'm12 3 2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2l-5.6 3.1L7.6 14 3 9.6l6.3-.8L12 3Z',
-    heart: 'M12 20.5 4.6 13a4.9 4.9 0 0 1 7-6.9l.4.5.4-.5a4.9 4.9 0 0 1 7 6.9L12 20.5Z',
     close: 'm6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z',
     left: 'M15.4 5 17 6.6 11.5 12l5.5 5.4-1.6 1.6L8.4 12l7-7Z',
     right: 'M8.6 5 7 6.6l5.5 5.4L7 17.4 8.6 19l7-7-7-7Z',
@@ -177,6 +176,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     stickyState: null,
     openIn: 'viewer', // viewer | page
     hoverPlay: true,
+    siteFav: true, // 收藏时连同站内收藏一起加、一起取消
     ctxMenu: true, // 在图片、看图器和标签上用自己的右键菜单
     blacklist: 'guro\nscat\nloli -rating:g\nshota -rating:g',
     blackMode: 'hide', // hide | blur
@@ -516,6 +516,17 @@ const NS = {}; // 不往页面上挂任何全局变量
   const BM = NS.BM;
   const enc = encodeURIComponent;
   const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${enc(v)}`).join('&');
+  // 站内收藏的请求：带上登录状态和页面里的令牌。keepalive：刚点完就翻页，也能送到。
+  const needLogin = () => Object.assign(new Error('未登录'), { login: true });
+  const favSend = async (url, { headers, ...opt } = {}) => {
+    const token = document.querySelector('meta[name="csrf-token"]')?.content, host = new URL(url).host;
+    let r;
+    try { r = await fetch(url, { credentials: 'include', keepalive: true, signal: AbortSignal.timeout(30000), headers: { ...headers, ...(token && { 'X-CSRF-Token': token }) }, ...opt }); } catch (e) { throw new Error(e.name === 'TimeoutError' ? `${host} 响应超时` : `无法连接 ${host}`); }
+    if (r.status === 429) throw Object.assign(new Error('请求过于频繁，请稍后再试'), { busy: true });
+    if (r.headers.get('cf-mitigated')) throw new Error('请刷新页面并完成人机验证');
+    if (r.status === 401 || r.status === 403) throw needLogin();
+    return r;
+  };
 
   // ---------- 图片归一化 ----------
   const STILL = ['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp'], GIF = ['gif', 'apng', 'zip'], VIDEO = ['mp4', 'webm', 'm4v', 'mov'];
@@ -553,7 +564,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     p.score = p.score == null || p.score === '' ? null : +p.score;
     return p;
   };
-  // 存进本地收藏的精简版
+  // 存进收藏的精简版
   // 来源一栏什么都有人填：网址、几条网址连着写、"Comic Market 99"。取第一个网址，没有就返回空。
   // pixiv 的图片直链打开是 403，换成作品页。Safebooru.org 的接口会把 & 写成 &amp;，要还原。
   BM.sourceUrl = (s) => {
@@ -755,12 +766,14 @@ const NS = {}; // 不往页面上挂任何全局变量
     },
     notes: async (site, id, get) =>
       ((await get(`${site.base}/notes.json?${qs({ 'search[post_id]': id, limit: 200 })}`)) || []).filter((n) => n.is_active).map((n) => ({ x: n.x, y: n.y, w: n.width, h: n.height, text: n.body })),
-    async favorite(site, id) {
-      const token = document.querySelector('meta[name="csrf-token"]')?.content;
-      const r = await fetch(`${site.base}/favorites.json?post_id=${id}`, { method: 'POST', headers: { 'X-CSRF-Token': token || '' }, credentials: 'include' });
-      if (r.status === 422) return '已在站内收藏中';
-      if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? '站内收藏需要登录' : `站内收藏失败（${r.status}）`);
-      return '已加入站内收藏';
+    // 加入（on）或移出站内收藏。本来就在、本来就不在，都算办成。
+    favGap: 1100, // 两次之间至少隔多少毫秒：Danbooru、e621 每分钟最多 60 次
+    async favorite(site, id, on) {
+      const r = await favSend(on ? `${site.base}/favorites.json?post_id=${id}` : `${site.base}/favorites/${id}.json`, { method: on ? 'POST' : 'DELETE' });
+      if (r.ok || (!on && r.status === 404)) return;
+      const why = await r.text();
+      if (on && /already favorited/i.test(why)) return;
+      throw new Error(/only keep up to/i.test(why) ? '数量已达上限' : `${site.short} 返回 ${r.status}`);
     },
     dom: {
       detect: (doc) => doc.body?.dataset.currentUserId !== undefined && !!doc.querySelector('#search-box'),
@@ -902,11 +915,11 @@ const NS = {}; // 不往页面上挂任何全局变量
     },
     notes: async (site, id, get) =>
       ((await get(`${site.base}/note.json?post_id=${id}`)) || []).filter((n) => n.is_active).map((n) => ({ x: n.x, y: n.y, w: n.width, h: n.height, text: n.body })),
-    async favorite(site, id) {
-      const token = document.querySelector('meta[name="csrf-token"]')?.content;
-      const r = await fetch(`${site.base}/post/vote.json`, { method: 'POST', headers: { 'X-CSRF-Token': token || '', 'Content-Type': 'application/x-www-form-urlencoded' }, body: `id=${id}&score=3`, credentials: 'include' });
-      if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? '站内收藏需要登录' : `站内收藏失败（${r.status}）`);
-      return '已加入站内收藏';
+    // 这类站的收藏就是打 3 分，取消就是把打的分撤掉。
+    favGap: 300,
+    async favorite(site, id, on) {
+      const r = await favSend(`${site.base}/post/vote.json`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `id=${id}&score=${on ? 3 : 0}` });
+      if (!r.ok) throw new Error(`${site.short} 返回 ${r.status}`);
     },
     dom: {
       detect: (doc) => !!doc.querySelector('#post-list-posts, #post-list #tag-sidebar') && [...doc.scripts].some((s) => /Post\.register/.test(s.textContent)),
@@ -1045,10 +1058,14 @@ const NS = {}; // 不往页面上挂任何全局变量
       const r = await get(`${site.base}/index.php?${qs({ page: 'autocomplete2', term: q, type: 'tag_query', limit: 12 })}`);
       return (r || []).map((x) => ({ name: x.value, count: +x.post_count, type: BM.TYPES.includes(x.category) ? x.category : x.category === 'metadata' ? 'meta' : 'general' }));
     },
-    async favorite(site, id) {
-      const t = (await (await fetch(`${site.base}/public/addfav.php?id=${id}`, { credentials: 'include' })).text()).trim();
-      if (t === '2') throw new Error('站内收藏需要登录');
-      return t === '1' ? '已在站内收藏中' : '已加入站内收藏';
+    favGap: 300,
+    async favorite(site, id, on) {
+      const r = await favSend(on ? `${site.base}/public/addfav.php?id=${id}` : `${site.base}/index.php?page=favorites&s=delete&id=${id}`);
+      if (!r.ok) throw new Error(`${site.short} 返回 ${r.status}`);
+      if (!on) return; // 办完转到收藏页，没有回执
+      const t = (await r.text()).trim(); // 1 本来就在，2 没登录，3 加上了
+      if (t === '2') throw needLogin();
+      if (!/^\d+$/.test(t)) throw new Error(`${site.short} 未返回结果`);
     },
     dom: {
       detect: (doc) => !!doc.querySelector('.thumbnail-container, section.aside') && !!doc.querySelector('#tags-search'),
@@ -1231,7 +1248,7 @@ mammal 哺乳动物|canid 犬科|canine 犬|felid 猫科|feline 猫科动物|ant
 })();
 
 // ===== source.js =====
-// 数据源：同一套 plan / page 接口，App 不关心图来自一个站、多个站还是本地收藏。
+// 数据源：同一套 plan / page 接口，App 不关心图来自一个站、多个站还是收藏。
 (() => {
   const BM = NS.BM;
 
@@ -1323,7 +1340,7 @@ mammal 哺乳动物|canid 犬科|canine 犬|felid 猫科|feline 猫科动物|ant
     suggest(q) { return (this.subs.find((s) => s.engine.id === 'danbooru') || this.subs[0])?.suggest(q) || []; }
   };
 
-  // 本地收藏：全部条件都在本地算。
+  // 收藏：全部条件都在本地算。
   BM.LocalSource = class {
     constructor(load, get) { this.load = load; this.get = get; this.sites = []; }
     supports() { return { orders: { score: 1, fav: 1, random: 1, mpixels: 1, filesize: 1 }, fav: true, age: true, dims: true }; }
@@ -1849,6 +1866,53 @@ summary:hover{color:var(--fg)}
   };
 })();
 
+// ===== fav.js =====
+// 站内收藏：跟着收藏一起加、一起取消。只有正开着图所在的那个站时才办得到：要用那个站页面上的登录状态和令牌。
+(() => {
+  const BM = NS.BM;
+  const want = new Map(); // 每张图最后一次是哪一批要的。排着队又改了主意，前一批里的就不用发了
+  let line = Promise.resolve(), left = 0, last = 0;
+
+  BM.favSite = () => {
+    const s = BM.settings.siteFav && BM.siteOf(location.host);
+    return s && BM.engineOf(s).favorite ? { ...s, base: location.origin } : null;
+  };
+  const one = async (site, p, on) => {
+    const e = BM.engineOf(site);
+    for (let i = 0; ; i++) {
+      await BM.sleep(Math.max(0, last + e.favGap - Date.now()));
+      last = Date.now();
+      try { return await e.favorite(site, p.id, on); } catch (err) {
+        if (!err.busy || i > 3) throw err;
+        await BM.sleep(BM.favWait);
+      }
+    }
+  };
+  BM.favWait = 8000; // 站点嫌太快时等多久再试。Danbooru 新账号每分钟只让收藏 8 张
+  // 一张一张排队发。没有能办的返回 null；办完返回 {login, fail, why}：login 是没登录，剩下的就不试了。
+  BM.sendFav = (posts, on) => {
+    const site = BM.favSite(), list = site ? posts.filter((p) => p.site === site.host) : [];
+    if (!list.length) return Promise.resolve(null);
+    const mine = {}, out = { site, login: false, fail: 0, why: '' };
+    for (const p of list) want.set(p.key, mine);
+    left += list.length;
+    const job = line.then(async () => {
+      for (const p of list) {
+        if (want.get(p.key) === mine) {
+          if (!out.login) try { await one(site, p, on); } catch (e) { if (e.login) out.login = true; else { out.fail++; out.why ||= e.message; } }
+          if (want.get(p.key) === mine) want.delete(p.key);
+        }
+        left--;
+      }
+      return out;
+    });
+    line = job;
+    return job;
+  };
+  // 只剩一张时已经发出去了，关掉网页也会送到；还排着的会丢，拦一下。
+  globalThis.addEventListener?.('beforeunload', (e) => { if (left > 1) e.preventDefault(); });
+})();
+
 // ===== subs.js =====
 // 关注：画师、作品、角色或一组搜索条件，它们的作品在关注页合成一面图墙。
 // 名单存在 subs；每个关注最近的几张图存在 f:<id>，打开关注页时先用它们铺第一屏。
@@ -2060,7 +2124,7 @@ summary:hover{color:var(--fg)}
 })();
 
 // ===== groups.js =====
-// 分组：关注和本地收藏各有一套，可以一层套一层。
+// 分组：关注和收藏各有一套，可以一层套一层。
 // 一个分组存 {id, name, up, pos}：up 是外面那层的编号，pos 决定同一层里谁在前。关注和收藏的图各自记着自己的 up。
 (() => {
   const BM = NS.BM, { store } = BM, KEY = { subs: 'subGroups', stars: 'starGroups' };
@@ -2565,7 +2629,7 @@ summary:hover{color:var(--fg)}
     };
     draw();
     status();
-    return [h('h2', {}, '自动同步'), h('p', {}, '通过你的 GitHub 私有仓库同步关注、本地收藏、预设和设置。在其他设备填写相同的仓库和令牌即可合并数据。API 密钥、令牌和列数不会同步。'),
+    return [h('h2', {}, '自动同步'), h('p', {}, '通过你的 GitHub 私有仓库同步关注、收藏、预设和设置。在其他设备填写相同的仓库和令牌即可合并数据。API 密钥、令牌和列数不会同步。'),
       F('仓库', repo, ['须为私有仓库。', link('https://github.com/new?name=booru-mate-data&visibility=private', '新建仓库')]),
       F('令牌', token, [link('https://github.com/settings/personal-access-tokens/new?name=booru-mate&description=booru-mate+sync&expires_in=366&contents=write', '生成令牌'), '：Repository access 选择「Only select repositories」并勾选该仓库，其余保持默认。有效期一年']),
       F('可选内容', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过记录和观看历史'), h('label', { class: 'sw' }, past, '搜索历史')), '仅对本机生效。关闭后停止上传，已上传的数据须在仓库中手动删除：看过记录和观看历史为 seen.json、views.json，搜索历史为 history.json'),
@@ -2831,8 +2895,7 @@ summary:hover{color:var(--fg)}
       src ? { icon: 'link', label: `打开来源：${BM.hostName(src)}`, href: src } : p.partial && { icon: 'link', label: '打开来源', run: () => app.openSource(p) },
       '-',
       { icon: 'down', label: '下载原图', key: key('D'), run: () => app.download([p]) },
-      { icon: 'star', label: star ? '取消收藏' : '本地收藏', key: key('S'), run: () => app.star([p]) },
-      app.canFav(p) && { icon: 'heart', label: '站内收藏', key: key('F'), run: () => app.siteFav(p) },
+      { icon: 'star', label: star ? '取消收藏' : '收藏', key: key('S'), run: () => app.star([p]) },
       app.moveTo && { icon: 'folder', label: '移到分组…', run: () => app.moveTo([p], at) },
       '-',
       p.kind === 'still' && { icon: 'copy', label: '复制图片', run: () => BM.copyImage(app, p) },
@@ -2855,7 +2918,7 @@ summary:hover{color:var(--fg)}
     return [
       { head: `已选 ${posts.length} 张` },
       ...(BM.dlFolders() ? [one, zip] : [zip, one]),
-      { icon: 'star', label: app.allStarred(posts) ? '取消收藏' : '本地收藏', run: () => app.star(posts) },
+      { icon: 'star', label: app.allStarred(posts) ? '取消收藏' : '收藏', run: () => app.star(posts) },
       app.moveTo && { icon: 'folder', label: '移到分组…', run: () => app.moveTo(posts, at) },
       { icon: 'copy', label: '复制页面地址', run: () => app.copy(posts.map((p) => p.url).join('\n')) },
       app.canFade(posts) && { icon: 'hide', label: '标为看过', run: () => app.fade(posts) },
@@ -3026,7 +3089,7 @@ summary:hover{color:var(--fg)}
       if (site) {
         const others = BM.allSites().filter((s) => s.host !== site.host && !BM.settings.disabled[s.host]);
         const go = (view, label, title) => h('button', { type: 'button', title, onclick: () => BM.openTab(BM.hubUrl(view, view === 'search' ? app.state : null)) }, label);
-        el.append(h('div', { class: 'hubs' }, go('subs', '关注'), go('stars', '本地收藏', '所有站点共用'), go('views', '观看历史'),
+        el.append(h('div', { class: 'hubs' }, go('subs', '关注'), go('stars', '收藏', '所有站点共用'), go('views', '观看历史'),
           h('button', { type: 'button', title: '在其他站点使用相同条件搜索', onclick: (e) => app.menu(e.currentTarget, others.map((s) => ({ label: s.short, run: () => app.jump(s) }))) }, '换站搜索'),
           go('search', '多站搜索', '同时搜索多个站点'), go('settings', '设置')));
       }
@@ -3256,7 +3319,7 @@ summary:hover{color:var(--fg)}
         return;
       }
       if (/^[a-z]+:/.test(q) && BM.parseRange(q.split(':')[1])) return this.show([]);
-      if (this.app.source.own) return this.show(this.app.source.own(q).slice(0, 12)); // 本地收藏：只提示收藏里有的标签
+      if (this.app.source.own) return this.show(this.app.source.own(q).slice(0, 12)); // 收藏页：只提示收藏里有的标签
       const local = BM.hasCJK(q) ? BM.searchZh(q) : [];
       if (local.length) this.show(local);
       const r = await this.remote(q);
@@ -3425,7 +3488,7 @@ summary:hover{color:var(--fg)}
       const c = h('div', { class: 'card', style: box, dataset: { key: p.key } }, a, h('div', { class: 'top' }), h('i', { class: 'dot', style: { '--rc': BM.RC[p.rating] || '#888' }, title: p.rating }),
         h('button', { class: 'pk', type: 'button', dataset: { act: 'pick' }, 'aria-label': '选中' }, icon('check', 15)),
         h('div', { class: 'ov' }, h('span', {}, [app.plain && p.seenAt && `${new Date(p.seenAt).toTimeString().slice(0, 5)} 观看`, p.score != null && `▲${BM.fmtNum(p.score)}`, p.fav && ` ♥${BM.fmtNum(p.fav)}`, p.w > 0 && ` ${p.w}×${p.h}`].filter(Boolean).join(' ')),
-          h('i', { class: 'src' }), app.canFav(p) && this.act('heart', '站内收藏（需登录）', 'fav'), this.act('star', '本地收藏', 'star', 'false'), app.moveTo && this.act('folder', '移到分组', 'move'), this.act('down', '下载原图', 'down'), app.plain && this.act('close', '从观看历史中删除', 'forget')));
+          h('i', { class: 'src' }), this.act('star', '收藏', 'star', 'false'), app.moveTo && this.act('folder', '移到分组', 'move'), this.act('down', '下载原图', 'down'), app.plain && this.act('close', '从观看历史中删除', 'forget')));
       c._post = p; c._long = long;
       return c;
     }
@@ -3469,7 +3532,6 @@ summary:hover{color:var(--fg)}
         e.preventDefault();
         if (act === 'down') app.download([p]);
         else if (act === 'star') app.star([p]);
-        else if (act === 'fav') app.siteFav(p);
         else if (act === 'forget') app.onForget(p);
         else if (act === 'move') app.moveTo([p], e.target.closest('[data-act]'));
         else if (act === 'src') app.openSource(p);
@@ -3557,7 +3619,7 @@ summary:hover{color:var(--fg)}
     const u = p.thumbs[p.thumbs.length - 1]?.url || p.sample || p.file;
     return u ? REVERSE.map(([n, b]) => ({ label: n, href: b + encodeURIComponent(u) })) : [];
   };
-  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '本地收藏'], ['F', '站内收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['右键', '打开菜单，按住 Shift 为浏览器菜单'], ['Esc', '关闭']];
+  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['右键', '打开菜单，按住 Shift 为浏览器菜单'], ['Esc', '关闭']];
 
   BM.Viewer = class {
     constructor(app) { this.app = app; this.volume = 0.5; }
@@ -3813,7 +3875,7 @@ summary:hover{color:var(--fg)}
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, p = this.post, { app } = this;
       const act = {
         ArrowLeft: () => this.go(-1), ArrowRight: () => this.go(1), Escape: () => (app.closeMenu() ? 0 : this.close()), ' ': () => this.toggleSlide(),
-        d: () => app.download([p]), s: () => app.star([p]).then(() => this.el && this.renderSide()), f: () => app.canFav(p) && app.siteFav(p), o: () => open(p.url, '_blank', 'noopener'), i: () => this.toggleSide(), n: () => this.toggleNotes(),
+        d: () => app.download([p]), s: () => app.star([p]).then(() => this.el && this.renderSide()), o: () => open(p.url, '_blank', 'noopener'), i: () => this.toggleSide(), n: () => this.toggleNotes(),
         w: () => { this.mode = this.mode === 'width' ? 'fit' : 'width'; this.fit(); }, Home: () => this.list[0] && this.show(this.list[0]),
         '+': () => this.zoom(1.25, this.stage.clientWidth / 2, this.stage.clientHeight / 2), '=': () => this.zoom(1.25, this.stage.clientWidth / 2, this.stage.clientHeight / 2), '-': () => this.zoom(0.8, this.stage.clientWidth / 2, this.stage.clientHeight / 2),
       }[k];
@@ -3871,13 +3933,12 @@ summary:hover{color:var(--fg)}
       for (const t of p.tags) (groups[BM.typeOf(t, p)] ||= []).push(t);
       BM.wantTr(p.tags.filter((t) => BM.typeOf(t, p) !== 'artist'));
       const found = h('div', { class: 'found' });
-      const starBtn = btn('star', app.starred.has(p.key) ? '已收藏' : '本地收藏', async () => { await app.star([p]); this.renderSide(); }, { 'aria-pressed': String(app.starred.has(p.key)), title: '保存在本机（S）' });
+      const starBtn = btn('star', app.starred.has(p.key) ? '已收藏' : '收藏', async () => { await app.star([p]); this.renderSide(); }, { 'aria-pressed': String(app.starred.has(p.key)), title: 'S' });
       const keep = this.side.scrollTop;
       this.side.replaceChildren(
         h('h3', {}, h('span', { style: { width: '9px', height: '9px', borderRadius: '50%', background: BM.RC[p.rating] || '#888' } }), `${site?.short || p.site} #${p.id}`, this.swapBtn),
         h('div', { class: 'acts' },
           btn('down', '下载原图', () => app.download([p]), { title: 'D' }), starBtn,
-          app.canFav(p) && btn('heart', '站内收藏', () => app.siteFav(p), { title: '需登录（F）' }),
           btn('open', '原站页面', () => open(p.url, '_blank', 'noopener'), { title: 'O' }),
           btn('search', '以图搜图', (e) => app.menu(e.currentTarget, BM.reverseLinks(p))),
           btn('globe', '查找同图', () => this.findElsewhere(p, found), { title: '按 MD5 在其他站点查找' }),
@@ -3959,8 +4020,6 @@ summary:hover{color:var(--fg)}
       this.tagApi = { app: this, state: this.state, addTag: (t) => { this.addTag(t); this.toast(t[0] === '-' ? `已排除 ${t.slice(1)}` : `已加入搜索 ${t}`); }, openTag: (t) => this.openTag(t), savePref: (p) => this.savePref(p), subHost: (t, p) => this.subHost(t, p), followTag: (...a) => this.followTag(...a) };
     }
     get native() { return this.canNative && BM.settings.layout === 'native'; }
-    get canFavSite() { return this.site && BM.engineOf(this.site).favorite; }
-    canFav(p) { return !!(this.canFavSite && p.site === this.site.host); }
     reset() { this.posts = []; this.links = new Map(); this.keys = new Set(); this.visible = []; this.page = 0; this.more = true; this.loading = false; this.stats = {}; this.waiting = []; this.lost = []; this.error = null; this.reveal = false; this.viewPage = 0; this.dry = 0; }
 
     // ---------- 状态 ----------
@@ -4216,7 +4275,7 @@ summary:hover{color:var(--fg)}
       for (const p of posts) if (got[`c:${p.key}`]) this.starred.add(p.key);
     }
     isSeen(p) { return this.seen.has(p.key); }
-    // noSeen：本地收藏和观看历史里的图本来就多半看过，「看过」的淡化、隐藏在这两页都不起效。
+    // noSeen：收藏和观看历史里的图本来就多半看过，「看过」的淡化、隐藏在这两页都不起效。
     faded(p) { return BM.settings.seen !== 'off' && !this.noSeen && this.isSeen(p); }
     // plain 是观看历史页：不去重；在里面翻看也不算新看的，不然时间就乱了。
     logView(p) { if (BM.settings.logViews && !this.plain) BM.act.view(p); }
@@ -4241,15 +4300,18 @@ summary:hover{color:var(--fg)}
         BM.act.star(true, fresh.map(BM.packPost));
       } catch (e) { return this.toast(e.message, true); }
       this.markStar(fresh, true);
-      this.toast(fresh.length > 1 ? `已收藏 ${fresh.length} 张` : '已加入本地收藏', false, 'star');
+      this.toast(fresh.length > 1 ? `已收藏 ${fresh.length} 张` : '已收藏', false, 'star');
+      this.syncFav(fresh, true);
     }
     unstar(posts) {
       const old = BM.act.star(false, posts);
       this.markStar(posts, false);
+      this.syncFav(posts, false);
       const back = this.onUnstar?.(posts);
       this.toast(`已取消收藏${posts.length > 1 ? ` ${posts.length} 张` : ''}`, false, '', { label: '撤销', run: () => {
         BM.act.unstarred(old);
         this.markStar(posts, true);
+        this.syncFav(posts, true);
         back?.();
         this.toast(posts.length > 1 ? `已恢复 ${posts.length} 张收藏` : '已恢复收藏');
       } });
@@ -4260,8 +4322,13 @@ summary:hover{color:var(--fg)}
       if (this.viewer.isOpen) this.viewer.renderSide();
       this.onStar?.();
     }
-    async siteFav(p) {
-      try { this.toast(await BM.engineOf(this.site).favorite(this.site, p.id)); } catch (e) { this.toast(e.message, true); }
+    // 站内收藏在后台跟着加、跟着取消，没办成才提示。没登录的只说一次，免得每收藏一张都弹。
+    async syncFav(posts, on) {
+      const r = await BM.sendFav(posts, on);
+      if (r?.fail) return this.toast(`${r.fail > 1 ? `${r.fail} 张` : ''}${on ? '未能加入' : '未能移出'}站内收藏：${r.why}`, true);
+      if (!r?.login || !on || this.toldLogin || !posts.some((p) => this.starred.has(p.key))) return;
+      this.toldLogin = true;
+      this.toast(`未登录 ${r.site.short}，仅收藏到本地`, false, 'star');
     }
 
     async openSource(p) {
@@ -4886,7 +4953,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     return {
       side: tree.side, draw: tree.draw, source, drop,
       start() { sel = BM.lastPick('stars') || ''; tree.draw(); },
-      tip: () => (!all.length ? '暂无收藏。点击图片上的星形图标，即可加入本地收藏。' : sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
+      tip: () => (!all.length ? '暂无收藏。点击图片上的星形图标，即可收藏。' : sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
       // 从别的标签页回来，那边可能收藏了新的图，或者同步取回了别的电脑挪的。
       check() {
         const sig = (l) => l.map((p) => `${p.key}${p.up || ''}`).sort().join();
@@ -5026,7 +5093,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 })();
 
 // ===== hub.js =====
-// 聚合页：多站一起搜、本地收藏、关注、观看历史、收藏统计、设置。
+// 聚合页：多站一起搜、收藏、关注、观看历史、收藏统计、设置。
 // 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
 (() => {
   const BM = NS.BM, { h } = BM;
@@ -5062,7 +5129,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
 
-  const VIEWS = { search: '多站搜索', subs: '关注', stars: '本地收藏', views: '观看历史', taste: '收藏统计', settings: '设置' };
+  const VIEWS = { search: '多站搜索', subs: '关注', stars: '收藏', views: '观看历史', taste: '收藏统计', settings: '设置' };
   const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
   nav.append(...Object.values(tabs));
 
@@ -5132,7 +5199,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   // ---------- 收藏统计 ----------
   async function taste(box) {
     const posts = BM.allStars();
-    if (posts.length < 5) return box.append(h('h2', {}, '收藏统计'), h('p', {}, `至少需要 5 张本地收藏，当前 ${posts.length} 张。`));
+    if (posts.length < 5) return box.append(h('h2', {}, '收藏统计'), h('p', {}, `至少需要 5 张收藏，当前 ${posts.length} 张。`));
     const cnt = { artist: new Map(), character: new Map(), copyright: new Map(), general: new Map() };
     for (const p of posts) for (const t of p.tags) { const ty = BM.typeOf(t, p); if (cnt[ty]) cnt[ty].set(t, (cnt[ty].get(t) || 0) + 1); }
     const top = (m, n) => [...m].filter(([t]) => !/^(original|highres)$/.test(t)).sort((a, b) => b[1] - a[1]).slice(0, n);
@@ -5153,7 +5220,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const A = top(cnt.artist, 12), C = top(cnt.character, 12), W = top(cnt.copyright, 8);
     const pick = (l) => { let r = Math.random() * l.reduce((a, x) => a + x[1], 0); for (const x of l) if ((r -= x[1]) <= 0) return x[0]; return l[0]?.[0]; };
     const lucky = () => { const r = Math.random(); if (r < 0.4 && A.length) return go([pick(A)]); if (r < 0.7 && C.length) return go([pick(C)]); const a = pick(general), b = pick(general.filter((x) => x[0] !== a)); go([a, b].filter(Boolean)); };
-    box.append(h('h2', {}, '收藏统计'), h('p', {}, `基于 ${posts.length} 张本地收藏。点击名称可搜索。`), h('div', { class: 'acts' }, h('button', { class: 'main', type: 'button', onclick: lucky }, '按收藏偏好随机搜索')),
+    box.append(h('h2', {}, '收藏统计'), h('p', {}, `基于 ${posts.length} 张收藏。点击名称可搜索。`), h('div', { class: 'acts' }, h('button', { class: 'main', type: 'button', onclick: lucky }, '按收藏偏好随机搜索')),
       ...chart('收藏最多的画师', A), ...chart('收藏最多的角色', C), ...chart('收藏最多的作品', W), ...chart(lifted ? '占比高于全站的标签' : '收藏最多的标签', general));
   }
 
@@ -5177,6 +5244,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       F('', ck('sidecar', '同时保存同名 .txt 标签文件')),
       h('p', { class: 'small dim' }, '逐张下载需允许浏览器下载多个文件。如每张都弹出保存窗口，请在浏览器下载设置中关闭「下载前询问每个文件的保存位置」。'),
       h('h2', {}, '看图'), F('放映间隔（秒）', num('slideSec', 1, 120)),
+      F('站内收藏', ck('siteFav', '收藏和取消收藏时，同步更改图片所在站点的收藏'), '需在该站点的页面中操作并已登录。关闭后仅收藏到本地'),
       F('右键菜单', ck('ctxMenu', '在图片、看图器和标签上使用脚本的右键菜单'), '按住 Shift 点击右键，可打开浏览器菜单'),
       F('联网查询标签中文名', ck('onlineZh', '内置词典未收录的标签名将发送到 Danbooru 查询')));
 
@@ -5308,7 +5376,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 
   // ---------- 油猴菜单 ----------
   const menu = (label, fn, id) => { if (typeof GM_registerMenuCommand === 'function') return GM_registerMenuCommand(label, fn, { id, autoClose: true }); };
-  for (const [v, t] of [['search', '多站搜索'], ['subs', '关注'], ['stars', '本地收藏'], ['views', '观看历史'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
+  for (const [v, t] of [['search', '多站搜索'], ['subs', '关注'], ['stars', '收藏'], ['views', '观看历史'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
   const off = site && BM.settings.disabled[site.host];
   if (BM.newVersion()) menu(`更新到 ${BM.newVersion()}`, BM.getUpdate, 'update');
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
@@ -5497,7 +5565,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     app.markSeen(post);
     const { h, icon } = BM;
     const btn = (ic, title, fn) => h('button', { type: 'button', title, 'aria-label': title, onclick: fn, style: { width: '32px', height: '30px', padding: '0' } }, icon(ic, 17));
-    const star = btn('star', '本地收藏', () => app.star([post]));
+    const star = btn('star', '收藏', () => app.star([post]));
     app.onStar = () => star.setAttribute('aria-pressed', String(app.starred.has(post.key))); // 撤销、在看图器里收藏，也走这里
     app.onStar();
     app.overlay.append(h('div', { class: 'dock' },

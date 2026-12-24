@@ -1,4 +1,4 @@
-// 数据源：同一套 plan / page 接口，App 不关心图来自一个站、多个站还是本地收藏。
+// 数据源：同一套 plan / page 接口，App 不关心图来自一个站、多个站还是收藏。
 (() => {
   const BM = globalThis.BM;
 
@@ -90,7 +90,7 @@
     suggest(q) { return (this.subs.find((s) => s.engine.id === 'danbooru') || this.subs[0])?.suggest(q) || []; }
   };
 
-  // 本地收藏：全部条件都在本地算。
+  // 收藏：全部条件都在本地算。
   BM.LocalSource = class {
     constructor(load, get) { this.load = load; this.get = get; this.sites = []; }
     supports() { return { orders: { score: 1, fav: 1, random: 1, mpixels: 1, filesize: 1 }, fav: true, age: true, dims: true }; }

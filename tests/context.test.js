@@ -10,7 +10,7 @@ const post = (x) => BM.makePost({ site: 'yande.re', id: 5, tags: ['wlop', 'hatsu
 const fake = (o) => {
   const log = [], app = {
     log, site: BM.siteOf('yande.re'), state: BM.emptyState(), starred: new Set(), picked: new Set(), grid: {}, source: { resolve: async () => {} },
-    canFav: () => false, canFade: () => true, allStarred: () => false, subHost: (t, p) => p?.site || 'yande.re', toast: (t) => log.push(['toast', t]), ...o,
+    canFade: () => true, allStarred: () => false, subHost: (t, p) => p?.site || 'yande.re', toast: (t) => log.push(['toast', t]), ...o,
   };
   for (const k of ['jumpTag', 'openTag', 'addTag', 'setState', 'followTag', 'copy', 'block', 'savePref', 'fade', 'star', 'download']) app[k] ||= (...a) => { log.push([k, ...a]); };
   return app;
@@ -48,7 +48,7 @@ test('图片菜单：知道画师就写出名字，来源是真链接', () => {
   pick(m, '仅搜索画师：wlop').run(); pick(m, '关注画师：wlop').run();
   assert.deepEqual(app.log[0], ['jumpTag', 'wlop']);
   assert.deepEqual(app.log[1].slice(0, 4), ['followTag', at, 'wlop', 'artist']);
-  assert.ok(names(m).includes('选中') && !names(m).includes('站内收藏') && !names(m).includes('移到分组…') && !names(m).includes('显示信息栏'));
+  assert.ok(names(m).includes('选中') && names(m).filter((x) => /收藏/.test(x)).join() === '收藏' && !names(m).includes('移到分组…') && !names(m).includes('显示信息栏'));
 });
 test('图片菜单：视频不能复制成图片；看过的不再标', () => {
   const m = names(BM.postMenu(fake({ canFade: () => false }), post({ ext: 'mp4', file: 'https://files.yande.re/x.mp4' }), at));

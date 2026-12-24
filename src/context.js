@@ -97,8 +97,7 @@
       src ? { icon: 'link', label: `打开来源：${BM.hostName(src)}`, href: src } : p.partial && { icon: 'link', label: '打开来源', run: () => app.openSource(p) },
       '-',
       { icon: 'down', label: '下载原图', key: key('D'), run: () => app.download([p]) },
-      { icon: 'star', label: star ? '取消收藏' : '本地收藏', key: key('S'), run: () => app.star([p]) },
-      app.canFav(p) && { icon: 'heart', label: '站内收藏', key: key('F'), run: () => app.siteFav(p) },
+      { icon: 'star', label: star ? '取消收藏' : '收藏', key: key('S'), run: () => app.star([p]) },
       app.moveTo && { icon: 'folder', label: '移到分组…', run: () => app.moveTo([p], at) },
       '-',
       p.kind === 'still' && { icon: 'copy', label: '复制图片', run: () => BM.copyImage(app, p) },
@@ -121,7 +120,7 @@
     return [
       { head: `已选 ${posts.length} 张` },
       ...(BM.dlFolders() ? [one, zip] : [zip, one]),
-      { icon: 'star', label: app.allStarred(posts) ? '取消收藏' : '本地收藏', run: () => app.star(posts) },
+      { icon: 'star', label: app.allStarred(posts) ? '取消收藏' : '收藏', run: () => app.star(posts) },
       app.moveTo && { icon: 'folder', label: '移到分组…', run: () => app.moveTo(posts, at) },
       { icon: 'copy', label: '复制页面地址', run: () => app.copy(posts.map((p) => p.url).join('\n')) },
       app.canFade(posts) && { icon: 'hide', label: '标为看过', run: () => app.fade(posts) },

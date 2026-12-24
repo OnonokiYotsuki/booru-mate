@@ -68,7 +68,7 @@
     return {
       side: tree.side, draw: tree.draw, source, drop,
       start() { sel = BM.lastPick('stars') || ''; tree.draw(); },
-      tip: () => (!all.length ? '暂无收藏。点击图片上的星形图标，即可加入本地收藏。' : sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
+      tip: () => (!all.length ? '暂无收藏。点击图片上的星形图标，即可收藏。' : sel && !all.some(inSel()) ? (sel === '-' ? '没有未分组的图片' : '分组为空。可将图片拖到左侧分组，或点击图片上的文件夹按钮') : ''),
       // 从别的标签页回来，那边可能收藏了新的图，或者同步取回了别的电脑挪的。
       check() {
         const sig = (l) => l.map((p) => `${p.key}${p.up || ''}`).sort().join();

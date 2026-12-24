@@ -4,6 +4,17 @@
   const BM = globalThis.BM;
   const enc = encodeURIComponent;
   const qs = (o) => Object.entries(o).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${enc(v)}`).join('&');
+  // 站内收藏的请求：带上登录状态和页面里的令牌。keepalive：刚点完就翻页，也能送到。
+  const needLogin = () => Object.assign(new Error('未登录'), { login: true });
+  const favSend = async (url, { headers, ...opt } = {}) => {
+    const token = document.querySelector('meta[name="csrf-token"]')?.content, host = new URL(url).host;
+    let r;
+    try { r = await fetch(url, { credentials: 'include', keepalive: true, signal: AbortSignal.timeout(30000), headers: { ...headers, ...(token && { 'X-CSRF-Token': token }) }, ...opt }); } catch (e) { throw new Error(e.name === 'TimeoutError' ? `${host} 响应超时` : `无法连接 ${host}`); }
+    if (r.status === 429) throw Object.assign(new Error('请求过于频繁，请稍后再试'), { busy: true });
+    if (r.headers.get('cf-mitigated')) throw new Error('请刷新页面并完成人机验证');
+    if (r.status === 401 || r.status === 403) throw needLogin();
+    return r;
+  };
 
   // ---------- 图片归一化 ----------
   const STILL = ['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp'], GIF = ['gif', 'apng', 'zip'], VIDEO = ['mp4', 'webm', 'm4v', 'mov'];
@@ -41,7 +52,7 @@
     p.score = p.score == null || p.score === '' ? null : +p.score;
     return p;
   };
-  // 存进本地收藏的精简版
+  // 存进收藏的精简版
   // 来源一栏什么都有人填：网址、几条网址连着写、"Comic Market 99"。取第一个网址，没有就返回空。
   // pixiv 的图片直链打开是 403，换成作品页。Safebooru.org 的接口会把 & 写成 &amp;，要还原。
   BM.sourceUrl = (s) => {
@@ -243,12 +254,14 @@
     },
     notes: async (site, id, get) =>
       ((await get(`${site.base}/notes.json?${qs({ 'search[post_id]': id, limit: 200 })}`)) || []).filter((n) => n.is_active).map((n) => ({ x: n.x, y: n.y, w: n.width, h: n.height, text: n.body })),
-    async favorite(site, id) {
-      const token = document.querySelector('meta[name="csrf-token"]')?.content;
-      const r = await fetch(`${site.base}/favorites.json?post_id=${id}`, { method: 'POST', headers: { 'X-CSRF-Token': token || '' }, credentials: 'include' });
-      if (r.status === 422) return '已在站内收藏中';
-      if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? '站内收藏需要登录' : `站内收藏失败（${r.status}）`);
-      return '已加入站内收藏';
+    // 加入（on）或移出站内收藏。本来就在、本来就不在，都算办成。
+    favGap: 1100, // 两次之间至少隔多少毫秒：Danbooru、e621 每分钟最多 60 次
+    async favorite(site, id, on) {
+      const r = await favSend(on ? `${site.base}/favorites.json?post_id=${id}` : `${site.base}/favorites/${id}.json`, { method: on ? 'POST' : 'DELETE' });
+      if (r.ok || (!on && r.status === 404)) return;
+      const why = await r.text();
+      if (on && /already favorited/i.test(why)) return;
+      throw new Error(/only keep up to/i.test(why) ? '数量已达上限' : `${site.short} 返回 ${r.status}`);
     },
     dom: {
       detect: (doc) => doc.body?.dataset.currentUserId !== undefined && !!doc.querySelector('#search-box'),
@@ -390,11 +403,11 @@
     },
     notes: async (site, id, get) =>
       ((await get(`${site.base}/note.json?post_id=${id}`)) || []).filter((n) => n.is_active).map((n) => ({ x: n.x, y: n.y, w: n.width, h: n.height, text: n.body })),
-    async favorite(site, id) {
-      const token = document.querySelector('meta[name="csrf-token"]')?.content;
-      const r = await fetch(`${site.base}/post/vote.json`, { method: 'POST', headers: { 'X-CSRF-Token': token || '', 'Content-Type': 'application/x-www-form-urlencoded' }, body: `id=${id}&score=3`, credentials: 'include' });
-      if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? '站内收藏需要登录' : `站内收藏失败（${r.status}）`);
-      return '已加入站内收藏';
+    // 这类站的收藏就是打 3 分，取消就是把打的分撤掉。
+    favGap: 300,
+    async favorite(site, id, on) {
+      const r = await favSend(`${site.base}/post/vote.json`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `id=${id}&score=${on ? 3 : 0}` });
+      if (!r.ok) throw new Error(`${site.short} 返回 ${r.status}`);
     },
     dom: {
       detect: (doc) => !!doc.querySelector('#post-list-posts, #post-list #tag-sidebar') && [...doc.scripts].some((s) => /Post\.register/.test(s.textContent)),
@@ -533,10 +546,14 @@
       const r = await get(`${site.base}/index.php?${qs({ page: 'autocomplete2', term: q, type: 'tag_query', limit: 12 })}`);
       return (r || []).map((x) => ({ name: x.value, count: +x.post_count, type: BM.TYPES.includes(x.category) ? x.category : x.category === 'metadata' ? 'meta' : 'general' }));
     },
-    async favorite(site, id) {
-      const t = (await (await fetch(`${site.base}/public/addfav.php?id=${id}`, { credentials: 'include' })).text()).trim();
-      if (t === '2') throw new Error('站内收藏需要登录');
-      return t === '1' ? '已在站内收藏中' : '已加入站内收藏';
+    favGap: 300,
+    async favorite(site, id, on) {
+      const r = await favSend(on ? `${site.base}/public/addfav.php?id=${id}` : `${site.base}/index.php?page=favorites&s=delete&id=${id}`);
+      if (!r.ok) throw new Error(`${site.short} 返回 ${r.status}`);
+      if (!on) return; // 办完转到收藏页，没有回执
+      const t = (await r.text()).trim(); // 1 本来就在，2 没登录，3 加上了
+      if (t === '2') throw needLogin();
+      if (!/^\d+$/.test(t)) throw new Error(`${site.short} 未返回结果`);
     },
     dom: {
       detect: (doc) => !!doc.querySelector('.thumbnail-container, section.aside') && !!doc.querySelector('#tags-search'),

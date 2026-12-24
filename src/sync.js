@@ -424,7 +424,7 @@
     };
     draw();
     status();
-    return [h('h2', {}, '自动同步'), h('p', {}, '通过你的 GitHub 私有仓库同步关注、本地收藏、预设和设置。在其他设备填写相同的仓库和令牌即可合并数据。API 密钥、令牌和列数不会同步。'),
+    return [h('h2', {}, '自动同步'), h('p', {}, '通过你的 GitHub 私有仓库同步关注、收藏、预设和设置。在其他设备填写相同的仓库和令牌即可合并数据。API 密钥、令牌和列数不会同步。'),
       F('仓库', repo, ['须为私有仓库。', link('https://github.com/new?name=booru-mate-data&visibility=private', '新建仓库')]),
       F('令牌', token, [link('https://github.com/settings/personal-access-tokens/new?name=booru-mate&description=booru-mate+sync&expires_in=366&contents=write', '生成令牌'), '：Repository access 选择「Only select repositories」并勾选该仓库，其余保持默认。有效期一年']),
       F('可选内容', h('div', { class: 'checks' }, h('label', { class: 'sw' }, seen, '看过记录和观看历史'), h('label', { class: 'sw' }, past, '搜索历史')), '仅对本机生效。关闭后停止上传，已上传的数据须在仓库中手动删除：看过记录和观看历史为 seen.json、views.json，搜索历史为 history.json'),

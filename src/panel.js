@@ -137,7 +137,7 @@
       if (site) {
         const others = BM.allSites().filter((s) => s.host !== site.host && !BM.settings.disabled[s.host]);
         const go = (view, label, title) => h('button', { type: 'button', title, onclick: () => BM.openTab(BM.hubUrl(view, view === 'search' ? app.state : null)) }, label);
-        el.append(h('div', { class: 'hubs' }, go('subs', '关注'), go('stars', '本地收藏', '所有站点共用'), go('views', '观看历史'),
+        el.append(h('div', { class: 'hubs' }, go('subs', '关注'), go('stars', '收藏', '所有站点共用'), go('views', '观看历史'),
           h('button', { type: 'button', title: '在其他站点使用相同条件搜索', onclick: (e) => app.menu(e.currentTarget, others.map((s) => ({ label: s.short, run: () => app.jump(s) }))) }, '换站搜索'),
           go('search', '多站搜索', '同时搜索多个站点'), go('settings', '设置')));
       }
@@ -367,7 +367,7 @@
         return;
       }
       if (/^[a-z]+:/.test(q) && BM.parseRange(q.split(':')[1])) return this.show([]);
-      if (this.app.source.own) return this.show(this.app.source.own(q).slice(0, 12)); // 本地收藏：只提示收藏里有的标签
+      if (this.app.source.own) return this.show(this.app.source.own(q).slice(0, 12)); // 收藏页：只提示收藏里有的标签
       const local = BM.hasCJK(q) ? BM.searchZh(q) : [];
       if (local.length) this.show(local);
       const r = await this.remote(q);

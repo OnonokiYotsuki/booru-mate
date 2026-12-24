@@ -1,4 +1,4 @@
-// 分组：关注和本地收藏各有一套，可以一层套一层。
+// 分组：关注和收藏各有一套，可以一层套一层。
 // 一个分组存 {id, name, up, pos}：up 是外面那层的编号，pos 决定同一层里谁在前。关注和收藏的图各自记着自己的 up。
 (() => {
   const BM = globalThis.BM, { store } = BM, KEY = { subs: 'subGroups', stars: 'starGroups' };

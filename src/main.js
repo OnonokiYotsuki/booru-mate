@@ -63,7 +63,7 @@
 
   // ---------- 油猴菜单 ----------
   const menu = (label, fn, id) => { if (typeof GM_registerMenuCommand === 'function') return GM_registerMenuCommand(label, fn, { id, autoClose: true }); };
-  for (const [v, t] of [['search', '多站搜索'], ['subs', '关注'], ['stars', '本地收藏'], ['views', '观看历史'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
+  for (const [v, t] of [['search', '多站搜索'], ['subs', '关注'], ['stars', '收藏'], ['views', '观看历史'], ['settings', '设置']]) menu(t, () => BM.openTab(BM.hubUrl(v)), v);
   const off = site && BM.settings.disabled[site.host];
   if (BM.newVersion()) menu(`更新到 ${BM.newVersion()}`, BM.getUpdate, 'update');
   if (site) menu(`${off ? '启用' : '停用'} ${site.short}`, async () => { const d = { ...BM.settings.disabled }; off ? delete d[site.host] : (d[site.host] = true); await BM.saveSettings({ disabled: d }); location.reload(); }, 'toggle');
@@ -252,7 +252,7 @@
     app.markSeen(post);
     const { h, icon } = BM;
     const btn = (ic, title, fn) => h('button', { type: 'button', title, 'aria-label': title, onclick: fn, style: { width: '32px', height: '30px', padding: '0' } }, icon(ic, 17));
-    const star = btn('star', '本地收藏', () => app.star([post]));
+    const star = btn('star', '收藏', () => app.star([post]));
     app.onStar = () => star.setAttribute('aria-pressed', String(app.starred.has(post.key))); // 撤销、在看图器里收藏，也走这里
     app.onStar();
     app.overlay.append(h('div', { class: 'dock' },

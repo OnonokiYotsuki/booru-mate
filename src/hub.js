@@ -1,4 +1,4 @@
-// 聚合页：多站一起搜、本地收藏、关注、观看历史、收藏统计、设置。
+// 聚合页：多站一起搜、收藏、关注、观看历史、收藏统计、设置。
 // 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
 (() => {
   const BM = globalThis.BM, { h } = BM;
@@ -34,7 +34,7 @@
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
 
-  const VIEWS = { search: '多站搜索', subs: '关注', stars: '本地收藏', views: '观看历史', taste: '收藏统计', settings: '设置' };
+  const VIEWS = { search: '多站搜索', subs: '关注', stars: '收藏', views: '观看历史', taste: '收藏统计', settings: '设置' };
   const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
   nav.append(...Object.values(tabs));
 
@@ -104,7 +104,7 @@
   // ---------- 收藏统计 ----------
   async function taste(box) {
     const posts = BM.allStars();
-    if (posts.length < 5) return box.append(h('h2', {}, '收藏统计'), h('p', {}, `至少需要 5 张本地收藏，当前 ${posts.length} 张。`));
+    if (posts.length < 5) return box.append(h('h2', {}, '收藏统计'), h('p', {}, `至少需要 5 张收藏，当前 ${posts.length} 张。`));
     const cnt = { artist: new Map(), character: new Map(), copyright: new Map(), general: new Map() };
     for (const p of posts) for (const t of p.tags) { const ty = BM.typeOf(t, p); if (cnt[ty]) cnt[ty].set(t, (cnt[ty].get(t) || 0) + 1); }
     const top = (m, n) => [...m].filter(([t]) => !/^(original|highres)$/.test(t)).sort((a, b) => b[1] - a[1]).slice(0, n);
@@ -125,7 +125,7 @@
     const A = top(cnt.artist, 12), C = top(cnt.character, 12), W = top(cnt.copyright, 8);
     const pick = (l) => { let r = Math.random() * l.reduce((a, x) => a + x[1], 0); for (const x of l) if ((r -= x[1]) <= 0) return x[0]; return l[0]?.[0]; };
     const lucky = () => { const r = Math.random(); if (r < 0.4 && A.length) return go([pick(A)]); if (r < 0.7 && C.length) return go([pick(C)]); const a = pick(general), b = pick(general.filter((x) => x[0] !== a)); go([a, b].filter(Boolean)); };
-    box.append(h('h2', {}, '收藏统计'), h('p', {}, `基于 ${posts.length} 张本地收藏。点击名称可搜索。`), h('div', { class: 'acts' }, h('button', { class: 'main', type: 'button', onclick: lucky }, '按收藏偏好随机搜索')),
+    box.append(h('h2', {}, '收藏统计'), h('p', {}, `基于 ${posts.length} 张收藏。点击名称可搜索。`), h('div', { class: 'acts' }, h('button', { class: 'main', type: 'button', onclick: lucky }, '按收藏偏好随机搜索')),
       ...chart('收藏最多的画师', A), ...chart('收藏最多的角色', C), ...chart('收藏最多的作品', W), ...chart(lifted ? '占比高于全站的标签' : '收藏最多的标签', general));
   }
 
@@ -149,6 +149,7 @@
       F('', ck('sidecar', '同时保存同名 .txt 标签文件')),
       h('p', { class: 'small dim' }, '逐张下载需允许浏览器下载多个文件。如每张都弹出保存窗口，请在浏览器下载设置中关闭「下载前询问每个文件的保存位置」。'),
       h('h2', {}, '看图'), F('放映间隔（秒）', num('slideSec', 1, 120)),
+      F('站内收藏', ck('siteFav', '收藏和取消收藏时，同步更改图片所在站点的收藏'), '需在该站点的页面中操作并已登录。关闭后仅收藏到本地'),
       F('右键菜单', ck('ctxMenu', '在图片、看图器和标签上使用脚本的右键菜单'), '按住 Shift 点击右键，可打开浏览器菜单'),
       F('联网查询标签中文名', ck('onlineZh', '内置词典未收录的标签名将发送到 Danbooru 查询')));
 
