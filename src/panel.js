@@ -199,8 +199,19 @@
       this.presetCount = list.length;
       this.presets.replaceChildren(...list.map((p) => h('span', { class: 'pre' },
         h('button', { type: 'button', title: `预设：${p.state.tags?.join(' ') || '仅筛选条件，保留当前标签'}`, onclick: () => app.setState({ ...BM.expand(p.state), tags: p.state.tags?.length ? p.state.tags : app.state.tags }) }, icon('mark', 11), p.name),
-        h('button', { class: 'x', type: 'button', 'aria-label': `删除预设 ${p.name}`, onclick: async () => { await BM.store.set('presets', list.filter((x) => x !== p)); this.renderPresets(); } }, '×'))));
+        h('button', { class: 'x', type: 'button', 'aria-label': `删除预设 ${p.name}`, onclick: () => this.dropPreset(p) }, '×'))));
       this.renderPinned();
+    }
+    async dropPreset(p) {
+      const list = await BM.store.get('presets', []), at = list.findIndex((x) => x.name === p.name), gone = list[at];
+      if (!gone) return this.renderPresets();
+      await BM.store.set('presets', list.filter((x) => x !== gone));
+      this.renderPresets();
+      this.app.toast(`已删除预设「${gone.name}」`, false, '', { label: '撤销', run: async () => {
+        const now = await BM.store.get('presets', []);
+        if (!now.some((x) => x.name === gone.name)) await BM.store.set('presets', now.toSpliced(at, 0, gone));
+        this.renderPresets();
+      } });
     }
     askPreset() {
       const { app } = this, i = h('input', { type: 'text', placeholder: '预设名称，回车保存', 'aria-label': '预设名称' });

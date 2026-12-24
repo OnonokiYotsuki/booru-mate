@@ -279,3 +279,50 @@ test('三台电脑随便折腾，最后都一样，一个不多一个不少', as
     }
   }
 });
+
+test('导入备份：和本机合并，本机的一条不丢；备份里的分组、自定义站点、所选站点都回来', () => {
+  const p = (name, tags) => ({ name, state: { tags } }), grp = (id, name) => ({ id, name, pos: 1 });
+  const A = { settings: { cols: 5, blacklist: 'guro\nscat\nloli -rating:g\nshota -rating:g\n本机加的', pinned: ['solo'], creds: { x: { key: '密钥' } } }, subs: [{ ...sub('甲') }, { ...sub('乙'), up: 'g0' }], presets: [p('同名', ['a']), p('一样', ['b'])], subGroups: [grp('g0', '本机组')],
+    history: [{ tags: ['新'] }, { tags: ['都有'] }], 'c:yande.re:1': post(1, { savedAt: 9000, up: 's0' }), 'c:yande.re:2': post(2), 'seen:yande.re:0': '\u3401', customSites: [{ host: 'a.test', engine: 'gelbooru' }], hubSites: ['yande.re'] };
+  on(A);
+  const data = { settings: { cols: 3, blacklist: 'guro\n备份里的', pinned: ['1girl'], creds: {}, 不认识: 1 }, subs: [{ ...sub('甲'), up: 'g1', pos: 2 }, { ...sub('乙'), up: 'g1' }, sub('丙'), null, { id: '坏的' }], presets: [p('同名', ['z']), p('一样', ['b']), p('多的', ['c'])], subGroups: [grp('g1', '备份组')], starGroups: [grp('s1', '壁纸')],
+    history: [{ tags: ['都有'] }, { tags: ['旧'] }], 'c:yande.re:1': post(1, { savedAt: 100, up: 's1' }), 'c:yande.re:2': post(2, { up: 's1' }), 'c:yande.re:3': post(3), 'c:坏的': 1, 'v:yande.re:3': [5, '', 0, '', '', 0, 0, '', [], [], []], 'seen:yande.re:0': '\u3402', customSites: [{ host: 'b.test', engine: 'moebooru' }], hubSites: ['safebooru.org'], sync: { token: '别进来' } };
+  const n = BM.mergeBackup(data);
+  assert.deepEqual([n.subs, n.presets, n.stars, n.views, n.subGroups, n.starGroups, n.customSites], [1, 2, 1, 1, 1, 1, 1]);
+  assert.deepEqual(A.subs.map((s) => [s.name, s.up]), [['甲', 'g1'], ['乙', 'g0'], ['丙', undefined]]);
+  assert.deepEqual(A.presets.map((x) => [x.name, x.state.tags[0]]), [['同名', 'a'], ['一样', 'b'], ['同名（2）', 'z'], ['多的', 'c']]);
+  assert.deepEqual(stars(A), ['c:yande.re:1', 'c:yande.re:2', 'c:yande.re:3']);
+  assert.deepEqual([A['c:yande.re:1'].savedAt, A['c:yande.re:1'].up, A['c:yande.re:2'].up], [9000, 's0', 's1']);
+  assert.deepEqual([A.subGroups.length, A.starGroups.length, A.customSites.map((x) => x.host), A.hubSites], [2, 1, ['a.test', 'b.test'], ['safebooru.org']]);
+  assert.deepEqual(A.history.map((x) => x.tags[0]), ['新', '都有', '旧']);
+  assert.equal(A['seen:yande.re:0'], '\u3401\u3402');
+  assert.deepEqual([A.settings.cols, A.settings.blacklist, A.settings.pinned, A.settings.creds.x.key, A.settings.不认识, A.sync], [3, 'guro\n备份里的\n本机加的', ['1girl'], '密钥', undefined, undefined]);
+  // 再导一次：什么也不多
+  const before = JSON.stringify({ ...A, setAt: 0 }), again = BM.mergeBackup(data);
+  assert.ok(Object.values(again).every((x) => !x), JSON.stringify(again)); assert.equal(JSON.stringify({ ...A, setAt: 0 }), before);
+});
+test('导入到空白的浏览器：和备份一模一样', () => {
+  const A = {}; on(A);
+  const data = { settings: { cols: 3, blacklist: '只有这条', pinned: [], disabled: { 'e621.net': true } }, subs: [sub('甲')], presets: [{ name: 'p', state: {} }], hubSites: ['yande.re'], 'c:yande.re:1': post(1) };
+  BM.mergeBackup(data);
+  const { setAt, ...got } = A;
+  got.subs = got.subs.map(({ at, err, ...s }) => s); // 更新时间不算
+  assert.deepEqual(JSON.parse(JSON.stringify(got)), data);
+});
+test('导入以后同步：其他电脑只多不少', async () => {
+  newCloud();
+  const A = pc({ subs: [sub('甲')], 'c:yande.re:1': post(1) }), B = pc({ subs: [sub('乙')] });
+  await sync(A); await sync(B); await sync(A);
+  on(A); BM.mergeBackup({ subs: [sub('丙')], 'c:yande.re:3': post(3) }); await BM.syncNow(true); await sync(B);
+  for (const m of [A, B]) { assert.deepEqual(names(m).sort(), ['丙', '乙', '甲'].sort()); assert.deepEqual(stars(m), ['c:yande.re:1', 'c:yande.re:3']); }
+});
+test('取消收藏再撤销：分组和收藏时间不变；中间同步过也能放回去', async () => {
+  newCloud();
+  const A = pc({ 'c:yande.re:1': post(1, { up: 'g', movedAt: 5000 }), 'c:yande.re:2': post(2) }), B = pc({});
+  await sync(A); await sync(B);
+  on(A); const was = structuredClone(A['c:yande.re:1']), old = BM.act.star(false, [post(1), post(2)]);
+  assert.deepEqual(stars(A), []);
+  await BM.syncNow(true); await sync(B); assert.deepEqual(stars(B), []);
+  on(A); BM.act.unstarred(old); assert.deepEqual(A['c:yande.re:1'], was);
+  await BM.syncNow(true); await sync(B); assert.deepEqual(B['c:yande.re:1'], was); assert.equal(stars(B).length, 2);
+});

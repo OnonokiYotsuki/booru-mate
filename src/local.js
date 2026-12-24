@@ -68,10 +68,14 @@
       const keys = GM_listValues().filter((k) => k.startsWith('v:'));
       if (keys.length > MAX + 100) BM.kv.remove(BM.staleViews(BM.kv.get(keys)));
     },
+    // 取消收藏时返回删掉的记录，撤销时原样放回去（unstarred），分组和收藏时间都不变。
     star(add, posts) {
-      if (add) BM.kv.set(Object.fromEntries(posts.map((p) => { const k = `c:${p.site}:${p.id}`; return [k, { ...p, up: GM_getValue(k)?.up || p.up, savedAt: Date.now() }]; }))); // 已经收藏过的，留在原来的分组里
-      else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));
+      if (add) return void BM.kv.set(Object.fromEntries(posts.map((p) => { const k = `c:${p.site}:${p.id}`; return [k, { ...p, up: GM_getValue(k)?.up || p.up, savedAt: Date.now() }]; }))); // 已经收藏过的，留在原来的分组里
+      const keys = posts.map((p) => `c:${p.site}:${p.id}`), old = BM.kv.get(keys);
+      BM.kv.remove(keys);
+      return old;
     },
+    unstarred: (old) => BM.kv.set(old),
     // 收藏的图放进分组 up，空的就是移出分组。记下时间，几台电脑同步时后挪的算数；这台时钟慢了也要比上一次晚。
     moveStars(keys, up) {
       const got = BM.kv.get(keys.map((k) => `c:${k}`)), now = Date.now();

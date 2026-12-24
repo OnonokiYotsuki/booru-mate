@@ -63,6 +63,18 @@
     let t;
     return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
   };
+  // 清空、批量删除的按钮要点两下：第一下问一句，4 秒内再点才算。ask 返回要问的话，返回空就什么也不做。
+  BM.twice = (label, ask, run, props) => {
+    let armed;
+    const b = BM.h('button', { type: 'button', ...props, onclick: () => {
+      if (armed) { clearTimeout(armed); armed = null; b.textContent = label; return run(); }
+      const t = ask();
+      if (!t) return;
+      b.textContent = t;
+      armed = setTimeout(() => { armed = null; b.textContent = label; }, 4000);
+    } }, label);
+    return b;
+  };
   BM.fmtNum = (n) => (n == null ? '' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'm' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
   BM.fmtSize = (b) => (!b ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB');
   BM.fmtDate = (ms) => {

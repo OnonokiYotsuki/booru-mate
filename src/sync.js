@@ -58,7 +58,7 @@
   const drop = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !LOCAL.includes(k)));
   // 一条一个键的数据：收藏、观看历史。head 是键的开头，when 取时间，load 和 line 是云端一行的读和写，stale 挑出该丢掉的。
   const keyed = ({ file, head, when, load, line, stale }) => ({
-    file, keys: new RegExp(`^${head}`),
+    file, when, keys: new RegExp(`^${head}`),
     norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map(load)),
     read: () => BM.kv.get(keysOf(head)),
     empty: (d) => !Object.keys(d).length,
@@ -171,6 +171,62 @@
     // 观看历史跟着「看过的记录」那个开关走
     views: { ...keyed({ file: 'views.json', head: 'v:', when: (x) => x[0], load: ([k, ...x]) => [`v:${k}`, x], line: (k, x) => [k.slice(2), ...x], stale: (m) => BM.staleViews(m) }), v: 2, slow: true, by: 'seen' },
   };
+  // ---------- 导入备份 ----------
+  // 和本机的合在一起：备份里多的加进来，本机多的留着。同一条两边都有时，收藏和观看历史留时间晚的，关注和分组留本机的；
+  // 本机没放进分组、备份里放了的，照备份放进去。
+  // 单项设置听备份的。返回各新加了几条。
+  BM.mergeBackup = (d) => {
+    const n = {}, set = {}, arr = (k) => (Array.isArray(d[k]) ? d[k] : []);
+    const more = (k, id, ok) => { // 名单：只加本机没有的
+      const mine = get(k, []), had = new Set(mine.map(id)), add = arr(k).filter((x) => x && id(x) && ok(x) && !had.has(id(x)) && had.add(id(x)));
+      const put = new Map(k === 'subs' ? arr(k).filter((x) => x?.up).map((x) => [id(x), x]) : []), list = mine.map((x) => (!x.up && put.has(id(x)) ? { ...x, up: put.get(id(x)).up, pos: put.get(id(x)).pos } : x));
+      if (add.length || sig(list) !== sig(mine)) set[k] = [...list, ...add];
+      n[k] = add.length;
+    };
+    more('subs', LISTS.subs, (x) => x.host && x.state);
+    more('subGroups', LISTS.subGroups, (x) => x.name);
+    more('starGroups', LISTS.starGroups, (x) => x.name);
+    more('customSites', LISTS.customSites, (x) => x.engine);
+    if (arr('hubSites').length) set.hubSites = d.hubSites;
+    // 预设同名但内容不同：两个都留，备份里的改名
+    const plain = (x) => x.name.replace(/（\d+）$/, ''), mine = get('presets', []), all = [...mine];
+    for (const p of arr('presets')) if (p?.name && p.state && !all.some((x) => plain(x) === plain(p) && sig(x.state) === sig(p.state))) all.push(all.some((x) => x.name === p.name) ? rename(p, all) : p);
+    n.presets = all.length - mine.length;
+    if (n.presets) set.presets = all;
+    if (arr('history').length) { // 搜索历史没记时间，本机的排在前面
+      const got = new Set();
+      set.history = [...get('history', []), ...d.history].filter((x) => x && !got.has(sig(x.tags)) && got.add(sig(x.tags))).slice(0, 30);
+    }
+    for (const [name, head, ok] of [['stars', 'c:', (p) => p?.site && p.id && Array.isArray(p.tags)], ['views', 'v:', (x) => Array.isArray(x) && x.length > 10]]) {
+      const { when } = PARTS[name];
+      n[name] = 0;
+      for (const k in d) {
+        if (!k.startsWith(head) || !ok(d[k])) continue;
+        const old = GM_getValue(k);
+        if (!old || when(d[k]) > when(old)) set[k] = d[k];
+        else if (d[k].up && !old.up) set[k] = { ...old, up: d[k].up, movedAt: Math.max(Date.now(), when(old) + 1) };
+        n[name] += !old;
+      }
+    }
+    const { subs, ...rest } = set;
+    BM.kv.set(rest);
+    if (subs) BM.putSubs(subs);
+    if (set.customSites) BM.customSites = set.customSites;
+    for (const k of PLAIN) if (set[k]) BM.store.fire(k, set[k]);
+    BM.kv.remove(BM.staleViews(BM.kv.get(keysOf('v:'))));
+    BM.mergeSeen(Object.fromEntries(Object.entries(d).filter(([k]) => k.startsWith('seen:'))));
+    // 设置里的黑名单、常用标签、停用站点也是合并。本机还是默认的那几条不算本机加的。
+    const next = {}, cur = { ...BM.DEFAULTS, ...get('settings', {}) };
+    for (const [k, v] of Object.entries(d.settings || {})) {
+      if (!(k in BM.DEFAULTS) || k === 'creds') continue;
+      if (!SPLIT[k]) { next[k] = v; continue; }
+      const [cut, glue] = SPLIT[k], theirs = cut(v), skip = new Set([...theirs, ...cut(BM.DEFAULTS[k])]), own = cut(cur[k]).filter((x) => !skip.has(x));
+      next[k] = own.length ? glue([...theirs, ...own]) : v;
+    }
+    if (Object.keys(next).length) BM.saveSettings(next);
+    return n;
+  };
+
   const wrapUp = (p, d) => `{"app":"booru-mate","v":${typeof p.v === 'function' ? p.v(d) : p.v || 1},"data":${p.text(d)}}\n`;
   const unwrap = (p, text) => {
     let d;
@@ -226,6 +282,7 @@
   const cfgOf = () => { const c = get('sync', null), both = c?.log !== false; return c && { repo: c.repo, token: c.token, seen: c.seen ?? both, history: c.history ?? both }; };
   const state = () => ({ at: 0, ok: 0, err: '', fails: 0, sent: {}, pushed: {}, ...get('syncState', {}) });
   const patch = (o) => put('syncState', { ...state(), ...o });
+  BM.syncs = (name) => !!cfgOf()?.[name]; // 看过的记录、搜索历史有没有在同步
   const target = (c) => `github ${c.repo.toLowerCase()}`;
   const baseOf = (name, cfg) => { const b = get(`syncBase:${name}`, null); return b?.to === target(cfg) ? b : null; };
   const parts = (cfg) => Object.entries(PARTS).filter(([name, p]) => cfg[p.by || name] !== false);

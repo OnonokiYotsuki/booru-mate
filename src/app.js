@@ -277,15 +277,34 @@
       BM.act.seen(p.site, p.id);
       if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this); else this.grid.refresh(p); // 当场变淡
     }
+    allStarred(posts) { return posts.length > 0 && posts.every((p) => this.starred.has(p.key)); }
+    // 有没收藏的就收藏它们，已经收藏的不动；全都收藏过了才是取消。
     async star(posts) {
-      const add = posts.some((p) => !this.starred.has(p.key));
+      if (this.allStarred(posts)) return this.unstar(posts);
+      const fresh = posts.filter((p) => !this.starred.has(p.key));
       try {
-        if (add) for (const p of posts) if (p.partial) await this.source.resolve(p);
-        BM.act.star(add, posts.map(BM.packPost));
+        for (const p of fresh) if (p.partial) await this.source.resolve(p);
+        BM.act.star(true, fresh.map(BM.packPost));
       } catch (e) { return this.toast(e.message, true); }
-      for (const p of posts) { add ? this.starred.add(p.key) : this.starred.delete(p.key); this.grid.refresh(p); }
-      this.toast(add ? (posts.length > 1 ? `已收藏 ${posts.length} 张` : '已加入本地收藏') : '已从本地收藏移除', false, 'star');
-      if (!add) this.onUnstar?.(posts);
+      this.markStar(fresh, true);
+      this.toast(fresh.length > 1 ? `已收藏 ${fresh.length} 张` : '已加入本地收藏', false, 'star');
+    }
+    unstar(posts) {
+      const old = BM.act.star(false, posts);
+      this.markStar(posts, false);
+      const back = this.onUnstar?.(posts);
+      this.toast(`已取消收藏${posts.length > 1 ? ` ${posts.length} 张` : ''}`, false, '', { label: '撤销', run: () => {
+        BM.act.unstarred(old);
+        this.markStar(posts, true);
+        back?.();
+        this.toast(posts.length > 1 ? `已恢复 ${posts.length} 张收藏` : '已恢复收藏');
+      } });
+    }
+    markStar(posts, on) {
+      for (const p of posts) { on ? this.starred.add(p.key) : this.starred.delete(p.key); this.grid.refresh(p); }
+      this.pickBar(); // 「收藏」和「取消收藏」要跟着换
+      if (this.viewer.isOpen) this.viewer.renderSide();
+      this.onStar?.();
     }
     async siteFav(p) {
       try { this.toast(await BM.engineOf(this.site).favorite(this.site, p.id)); } catch (e) { this.toast(e.message, true); }
@@ -347,7 +366,7 @@
       const all = () => (n === this.visible.length ? (this.picked.clear(), this.grid.refreshAll(), this.pickBar()) : this.pickMany(this.visible));
       const zip = b('down', '打包 zip', () => this.download(get(), true)), one = b(BM.dlFolders() ? 'down' : null, '逐张下载', () => this.download(get()));
       this.bar = h('div', { class: 'pickbar' }, h('b', {}, n ? `已选 ${n} 张` : '点击图片选择，按住 Shift 连选'), b(null, n && n === this.visible.length ? '全不选' : '全选', all),
-        ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', '收藏', () => this.star(get())), this.moveTo && b('folder', '移到分组', (e) => this.moveTo(get(), e.currentTarget)), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
+        ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', this.allStarred(get()) ? '取消收藏' : '收藏', () => this.star(get())), this.moveTo && b('folder', '移到分组', (e) => this.moveTo(get(), e.currentTarget)), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
         h('button', { type: 'button', 'aria-label': '退出多选', onclick: () => this.setPicking(false) }, icon('close', 15)));
       this.overlay.append(this.bar);
     }
@@ -392,13 +411,14 @@
     copy(t) {
       navigator.clipboard.writeText(t).catch(() => { if (typeof GM_setClipboard !== 'function') throw 0; GM_setClipboard(t); }).then(() => this.toast('已复制'), () => this.toast('无法写入剪贴板', true));
     }
-    toast(t, bad, slot) {
+    // act：提示里带的按钮 {label, run}，比如「撤销」，这种提示多留一会儿。
+    toast(t, bad, slot, act) {
       const old = slot && this.toasts.querySelector(`[data-slot=${slot}]`);
-      const el = h('div', { class: `toast${bad ? ' bad' : ''}`, dataset: slot ? { slot } : {} }, t);
+      const el = h('div', { class: `toast${bad ? ' bad' : ''}`, dataset: slot ? { slot } : {} }, t, act && h('button', { type: 'button', onclick: () => { BM.drop(el); act.run(); } }, act.label));
       old ? old.replaceWith(el) : this.toasts.append(el);
       this.overlay.append(this.toasts);
       while (this.toasts.children.length > 3) BM.drop(this.toasts.firstChild);
-      setTimeout(() => BM.drop(el), bad ? 5000 : 2400);
+      setTimeout(() => BM.drop(el), act ? 8000 : bad ? 5000 : 2400);
     }
     menu(anchor, items, extra) {
       this.closeMenu();

@@ -81,14 +81,10 @@
       // 删除要点两下，免得手滑。第一下定好删哪些，第二下就删这些。
       const some = Object.keys(BM.compact({ ...cond, order: '' })).length, what = some ? '删除筛选结果' : sel ? `删除${label(sel)}的记录` : '清空历史';
       let gone;
-      const del = h('button', { type: 'button', disabled: !n, onclick: () => {
-        if (gone) return wipe(gone);
-        const sure = shown().filter((p) => BM.viewSure(p, cond));
-        if (!sure.length) return app().toast('这些图片缺少尺寸或分级信息，无法按条件删除', true);
-        gone = sure;
-        del.textContent = `确定删除 ${gone.length} 条？`;
-        setTimeout(() => { gone = null; del.textContent = what; }, 4000);
-      } }, what);
+      const del = BM.twice(what, () => {
+        gone = shown().filter((p) => BM.viewSure(p, cond));
+        return gone.length ? `确定删除 ${gone.length} 条？` : void app().toast('这些图片缺少尺寸或分级信息，无法按条件删除', true);
+      }, () => wipe(gone), { disabled: !n });
       bar.replaceChildren(h('span', { class: 'dim small' }, '最多保留 5000 张'), del);
     }
     return {

@@ -68,7 +68,7 @@
   function wall(m, state) {
     main.replaceChildren(wrap);
     if (!app) {
-      app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: () => mode === 'stars' && app.search(true) });
+      app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: () => { const again = () => mode === 'stars' && app.search(true); again(); return again; } });
       document.documentElement.append(app.ovHost);
       pbox.append(app.panel.host);
       app.onForget = views.forget;
@@ -166,17 +166,19 @@
     const file = h('input', { type: 'file', accept: '.json', hidden: true, onchange: async () => {
       try {
         const d = JSON.parse(await file.files[0].text());
-        if (d.app !== 'booru-mate') throw new Error('不是 Booru Mate 导出的文件');
-        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|subGroups|starGroups|c:.+|v:.+)$/.test(k)));
-        BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
-        if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
-        BM.kv.set(keep);
-        msg.textContent = `已导入 ${Object.keys(keep).filter((k) => k.startsWith('c:')).length} 张收藏及其他数据，刷新后生效`;
+        if (d?.app !== 'booru-mate') throw new Error('不是 Booru Mate 导出的文件');
+        const n = BM.mergeBackup(d.data || {}), add = [['stars', '张收藏'], ['subs', '个关注'], ['presets', '个预设'], ['views', '条观看历史']].filter(([k]) => n[k]).map(([k, t]) => `${n[k]} ${t}`);
+        if (n.subGroups + n.starGroups) add.push(`${n.subGroups + n.starGroups} 个分组`);
+        if (n.customSites) add.push(`${n.customSites} 个自定义站点`);
+        msg.textContent = `导入完成，${add.length ? `新增 ${add.join('、')}` : '没有新增内容'}。刷新页面后生效`;
       } catch (e) { msg.textContent = `导入失败：${e.message}`; }
+      file.value = ''; // 同一个文件可以再选一次
     } });
     box.append(...BM.syncBox(F));
-    const msg = h('span', { class: 'dim' });
-    box.append(h('h2', {}, '备份'), h('div', { class: 'acts' },
+    const msg = h('span', { class: 'dim', role: 'status' });
+    // 开着同步时，清空也会传到其他设备
+    const wipe = (label, kind, run, done) => BM.twice(label, () => (BM.syncs(kind) ? '确定清除？其他设备将同步清除' : '确定清除？'), () => { run(); msg.textContent = done; });
+    box.append(h('h2', {}, '备份'), h('p', {}, '导入的内容将与本机数据合并，不会删除本机的收藏、关注、分组和预设。显示、下载等单项设置以备份为准。'), h('div', { class: 'acts' },
       h('button', { type: 'button', onclick: async () => {
         const all = BM.kv.get(null);
         for (const k in all) if (/^(trCache|trPause|subsAt|setAt|groupsShut|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
@@ -184,8 +186,8 @@
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
       } }, '导出收藏和设置'), h('button', { type: 'button', onclick: () => file.click() }, '导入'), file,
-      h('button', { type: 'button', onclick: () => { BM.clearSeen(); msg.textContent = '已清除看过记录和观看历史'; } }, '清除看过记录和观看历史'),
-      h('button', { type: 'button', onclick: () => { BM.clearHistory(); msg.textContent = '已清除搜索历史'; } }, '清除搜索历史'), msg));
+      wipe('清除看过记录和观看历史', 'seen', BM.clearSeen, '已清除看过记录和观看历史'),
+      wipe('清除搜索历史', 'history', BM.clearHistory, '已清除搜索历史'), msg));
   }
 
   // ---------- 切换 ----------

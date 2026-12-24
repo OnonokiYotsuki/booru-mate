@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.11
+// @version      0.3.12
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -124,6 +124,18 @@ const NS = {}; // 不往页面上挂任何全局变量
   BM.debounce = (fn, ms) => {
     let t;
     return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  };
+  // 清空、批量删除的按钮要点两下：第一下问一句，4 秒内再点才算。ask 返回要问的话，返回空就什么也不做。
+  BM.twice = (label, ask, run, props) => {
+    let armed;
+    const b = BM.h('button', { type: 'button', ...props, onclick: () => {
+      if (armed) { clearTimeout(armed); armed = null; b.textContent = label; return run(); }
+      const t = ask();
+      if (!t) return;
+      b.textContent = t;
+      armed = setTimeout(() => { armed = null; b.textContent = label; }, 4000);
+    } }, label);
+    return b;
   };
   BM.fmtNum = (n) => (n == null ? '' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'm' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
   BM.fmtSize = (b) => (!b ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB');
@@ -1586,7 +1598,7 @@ summary:hover{color:var(--fg)}
 .drawer{position:fixed;z-index:2147483000;left:0;top:0;bottom:0;width:320px;max-width:92vw;background:var(--bg);box-shadow:4px 0 30px #0008;overflow:auto;padding:10px}
 .scrim{position:fixed;inset:0;z-index:2147482999;background:#0006}
 .toasts{position:fixed;z-index:2147483600;left:50%;bottom:78px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
-.toast{background:#1d1f27;color:#fff;border-radius:6px;padding:8px 14px;box-shadow:0 4px 18px #0007;max-width:70vw}.toast.bad{background:#8e2f2f}
+.toast{background:#1d1f27;color:#fff;border-radius:6px;padding:8px 14px;box-shadow:0 4px 18px #0007;max-width:70vw}.toast.bad{background:#8e2f2f}.toast button{pointer-events:auto;height:28px;margin:-5px -9px -5px 8px;background:none;color:#8cc8ff;font-weight:600}.toast button:hover{background:#ffffff24}
 .pickbar{position:fixed;z-index:2147482900;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:5px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 9px 7px 14px;box-shadow:0 6px 26px #0007;max-width:96vw;flex-wrap:wrap}
 .pickbar b{margin-right:8px}
 .dock{position:fixed;z-index:2147482900;right:16px;bottom:16px;display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px;box-shadow:0 6px 26px #0006}
@@ -1763,10 +1775,14 @@ summary:hover{color:var(--fg)}
       const keys = GM_listValues().filter((k) => k.startsWith('v:'));
       if (keys.length > MAX + 100) BM.kv.remove(BM.staleViews(BM.kv.get(keys)));
     },
+    // 取消收藏时返回删掉的记录，撤销时原样放回去（unstarred），分组和收藏时间都不变。
     star(add, posts) {
-      if (add) BM.kv.set(Object.fromEntries(posts.map((p) => { const k = `c:${p.site}:${p.id}`; return [k, { ...p, up: GM_getValue(k)?.up || p.up, savedAt: Date.now() }]; }))); // 已经收藏过的，留在原来的分组里
-      else BM.kv.remove(posts.map((p) => `c:${p.site}:${p.id}`));
+      if (add) return void BM.kv.set(Object.fromEntries(posts.map((p) => { const k = `c:${p.site}:${p.id}`; return [k, { ...p, up: GM_getValue(k)?.up || p.up, savedAt: Date.now() }]; }))); // 已经收藏过的，留在原来的分组里
+      const keys = posts.map((p) => `c:${p.site}:${p.id}`), old = BM.kv.get(keys);
+      BM.kv.remove(keys);
+      return old;
     },
+    unstarred: (old) => BM.kv.set(old),
     // 收藏的图放进分组 up，空的就是移出分组。记下时间，几台电脑同步时后挪的算数；这台时钟慢了也要比上一次晚。
     moveStars(keys, up) {
       const got = BM.kv.get(keys.map((k) => `c:${k}`)), now = Date.now();
@@ -2133,7 +2149,7 @@ summary:hover{color:var(--fg)}
   const drop = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !LOCAL.includes(k)));
   // 一条一个键的数据：收藏、观看历史。head 是键的开头，when 取时间，load 和 line 是云端一行的读和写，stale 挑出该丢掉的。
   const keyed = ({ file, head, when, load, line, stale }) => ({
-    file, keys: new RegExp(`^${head}`),
+    file, when, keys: new RegExp(`^${head}`),
     norm: (d) => Object.fromEntries((Array.isArray(d) ? d : []).map(load)),
     read: () => BM.kv.get(keysOf(head)),
     empty: (d) => !Object.keys(d).length,
@@ -2246,6 +2262,62 @@ summary:hover{color:var(--fg)}
     // 观看历史跟着「看过的记录」那个开关走
     views: { ...keyed({ file: 'views.json', head: 'v:', when: (x) => x[0], load: ([k, ...x]) => [`v:${k}`, x], line: (k, x) => [k.slice(2), ...x], stale: (m) => BM.staleViews(m) }), v: 2, slow: true, by: 'seen' },
   };
+  // ---------- 导入备份 ----------
+  // 和本机的合在一起：备份里多的加进来，本机多的留着。同一条两边都有时，收藏和观看历史留时间晚的，关注和分组留本机的；
+  // 本机没放进分组、备份里放了的，照备份放进去。
+  // 单项设置听备份的。返回各新加了几条。
+  BM.mergeBackup = (d) => {
+    const n = {}, set = {}, arr = (k) => (Array.isArray(d[k]) ? d[k] : []);
+    const more = (k, id, ok) => { // 名单：只加本机没有的
+      const mine = get(k, []), had = new Set(mine.map(id)), add = arr(k).filter((x) => x && id(x) && ok(x) && !had.has(id(x)) && had.add(id(x)));
+      const put = new Map(k === 'subs' ? arr(k).filter((x) => x?.up).map((x) => [id(x), x]) : []), list = mine.map((x) => (!x.up && put.has(id(x)) ? { ...x, up: put.get(id(x)).up, pos: put.get(id(x)).pos } : x));
+      if (add.length || sig(list) !== sig(mine)) set[k] = [...list, ...add];
+      n[k] = add.length;
+    };
+    more('subs', LISTS.subs, (x) => x.host && x.state);
+    more('subGroups', LISTS.subGroups, (x) => x.name);
+    more('starGroups', LISTS.starGroups, (x) => x.name);
+    more('customSites', LISTS.customSites, (x) => x.engine);
+    if (arr('hubSites').length) set.hubSites = d.hubSites;
+    // 预设同名但内容不同：两个都留，备份里的改名
+    const plain = (x) => x.name.replace(/（\d+）$/, ''), mine = get('presets', []), all = [...mine];
+    for (const p of arr('presets')) if (p?.name && p.state && !all.some((x) => plain(x) === plain(p) && sig(x.state) === sig(p.state))) all.push(all.some((x) => x.name === p.name) ? rename(p, all) : p);
+    n.presets = all.length - mine.length;
+    if (n.presets) set.presets = all;
+    if (arr('history').length) { // 搜索历史没记时间，本机的排在前面
+      const got = new Set();
+      set.history = [...get('history', []), ...d.history].filter((x) => x && !got.has(sig(x.tags)) && got.add(sig(x.tags))).slice(0, 30);
+    }
+    for (const [name, head, ok] of [['stars', 'c:', (p) => p?.site && p.id && Array.isArray(p.tags)], ['views', 'v:', (x) => Array.isArray(x) && x.length > 10]]) {
+      const { when } = PARTS[name];
+      n[name] = 0;
+      for (const k in d) {
+        if (!k.startsWith(head) || !ok(d[k])) continue;
+        const old = GM_getValue(k);
+        if (!old || when(d[k]) > when(old)) set[k] = d[k];
+        else if (d[k].up && !old.up) set[k] = { ...old, up: d[k].up, movedAt: Math.max(Date.now(), when(old) + 1) };
+        n[name] += !old;
+      }
+    }
+    const { subs, ...rest } = set;
+    BM.kv.set(rest);
+    if (subs) BM.putSubs(subs);
+    if (set.customSites) BM.customSites = set.customSites;
+    for (const k of PLAIN) if (set[k]) BM.store.fire(k, set[k]);
+    BM.kv.remove(BM.staleViews(BM.kv.get(keysOf('v:'))));
+    BM.mergeSeen(Object.fromEntries(Object.entries(d).filter(([k]) => k.startsWith('seen:'))));
+    // 设置里的黑名单、常用标签、停用站点也是合并。本机还是默认的那几条不算本机加的。
+    const next = {}, cur = { ...BM.DEFAULTS, ...get('settings', {}) };
+    for (const [k, v] of Object.entries(d.settings || {})) {
+      if (!(k in BM.DEFAULTS) || k === 'creds') continue;
+      if (!SPLIT[k]) { next[k] = v; continue; }
+      const [cut, glue] = SPLIT[k], theirs = cut(v), skip = new Set([...theirs, ...cut(BM.DEFAULTS[k])]), own = cut(cur[k]).filter((x) => !skip.has(x));
+      next[k] = own.length ? glue([...theirs, ...own]) : v;
+    }
+    if (Object.keys(next).length) BM.saveSettings(next);
+    return n;
+  };
+
   const wrapUp = (p, d) => `{"app":"booru-mate","v":${typeof p.v === 'function' ? p.v(d) : p.v || 1},"data":${p.text(d)}}\n`;
   const unwrap = (p, text) => {
     let d;
@@ -2301,6 +2373,7 @@ summary:hover{color:var(--fg)}
   const cfgOf = () => { const c = get('sync', null), both = c?.log !== false; return c && { repo: c.repo, token: c.token, seen: c.seen ?? both, history: c.history ?? both }; };
   const state = () => ({ at: 0, ok: 0, err: '', fails: 0, sent: {}, pushed: {}, ...get('syncState', {}) });
   const patch = (o) => put('syncState', { ...state(), ...o });
+  BM.syncs = (name) => !!cfgOf()?.[name]; // 看过的记录、搜索历史有没有在同步
   const target = (c) => `github ${c.repo.toLowerCase()}`;
   const baseOf = (name, cfg) => { const b = get(`syncBase:${name}`, null); return b?.to === target(cfg) ? b : null; };
   const parts = (cfg) => Object.entries(PARTS).filter(([name, p]) => cfg[p.by || name] !== false);
@@ -2753,8 +2826,19 @@ summary:hover{color:var(--fg)}
       this.presetCount = list.length;
       this.presets.replaceChildren(...list.map((p) => h('span', { class: 'pre' },
         h('button', { type: 'button', title: `预设：${p.state.tags?.join(' ') || '仅筛选条件，保留当前标签'}`, onclick: () => app.setState({ ...BM.expand(p.state), tags: p.state.tags?.length ? p.state.tags : app.state.tags }) }, icon('mark', 11), p.name),
-        h('button', { class: 'x', type: 'button', 'aria-label': `删除预设 ${p.name}`, onclick: async () => { await BM.store.set('presets', list.filter((x) => x !== p)); this.renderPresets(); } }, '×'))));
+        h('button', { class: 'x', type: 'button', 'aria-label': `删除预设 ${p.name}`, onclick: () => this.dropPreset(p) }, '×'))));
       this.renderPinned();
+    }
+    async dropPreset(p) {
+      const list = await BM.store.get('presets', []), at = list.findIndex((x) => x.name === p.name), gone = list[at];
+      if (!gone) return this.renderPresets();
+      await BM.store.set('presets', list.filter((x) => x !== gone));
+      this.renderPresets();
+      this.app.toast(`已删除预设「${gone.name}」`, false, '', { label: '撤销', run: async () => {
+        const now = await BM.store.get('presets', []);
+        if (!now.some((x) => x.name === gone.name)) await BM.store.set('presets', now.toSpliced(at, 0, gone));
+        this.renderPresets();
+      } });
     }
     askPreset() {
       const { app } = this, i = h('input', { type: 'text', placeholder: '预设名称，回车保存', 'aria-label': '预设名称' });
@@ -3753,15 +3837,34 @@ summary:hover{color:var(--fg)}
       BM.act.seen(p.site, p.id);
       if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this); else this.grid.refresh(p); // 当场变淡
     }
+    allStarred(posts) { return posts.length > 0 && posts.every((p) => this.starred.has(p.key)); }
+    // 有没收藏的就收藏它们，已经收藏的不动；全都收藏过了才是取消。
     async star(posts) {
-      const add = posts.some((p) => !this.starred.has(p.key));
+      if (this.allStarred(posts)) return this.unstar(posts);
+      const fresh = posts.filter((p) => !this.starred.has(p.key));
       try {
-        if (add) for (const p of posts) if (p.partial) await this.source.resolve(p);
-        BM.act.star(add, posts.map(BM.packPost));
+        for (const p of fresh) if (p.partial) await this.source.resolve(p);
+        BM.act.star(true, fresh.map(BM.packPost));
       } catch (e) { return this.toast(e.message, true); }
-      for (const p of posts) { add ? this.starred.add(p.key) : this.starred.delete(p.key); this.grid.refresh(p); }
-      this.toast(add ? (posts.length > 1 ? `已收藏 ${posts.length} 张` : '已加入本地收藏') : '已从本地收藏移除', false, 'star');
-      if (!add) this.onUnstar?.(posts);
+      this.markStar(fresh, true);
+      this.toast(fresh.length > 1 ? `已收藏 ${fresh.length} 张` : '已加入本地收藏', false, 'star');
+    }
+    unstar(posts) {
+      const old = BM.act.star(false, posts);
+      this.markStar(posts, false);
+      const back = this.onUnstar?.(posts);
+      this.toast(`已取消收藏${posts.length > 1 ? ` ${posts.length} 张` : ''}`, false, '', { label: '撤销', run: () => {
+        BM.act.unstarred(old);
+        this.markStar(posts, true);
+        back?.();
+        this.toast(posts.length > 1 ? `已恢复 ${posts.length} 张收藏` : '已恢复收藏');
+      } });
+    }
+    markStar(posts, on) {
+      for (const p of posts) { on ? this.starred.add(p.key) : this.starred.delete(p.key); this.grid.refresh(p); }
+      this.pickBar(); // 「收藏」和「取消收藏」要跟着换
+      if (this.viewer.isOpen) this.viewer.renderSide();
+      this.onStar?.();
     }
     async siteFav(p) {
       try { this.toast(await BM.engineOf(this.site).favorite(this.site, p.id)); } catch (e) { this.toast(e.message, true); }
@@ -3823,7 +3926,7 @@ summary:hover{color:var(--fg)}
       const all = () => (n === this.visible.length ? (this.picked.clear(), this.grid.refreshAll(), this.pickBar()) : this.pickMany(this.visible));
       const zip = b('down', '打包 zip', () => this.download(get(), true)), one = b(BM.dlFolders() ? 'down' : null, '逐张下载', () => this.download(get()));
       this.bar = h('div', { class: 'pickbar' }, h('b', {}, n ? `已选 ${n} 张` : '点击图片选择，按住 Shift 连选'), b(null, n && n === this.visible.length ? '全不选' : '全选', all),
-        ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', '收藏', () => this.star(get())), this.moveTo && b('folder', '移到分组', (e) => this.moveTo(get(), e.currentTarget)), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
+        ...(BM.dlFolders() ? [one, zip] : [zip, one]), b('star', this.allStarred(get()) ? '取消收藏' : '收藏', () => this.star(get())), this.moveTo && b('folder', '移到分组', (e) => this.moveTo(get(), e.currentTarget)), b('copy', '复制链接', () => this.copy(get().map((p) => p.url).join('\n'))),
         h('button', { type: 'button', 'aria-label': '退出多选', onclick: () => this.setPicking(false) }, icon('close', 15)));
       this.overlay.append(this.bar);
     }
@@ -3868,13 +3971,14 @@ summary:hover{color:var(--fg)}
     copy(t) {
       navigator.clipboard.writeText(t).catch(() => { if (typeof GM_setClipboard !== 'function') throw 0; GM_setClipboard(t); }).then(() => this.toast('已复制'), () => this.toast('无法写入剪贴板', true));
     }
-    toast(t, bad, slot) {
+    // act：提示里带的按钮 {label, run}，比如「撤销」，这种提示多留一会儿。
+    toast(t, bad, slot, act) {
       const old = slot && this.toasts.querySelector(`[data-slot=${slot}]`);
-      const el = h('div', { class: `toast${bad ? ' bad' : ''}`, dataset: slot ? { slot } : {} }, t);
+      const el = h('div', { class: `toast${bad ? ' bad' : ''}`, dataset: slot ? { slot } : {} }, t, act && h('button', { type: 'button', onclick: () => { BM.drop(el); act.run(); } }, act.label));
       old ? old.replaceWith(el) : this.toasts.append(el);
       this.overlay.append(this.toasts);
       while (this.toasts.children.length > 3) BM.drop(this.toasts.firstChild);
-      setTimeout(() => BM.drop(el), bad ? 5000 : 2400);
+      setTimeout(() => BM.drop(el), act ? 8000 : bad ? 5000 : 2400);
     }
     menu(anchor, items, extra) {
       this.closeMenu();
@@ -4387,14 +4491,10 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       // 删除要点两下，免得手滑。第一下定好删哪些，第二下就删这些。
       const some = Object.keys(BM.compact({ ...cond, order: '' })).length, what = some ? '删除筛选结果' : sel ? `删除${label(sel)}的记录` : '清空历史';
       let gone;
-      const del = h('button', { type: 'button', disabled: !n, onclick: () => {
-        if (gone) return wipe(gone);
-        const sure = shown().filter((p) => BM.viewSure(p, cond));
-        if (!sure.length) return app().toast('这些图片缺少尺寸或分级信息，无法按条件删除', true);
-        gone = sure;
-        del.textContent = `确定删除 ${gone.length} 条？`;
-        setTimeout(() => { gone = null; del.textContent = what; }, 4000);
-      } }, what);
+      const del = BM.twice(what, () => {
+        gone = shown().filter((p) => BM.viewSure(p, cond));
+        return gone.length ? `确定删除 ${gone.length} 条？` : void app().toast('这些图片缺少尺寸或分级信息，无法按条件删除', true);
+      }, () => wipe(gone), { disabled: !n });
       bar.replaceChildren(h('span', { class: 'dim small' }, '最多保留 5000 张'), del);
     }
     return {
@@ -4493,7 +4593,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   function wall(m, state) {
     main.replaceChildren(wrap);
     if (!app) {
-      app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: () => mode === 'stars' && app.search(true) });
+      app = new BM.App({ source: multi(), state: state || BM.emptyState(), onUrl: (st) => saveHash(st), onUnstar: () => { const again = () => mode === 'stars' && app.search(true); again(); return again; } });
       document.documentElement.append(app.ovHost);
       pbox.append(app.panel.host);
       app.onForget = views.forget;
@@ -4591,17 +4691,19 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const file = h('input', { type: 'file', accept: '.json', hidden: true, onchange: async () => {
       try {
         const d = JSON.parse(await file.files[0].text());
-        if (d.app !== 'booru-mate') throw new Error('不是 Booru Mate 导出的文件');
-        const keep = Object.fromEntries(Object.entries(d.data).filter(([k]) => /^(settings|presets|subs|history|subGroups|starGroups|c:.+|v:.+)$/.test(k)));
-        BM.mergeSeen(Object.fromEntries(Object.entries(d.data).filter(([k]) => k.startsWith('seen:')))); // 看过的记录是并进来，不是换掉
-        if (keep.settings) { keep.settings = { ...keep.settings, creds: BM.settings.creds }; BM.stampSettings(Object.keys(keep.settings)); }
-        BM.kv.set(keep);
-        msg.textContent = `已导入 ${Object.keys(keep).filter((k) => k.startsWith('c:')).length} 张收藏及其他数据，刷新后生效`;
+        if (d?.app !== 'booru-mate') throw new Error('不是 Booru Mate 导出的文件');
+        const n = BM.mergeBackup(d.data || {}), add = [['stars', '张收藏'], ['subs', '个关注'], ['presets', '个预设'], ['views', '条观看历史']].filter(([k]) => n[k]).map(([k, t]) => `${n[k]} ${t}`);
+        if (n.subGroups + n.starGroups) add.push(`${n.subGroups + n.starGroups} 个分组`);
+        if (n.customSites) add.push(`${n.customSites} 个自定义站点`);
+        msg.textContent = `导入完成，${add.length ? `新增 ${add.join('、')}` : '没有新增内容'}。刷新页面后生效`;
       } catch (e) { msg.textContent = `导入失败：${e.message}`; }
+      file.value = ''; // 同一个文件可以再选一次
     } });
     box.append(...BM.syncBox(F));
-    const msg = h('span', { class: 'dim' });
-    box.append(h('h2', {}, '备份'), h('div', { class: 'acts' },
+    const msg = h('span', { class: 'dim', role: 'status' });
+    // 开着同步时，清空也会传到其他设备
+    const wipe = (label, kind, run, done) => BM.twice(label, () => (BM.syncs(kind) ? '确定清除？其他设备将同步清除' : '确定清除？'), () => { run(); msg.textContent = done; });
+    box.append(h('h2', {}, '备份'), h('p', {}, '导入的内容将与本机数据合并，不会删除本机的收藏、关注、分组和预设。显示、下载等单项设置以备份为准。'), h('div', { class: 'acts' },
       h('button', { type: 'button', onclick: async () => {
         const all = BM.kv.get(null);
         for (const k in all) if (/^(trCache|trPause|subsAt|setAt|groupsShut|clear\w+|sync.*|f:.+)$/.test(k)) delete all[k]; // 能重新查到的、同步用的令牌都不进备份
@@ -4609,8 +4711,8 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
         BM.saveBlob(new Blob([JSON.stringify({ app: 'booru-mate', at: new Date().toISOString(), data: all })], { type: 'application/json' }), `booru-mate-${BM.fmtDate(Date.now())}.json`);
         msg.textContent = '已导出（不含 API 密钥）';
       } }, '导出收藏和设置'), h('button', { type: 'button', onclick: () => file.click() }, '导入'), file,
-      h('button', { type: 'button', onclick: () => { BM.clearSeen(); msg.textContent = '已清除看过记录和观看历史'; } }, '清除看过记录和观看历史'),
-      h('button', { type: 'button', onclick: () => { BM.clearHistory(); msg.textContent = '已清除搜索历史'; } }, '清除搜索历史'), msg));
+      wipe('清除看过记录和观看历史', 'seen', BM.clearSeen, '已清除看过记录和观看历史'),
+      wipe('清除搜索历史', 'history', BM.clearHistory, '已清除搜索历史'), msg));
   }
 
   // ---------- 切换 ----------
