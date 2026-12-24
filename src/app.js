@@ -71,6 +71,7 @@
 
     // ---------- 设置 ----------
     async savePref(p, quiet) {
+      if ('seen' in p) p = { logViews: BM.settings.logViews, ...p }; // 一起存下，和旧版本选的「不标记」区分开
       await BM.saveSettings(p);
       if (p.seen === 'hide') { this.seenBefore = new Set(this.seen); this.reveal = false; } // 手动选了「隐藏」：已经变淡的也一起隐藏，之后新看的仍先变淡
       if (quiet) return;
@@ -293,10 +294,10 @@
     // noSeen：本地收藏和观看历史里的图本来就多半看过，「看过」的淡化、隐藏在这两页都不起效。
     faded(p) { return BM.settings.seen !== 'off' && !this.noSeen && this.isSeen(p); }
     // plain 是观看历史页：不去重；在里面翻看也不算新看的，不然时间就乱了。
-    logView(p) { if (BM.settings.seen !== 'off' && !this.plain) BM.act.view(p); }
+    logView(p) { if (BM.settings.logViews && !this.plain) BM.act.view(p); }
     markSeen(p) {
       this.logView(p);
-      if (BM.settings.seen === 'off' || this.plain || this.isSeen(p)) return;
+      if ((BM.settings.seen === 'off' && !BM.settings.logViews) || this.plain || this.isSeen(p)) return; // 不标记也记下，改回淡化时还认得
       this.seen.add(p.key);
       BM.act.seen(p.site, p.id);
       if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this); else this.grid.refresh(p); // 当场变淡

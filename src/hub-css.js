@@ -26,7 +26,7 @@ a{color:var(--acc)}
 .sub:hover .nm{background:var(--ctl)}.sub .nm[aria-pressed=true]{background:var(--acc);color:var(--on)}.sub .nm[aria-pressed=true] span{color:inherit}
 .sub .ic{width:26px;height:28px;padding:0;background:none;color:var(--dim);opacity:0}.sub:hover .ic,.sub .ic:focus-visible{opacity:1}.sub .ic:hover{color:var(--fg);background:var(--ctl2)}
 .sub .why{flex-basis:100%;font-size:12px;color:#d9443f;padding:0 7px 4px}
-.feedbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px}.feedbar .dim{margin:0 auto 0 6px}
+.feedbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px}.feedbar .dim{margin:0 auto 0 6px}.feedbar .ck{margin-left:6px}
 
 .sw{display:flex;align-items:center;gap:8px;cursor:pointer}
 

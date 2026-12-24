@@ -91,3 +91,11 @@ test('收藏页：默认最近收藏在前，能反过来；「时间」按收�
   assert.equal(src.own('mika')[0].name, 'mika'); assert.deepEqual(src.own('long_h').map((x) => x.name), ['long_hair']); assert.deepEqual(src.own('没有的'), []);
   assert.ok(src.own('初音').some((x) => x.name === 'hatsune_miku'));
 });
+test('「不标记」只管显示：以前选的仍不记录，现在选的照常记录', async () => {
+  const load = async (settings) => { mem = settings ? { settings } : {}; BM.settings = structuredClone(BM.DEFAULTS); await BM.loadSettings(); return BM.settings.logViews; };
+  assert.equal(await load(), true);
+  assert.equal(await load({ seen: 'dim' }), true);
+  assert.equal(await load({ seen: 'off' }), false, '旧版本选的'); assert.equal(mem.settings.logViews, false, '存下来，之后改成淡化也不会自己开始记');
+  assert.equal(await load({ seen: 'off', logViews: true }), true, '新版本选的');
+  BM.settings = structuredClone(BM.DEFAULTS);
+});

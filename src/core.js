@@ -99,7 +99,8 @@
     uiZh: true,
     tagZh: true,
     onlineZh: true,
-    seen: 'dim', // dim | hide | off
+    seen: 'dim', // dim | hide | off，只管怎么显示
+    logViews: true, // 记录观看历史
     sticky: false,
     stickyState: null,
     openIn: 'viewer', // viewer | page
@@ -146,7 +147,9 @@
     on(key, fn) { (hooks[key] ||= []).push(fn); if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(key, (k, old, val) => fn(val, old)); },
   };
   BM.loadSettings = async () => {
-    Object.assign(BM.settings, await BM.store.get('settings', {}));
+    const S = await BM.store.get('settings', {});
+    Object.assign(BM.settings, S);
+    if (S.seen === 'off' && !('logViews' in S)) await BM.saveSettings({ logViews: false }); // 0.3.31 以前「不标记」也表示不记录，那时选的沿用原意
     BM.customSites = await BM.store.get('customSites', []);
     return BM.settings;
   };

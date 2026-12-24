@@ -168,7 +168,7 @@
       const step = (d) => { app.savePref({ cols: Math.min(12, Math.max(1, app.grid.autoCols() + d)), colsAt: app.grid.width }); };
       this.syncs.push(() => { cols.textContent = BM.settings.cols ? app.grid.autoCols() : '自动'; });
       const now = () => { const S = BM.settings, l = S.layout === 'native' && !app.canNative ? 'masonry' : S.layout; return LAYOUT[l] + (l === 'native' ? '' : S.cols ? `，${app.grid.autoCols()} 列` : '，自动列数'); };
-      const seen = this.row('看过', this.set(this.pref('淡化', 'seen', 'dim', def), this.pref('隐藏', 'seen', 'hide', { ...def, title: '看过后淡化，刷新后隐藏' }), this.pref('不标记', 'seen', 'off', { ...def, title: '正常显示，且不再记录' })));
+      const seen = this.row('看过', this.set(this.pref('淡化', 'seen', 'dim', def), this.pref('隐藏', 'seen', 'hide', { ...def, title: '看过后淡化，刷新后隐藏' }), this.pref('不标记', 'seen', 'off', { ...def, title: '正常显示，仍记录观看历史' })));
       this.syncs.push(() => { seen.hidden = !!app.noSeen; }); // 收藏页里不起效，就不放出来
       return this.fold('显示', now,
         this.row('布局', this.set(this.pref('瀑布流', 'layout', 'masonry', def), this.pref('方格', 'layout', 'square', def), app.canNative && this.pref('原站', 'layout', 'native', { ...def, title: '使用站点原有排版' }))),

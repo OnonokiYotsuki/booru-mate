@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.30
+// @version      0.3.31
 // @author       booru-mate
 // @license      GPL-3.0-only
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
@@ -164,7 +164,8 @@ const NS = {}; // 不往页面上挂任何全局变量
     uiZh: true,
     tagZh: true,
     onlineZh: true,
-    seen: 'dim', // dim | hide | off
+    seen: 'dim', // dim | hide | off，只管怎么显示
+    logViews: true, // 记录观看历史
     sticky: false,
     stickyState: null,
     openIn: 'viewer', // viewer | page
@@ -211,7 +212,9 @@ const NS = {}; // 不往页面上挂任何全局变量
     on(key, fn) { (hooks[key] ||= []).push(fn); if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(key, (k, old, val) => fn(val, old)); },
   };
   BM.loadSettings = async () => {
-    Object.assign(BM.settings, await BM.store.get('settings', {}));
+    const S = await BM.store.get('settings', {});
+    Object.assign(BM.settings, S);
+    if (S.seen === 'off' && !('logViews' in S)) await BM.saveSettings({ logViews: false }); // 0.3.31 以前「不标记」也表示不记录，那时选的沿用原意
     BM.customSites = await BM.store.get('customSites', []);
     return BM.settings;
   };
@@ -2832,7 +2835,7 @@ summary:hover{color:var(--fg)}
       const step = (d) => { app.savePref({ cols: Math.min(12, Math.max(1, app.grid.autoCols() + d)), colsAt: app.grid.width }); };
       this.syncs.push(() => { cols.textContent = BM.settings.cols ? app.grid.autoCols() : '自动'; });
       const now = () => { const S = BM.settings, l = S.layout === 'native' && !app.canNative ? 'masonry' : S.layout; return LAYOUT[l] + (l === 'native' ? '' : S.cols ? `，${app.grid.autoCols()} 列` : '，自动列数'); };
-      const seen = this.row('看过', this.set(this.pref('淡化', 'seen', 'dim', def), this.pref('隐藏', 'seen', 'hide', { ...def, title: '看过后淡化，刷新后隐藏' }), this.pref('不标记', 'seen', 'off', { ...def, title: '正常显示，且不再记录' })));
+      const seen = this.row('看过', this.set(this.pref('淡化', 'seen', 'dim', def), this.pref('隐藏', 'seen', 'hide', { ...def, title: '看过后淡化，刷新后隐藏' }), this.pref('不标记', 'seen', 'off', { ...def, title: '正常显示，仍记录观看历史' })));
       this.syncs.push(() => { seen.hidden = !!app.noSeen; }); // 收藏页里不起效，就不放出来
       return this.fold('显示', now,
         this.row('布局', this.set(this.pref('瀑布流', 'layout', 'masonry', def), this.pref('方格', 'layout', 'square', def), app.canNative && this.pref('原站', 'layout', 'native', { ...def, title: '使用站点原有排版' }))),
@@ -3750,6 +3753,7 @@ summary:hover{color:var(--fg)}
 
     // ---------- 设置 ----------
     async savePref(p, quiet) {
+      if ('seen' in p) p = { logViews: BM.settings.logViews, ...p }; // 一起存下，和旧版本选的「不标记」区分开
       await BM.saveSettings(p);
       if (p.seen === 'hide') { this.seenBefore = new Set(this.seen); this.reveal = false; } // 手动选了「隐藏」：已经变淡的也一起隐藏，之后新看的仍先变淡
       if (quiet) return;
@@ -3972,10 +3976,10 @@ summary:hover{color:var(--fg)}
     // noSeen：本地收藏和观看历史里的图本来就多半看过，「看过」的淡化、隐藏在这两页都不起效。
     faded(p) { return BM.settings.seen !== 'off' && !this.noSeen && this.isSeen(p); }
     // plain 是观看历史页：不去重；在里面翻看也不算新看的，不然时间就乱了。
-    logView(p) { if (BM.settings.seen !== 'off' && !this.plain) BM.act.view(p); }
+    logView(p) { if (BM.settings.logViews && !this.plain) BM.act.view(p); }
     markSeen(p) {
       this.logView(p);
-      if (BM.settings.seen === 'off' || this.plain || this.isSeen(p)) return;
+      if ((BM.settings.seen === 'off' && !BM.settings.logViews) || this.plain || this.isSeen(p)) return; // 不标记也记下，改回淡化时还认得
       this.seen.add(p.key);
       BM.act.seen(p.site, p.id);
       if (this.native) this.onNative?.(this.posts, new Set(this.visible.map((x) => x.id)), this); else this.grid.refresh(p); // 当场变淡
@@ -4211,7 +4215,7 @@ a{color:var(--acc)}
 .sub:hover .nm{background:var(--ctl)}.sub .nm[aria-pressed=true]{background:var(--acc);color:var(--on)}.sub .nm[aria-pressed=true] span{color:inherit}
 .sub .ic{width:26px;height:28px;padding:0;background:none;color:var(--dim);opacity:0}.sub:hover .ic,.sub .ic:focus-visible{opacity:1}.sub .ic:hover{color:var(--fg);background:var(--ctl2)}
 .sub .why{flex-basis:100%;font-size:12px;color:#d9443f;padding:0 7px 4px}
-.feedbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px}.feedbar .dim{margin:0 auto 0 6px}
+.feedbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px}.feedbar .dim{margin:0 auto 0 6px}.feedbar .ck{margin-left:6px}
 
 .sw{display:flex;align-items:center;gap:8px;cursor:pointer}
 
@@ -4681,9 +4685,10 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     };
     function draw() {
       const l = hits(), n = shown().length;
+      const log = h('label', { class: 'ck' }, h('input', { type: 'checkbox', checked: BM.settings.logViews, onchange: (e) => app().savePref({ logViews: e.target.checked }, true) }), '记录观看历史');
       if (!all.length) {
-        list.replaceChildren(h('p', { class: 'dim' }, BM.settings.seen === 'off' ? '「看过」已设为「不标记」，因此未记录。可在图站面板中改为「淡化」或「隐藏」。' : '暂无观看历史'));
-        return bar.replaceChildren();
+        list.replaceChildren(h('p', { class: 'dim' }, '暂无观看历史'));
+        return bar.replaceChildren(log);
       }
       list.replaceChildren(row('', '全部', l.length), ...BM.viewGroups(l).map(([d, c]) => row(d, label(d), c)));
       // 删除要点两下，免得手滑。第一下定好删哪些，第二下就删这些。
@@ -4693,7 +4698,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
         gone = shown().filter((p) => BM.viewSure(p, cond));
         return gone.length ? `确定删除 ${gone.length} 条？` : void app().toast('这些图片缺少尺寸或分级信息，无法按条件删除', true);
       }, () => wipe(gone), { disabled: !n });
-      bar.replaceChildren(h('span', { class: 'dim small' }, '最多保留 5000 张'), del);
+      bar.replaceChildren(log, h('span', { class: 'dim small' }, '最多保留 5000 张'), del);
     }
     return {
       side, bar, source: new BM.ViewSource(async (state) => { cond = state; aim(); return shown(); }, BM.http, (q) => BM.viewFind(BM.viewNames(all), q)),

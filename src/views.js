@@ -73,9 +73,10 @@
     };
     function draw() {
       const l = hits(), n = shown().length;
+      const log = h('label', { class: 'ck' }, h('input', { type: 'checkbox', checked: BM.settings.logViews, onchange: (e) => app().savePref({ logViews: e.target.checked }, true) }), '记录观看历史');
       if (!all.length) {
-        list.replaceChildren(h('p', { class: 'dim' }, BM.settings.seen === 'off' ? '「看过」已设为「不标记」，因此未记录。可在图站面板中改为「淡化」或「隐藏」。' : '暂无观看历史'));
-        return bar.replaceChildren();
+        list.replaceChildren(h('p', { class: 'dim' }, '暂无观看历史'));
+        return bar.replaceChildren(log);
       }
       list.replaceChildren(row('', '全部', l.length), ...BM.viewGroups(l).map(([d, c]) => row(d, label(d), c)));
       // 删除要点两下，免得手滑。第一下定好删哪些，第二下就删这些。
@@ -85,7 +86,7 @@
         gone = shown().filter((p) => BM.viewSure(p, cond));
         return gone.length ? `确定删除 ${gone.length} 条？` : void app().toast('这些图片缺少尺寸或分级信息，无法按条件删除', true);
       }, () => wipe(gone), { disabled: !n });
-      bar.replaceChildren(h('span', { class: 'dim small' }, '最多保留 5000 张'), del);
+      bar.replaceChildren(log, h('span', { class: 'dim small' }, '最多保留 5000 张'), del);
     }
     return {
       side, bar, source: new BM.ViewSource(async (state) => { cond = state; aim(); return shown(); }, BM.http, (q) => BM.viewFind(BM.viewNames(all), q)),
