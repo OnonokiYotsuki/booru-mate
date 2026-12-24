@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.29
+// @version      0.3.30
 // @author       booru-mate
 // @license      GPL-3.0-only
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
@@ -157,6 +157,7 @@ const NS = {}; // 不往页面上挂任何全局变量
   BM.DEFAULTS = {
     layout: 'masonry', // masonry | square | native
     cols: 0, // 0 = 按宽度自动
+    colsAt: 0, // 选定列数时图墙有多宽。换了宽度就按比例增减
     quality: 'auto', // auto | low | high
     infinite: true,
     limit: 40,
@@ -181,6 +182,13 @@ const NS = {}; // 不往页面上挂任何全局变量
     disabled: {}, // host -> true
   };
   BM.settings = structuredClone(BM.DEFAULTS);
+  // 图墙这么宽时排几列。full 是窗口最大化时图墙的宽度，0.3.30 以前选的列数没记宽度，就当是在那时选的。
+  BM.colsFor = (w, { cols, colsAt } = {}, full = w) => {
+    const auto = (x) => Math.min(10, Math.max(2, x / 235));
+    if (!cols) return Math.round(auto(w));
+    const at = colsAt || (full < 700 ? 1400 : full); // 手机上没有宽度可参照，按电脑上选的算
+    return Math.min(Math.max(12, cols), Math.max(Math.min(2, cols), Math.round((cols * auto(w)) / auto(at))));
+  };
 
   // 油猴的存储所有站点共用，每次打开页面都会整份载入，所以别往里塞大块数据。
   BM.kv = {
@@ -1577,7 +1585,7 @@ summary:hover{color:var(--fg)}
 .bar .stat .lost{color:color-mix(in srgb,#e0322d 72%,var(--fg))}
 .wall{display:flex;gap:var(--gap,8px);align-items:flex-start;min-height:60px}
 .col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:var(--gap,8px)}
-.card{position:relative;display:block;border-radius:5px;overflow:hidden;background:var(--ctl);content-visibility:auto;contain-intrinsic-size:auto 240px;outline-offset:-3px}
+.card{position:relative;display:block;border-radius:5px;overflow:hidden;background:var(--ctl);content-visibility:auto;contain-intrinsic-size:0 auto 240px;outline-offset:-3px}
 .card>a{display:block}
 .card img,.card video{display:block;width:100%;height:auto;object-fit:cover}
 .wall.sq .card,.wall.sq .card>a{aspect-ratio:1}.wall.sq .card img,.wall.sq .card video{height:100%}
@@ -2820,10 +2828,10 @@ summary:hover{color:var(--fg)}
         return h('label', { class: 'ck' }, c, label);
       };
       const def = { class: 'def' }, LAYOUT = { masonry: '瀑布流', square: '方格', native: '原站' };
-      const cols = h('output', { title: '双击恢复自动', ondblclick: () => app.savePref({ cols: 0 }) });
-      const step = (d) => { const cur = BM.settings.cols || app.grid.cols; app.savePref({ cols: Math.min(12, Math.max(1, cur + d)) }); };
-      this.syncs.push(() => { cols.textContent = BM.settings.cols || '自动'; });
-      const now = () => { const S = BM.settings, l = S.layout === 'native' && !app.canNative ? 'masonry' : S.layout; return LAYOUT[l] + (l === 'native' ? '' : S.cols ? `，${S.cols} 列` : '，自动列数'); };
+      const cols = h('output', { title: '随窗口宽度增减。双击恢复自动', ondblclick: () => app.savePref({ cols: 0, colsAt: 0 }) });
+      const step = (d) => { app.savePref({ cols: Math.min(12, Math.max(1, app.grid.autoCols() + d)), colsAt: app.grid.width }); };
+      this.syncs.push(() => { cols.textContent = BM.settings.cols ? app.grid.autoCols() : '自动'; });
+      const now = () => { const S = BM.settings, l = S.layout === 'native' && !app.canNative ? 'masonry' : S.layout; return LAYOUT[l] + (l === 'native' ? '' : S.cols ? `，${app.grid.autoCols()} 列` : '，自动列数'); };
       const seen = this.row('看过', this.set(this.pref('淡化', 'seen', 'dim', def), this.pref('隐藏', 'seen', 'hide', { ...def, title: '看过后淡化，刷新后隐藏' }), this.pref('不标记', 'seen', 'off', { ...def, title: '正常显示，且不再记录' })));
       this.syncs.push(() => { seen.hidden = !!app.noSeen; }); // 收藏页里不起效，就不放出来
       return this.fold('显示', now,
@@ -3095,13 +3103,28 @@ summary:hover{color:var(--fg)}
       this.wall.addEventListener('mouseover', (e) => this.hover(e));
     }
 
+    get width() { return this.host.clientWidth || 900; }
     autoCols() {
-      const w = this.host.clientWidth || 900;
-      return BM.settings.cols || Math.min(10, Math.max(2, Math.round(w / 235)));
+      const w = this.width;
+      return BM.colsFor(w, BM.settings, w + Math.max(0, screen.availWidth - innerWidth));
     }
     fit() {
       if (!this.host.clientWidth || BM.settings.layout === 'native') return;
+      const { at, width } = this, moved = this.fitW !== width;
+      this.fitW = width;
       if (this.autoCols() !== this.cols || !this.colEls.length) this.render(this.list, true);
+      const r = moved && at && this.cards.get(at.p.key)?.getBoundingClientRect();
+      if (r?.height) { scrollBy(0, r.top + at.f * r.height - at.y); this.fitY = scrollY; }
+      if (BM.settings.cols) this.app.panel.sync(); // 面板上显示的是眼下的列数
+    }
+
+    // 记住这张图停在哪（屏幕上 y 处是它的几分之几），改了窗口宽度后还停在那里。宽度变了还没重排时不记，那时图已经挤歪了。
+    pin(p, y) {
+      if (this.width !== this.fitW) return;
+      if (this.wall.getBoundingClientRect().top >= 0) { this.at = null; return; } // 还没往下翻
+      if (this.at && Math.abs(scrollY - this.fitY) < 2) return; // 是重排时自己滚的，仍认原来那张，连着改几次也不会漂走
+      const r = this.cards.get(p.key).getBoundingClientRect();
+      this.at = { p, y, f: (y - r.top) / r.height };
     }
 
     // 前面没变的图原样留着，只重排从第一处不同开始的部分，滚动位置和已加载的图都不动。
@@ -3110,7 +3133,7 @@ summary:hover{color:var(--fg)}
       const square = BM.settings.layout === 'square';
       let k = 0;
       if (!force && cols === this.cols && square === this.square && this.colEls.length) while (k < old.length && k < list.length && old[k] === list[k]) k++;
-      this.px = ((this.host.clientWidth || 900) / cols) * (globalThis.devicePixelRatio || 1);
+      this.px = (this.width / cols) * (globalThis.devicePixelRatio || 1);
       this.list = list;
       if (!k) {
         this.cols = cols; this.square = square;
@@ -3681,7 +3704,7 @@ summary:hover{color:var(--fg)}
       BM.store.on('settings', (v) => { // 别的标签页改了设置
         const old = { ...BM.settings };
         Object.assign(BM.settings, v);
-        if (['blacklist', 'blackMode', 'layout', 'cols', 'seen', 'dedupe'].some((k) => old[k] !== BM.settings[k])) this.applyPref();
+        if (['blacklist', 'blackMode', 'layout', 'cols', 'colsAt', 'seen', 'dedupe'].some((k) => old[k] !== BM.settings[k])) this.applyPref();
         this.panel.sync();
       });
       BM.store.on('presets', () => this.panel.renderPresets());
@@ -3737,9 +3760,11 @@ summary:hover{color:var(--fg)}
     }
     applyPref() {
       const native = BM.settings.layout === 'native' && this.canNative;
-      if (native !== this.wasNative) { this.wasNative = native; this.onLayout?.(native); }
-      if (!native) { this.grid.cards.clear(); this.grid.render([], true); }
-      this.refilter();
+      const draw = () => { if (!native) { this.grid.cards.clear(); this.grid.render([], true); } this.refilter(); };
+      if (native === this.wasNative) return this.keepPlace(draw);
+      this.wasNative = native;
+      this.onLayout?.(native);
+      draw();
     }
 
     // ---------- 查询 ----------
@@ -4125,7 +4150,7 @@ summary:hover{color:var(--fg)}
 
     // 滚远了以后，把整个面板挪进左侧抽屉；关掉再放回原位。
     toggleDrawer(focus) {
-      if (this.drawer) { this.home.replaceWith(this.panel.host); BM.drop(this.drawer); BM.drop(this.scrim); this.drawer = null; this.trim(); return; }
+      if (this.drawer) { this.home.replaceWith(this.panel.host); BM.drop(this.drawer); BM.drop(this.scrim); this.drawer = null; this.trim(); setTimeout(() => this.markPanel?.(), 100); return; }
       this.home = h('div', { style: { height: this.panel.host.offsetHeight + 'px' } });
       if (this.panel.host.isConnected) this.panel.host.replaceWith(this.home);
       this.scrim = h('div', { class: 'scrim', onclick: () => this.toggleDrawer() });
@@ -4140,7 +4165,7 @@ summary:hover{color:var(--fg)}
     watchPanel() {
       const small = matchMedia('(max-width:820px)');
       let seen = false;
-      const mark = () => { if (!this.drawer) this.grid.fBtn.hidden = seen && !(this.brief && small.matches); };
+      const mark = this.markPanel = () => { if (!this.drawer) this.grid.fBtn.hidden = seen && !(this.brief && small.matches); };
       new IntersectionObserver(([e]) => { seen = e.isIntersecting; mark(); }).observe(this.panel.host);
       small.addEventListener('change', mark);
       this.trim();
@@ -4150,7 +4175,7 @@ summary:hover{color:var(--fg)}
         // 多试几个点：一个点可能正好落在图和图的缝隙里。
         const r = this.grid.host.getBoundingClientRect();
         let p;
-        for (const [fx, y] of [[0.5, 160], [0.45, 190], [0.3, 240], [0.7, 300]]) if ((p = this.grid.root.elementFromPoint(r.left + r.width * fx, Math.min(innerHeight - 5, y))?.closest?.('.card')?._post)) break;
+        for (const [fx, y] of [[0.5, 160], [0.45, 190], [0.3, 240], [0.7, 300]]) if ((p = this.grid.root.elementFromPoint(r.left + r.width * fx, Math.min(innerHeight - 5, y))?.closest?.('.card')?._post)) { this.grid.pin(p, Math.min(innerHeight - 5, y)); break; }
         if (p?._page && p._page !== this.viewPage) { this.viewPage = p._page; this.grid.status(); this.onUrl(this.state, this.plan, p._page, true); }
       }, 250), { passive: true });
     }
@@ -5044,10 +5069,17 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       return hit ? neg + hit.name : t;
     })) };
 
-    const side = narrow && document.querySelector(e.dom.side || 'no-side');
-    const natives = [...new Set([...(side ? [side] : []), ...e.dom.native.flatMap((s) => [...document.querySelectorAll(s)]), anchor])];
-    BM.addCss(document, `${e.dom.css}\n[data-bm-off]{display:none!important}${side ? '\n#post-list,#container{display:block!important}#post-list .content{margin:0!important;width:auto!important;float:none!important;padding:0 6px!important}' : ''}`);
+    const side = document.querySelector(e.dom.side || 'no-side'), small = matchMedia('(max-width:760px)');
+    const natives = [...new Set([...(narrow && side ? [side] : []), ...e.dom.native.flatMap((s) => [...document.querySelectorAll(s)]), anchor])];
+    BM.addCss(document, `${e.dom.css}\n[data-bm-off]{display:none!important}\nhtml[data-bm-slim] :is(#post-list,#container){display:block!important}html[data-bm-slim] #post-list .content{margin:0!important;width:auto!important;float:none!important;padding:0 6px!important}`);
     const off = (els, on) => { for (const x of els) x.toggleAttribute('data-bm-off', on); };
+    // 窗口缩窄后侧栏放不下，藏起来，面板从「筛选」打开；拉宽后恢复。打开时就窄的，侧栏一直藏着。
+    const slim = () => {
+      if (!side) return;
+      const on = narrow || (small.matches && !app.native);
+      root.toggleAttribute('data-bm-slim', on);
+      if (!narrow) off([side], on);
+    };
     // 图墙上方原站自己的一行（Danbooru 的「图片、尺寸、⋯」）管不到图墙，藏掉。搜单个标签时里面有画师资料或百科，只留这个；换了标签就过期了，整行藏掉。
     const trimHead = (native, tags = list.state.tags) => {
       const hd = e.dom.head, row = hd && $(hd.row);
@@ -5074,6 +5106,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
         trimHead(native, app.state.tags);
         app.grid.host.hidden = false;
         app.grid.wall.hidden = app.grid.tail.hidden = native;
+        slim();
         if (!native && app.booted) app.search(true);
       },
       onNativeSearch: (st, plan) => location.assign(source.url(st, plan, 1)),
@@ -5093,6 +5126,8 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       slot.before(app.panel.host);
       off(e.dom.hide.map($).filter(Boolean), true);
     } else app.grid.fBtn.hidden = false;
+    slim();
+    small.addEventListener('change', slim);
 
     // 第一屏：原站的列表已经藏住了。它的图就是要搜的内容时，先拿来排好，数据到了原地补全；拿不到就等数据，超过 1.5 秒才出加载提示。
     const native = BM.settings.layout === 'native', box = app.grid.host;

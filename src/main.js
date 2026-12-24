@@ -130,10 +130,17 @@
       return hit ? neg + hit.name : t;
     })) };
 
-    const side = narrow && document.querySelector(e.dom.side || 'no-side');
-    const natives = [...new Set([...(side ? [side] : []), ...e.dom.native.flatMap((s) => [...document.querySelectorAll(s)]), anchor])];
-    BM.addCss(document, `${e.dom.css}\n[data-bm-off]{display:none!important}${side ? '\n#post-list,#container{display:block!important}#post-list .content{margin:0!important;width:auto!important;float:none!important;padding:0 6px!important}' : ''}`);
+    const side = document.querySelector(e.dom.side || 'no-side'), small = matchMedia('(max-width:760px)');
+    const natives = [...new Set([...(narrow && side ? [side] : []), ...e.dom.native.flatMap((s) => [...document.querySelectorAll(s)]), anchor])];
+    BM.addCss(document, `${e.dom.css}\n[data-bm-off]{display:none!important}\nhtml[data-bm-slim] :is(#post-list,#container){display:block!important}html[data-bm-slim] #post-list .content{margin:0!important;width:auto!important;float:none!important;padding:0 6px!important}`);
     const off = (els, on) => { for (const x of els) x.toggleAttribute('data-bm-off', on); };
+    // 窗口缩窄后侧栏放不下，藏起来，面板从「筛选」打开；拉宽后恢复。打开时就窄的，侧栏一直藏着。
+    const slim = () => {
+      if (!side) return;
+      const on = narrow || (small.matches && !app.native);
+      root.toggleAttribute('data-bm-slim', on);
+      if (!narrow) off([side], on);
+    };
     // 图墙上方原站自己的一行（Danbooru 的「图片、尺寸、⋯」）管不到图墙，藏掉。搜单个标签时里面有画师资料或百科，只留这个；换了标签就过期了，整行藏掉。
     const trimHead = (native, tags = list.state.tags) => {
       const hd = e.dom.head, row = hd && $(hd.row);
@@ -160,6 +167,7 @@
         trimHead(native, app.state.tags);
         app.grid.host.hidden = false;
         app.grid.wall.hidden = app.grid.tail.hidden = native;
+        slim();
         if (!native && app.booted) app.search(true);
       },
       onNativeSearch: (st, plan) => location.assign(source.url(st, plan, 1)),
@@ -179,6 +187,8 @@
       slot.before(app.panel.host);
       off(e.dom.hide.map($).filter(Boolean), true);
     } else app.grid.fBtn.hidden = false;
+    slim();
+    small.addEventListener('change', slim);
 
     // 第一屏：原站的列表已经藏住了。它的图就是要搜的内容时，先拿来排好，数据到了原地补全；拿不到就等数据，超过 1.5 秒才出加载提示。
     const native = BM.settings.layout === 'native', box = app.grid.host;

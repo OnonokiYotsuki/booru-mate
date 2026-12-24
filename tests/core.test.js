@@ -275,3 +275,13 @@ test('聚合：没给结果的站连同原因一起交出来，别的站照常',
   const r = await src.page(await src.plan(st({ tags: ['a'] })), 1);
   assert.deepEqual([r.posts.length, r.lost.map((x) => [x.site.host, x.why]), r.more], [1, [['konachan.net', '需要人机验证']], false]);
 });
+
+test('列数随宽度增减', () => {
+  const c = BM.colsFor, six = { cols: 6, colsAt: 1500 };
+  assert.deepEqual([350, 750, 1100, 1500, 3000].map((w) => c(w)), [2, 3, 5, 6, 10], '自动');
+  assert.deepEqual([350, 750, 1100, 1480, 1500, 1520].map((w) => c(w, six)), [2, 3, 4, 6, 6, 6], '选定的列数按比例增减，差一个滚动条不变');
+  for (let n = 1; n <= 12; n++) for (const w of [350, 800, 1500, 2600]) assert.equal(c(w, { cols: n, colsAt: w }), n, '选的时候是几列就是几列');
+  assert.equal(c(1500, { cols: 3, colsAt: 750 }), 6, '窗口拉宽后变多');
+  assert.equal(c(350, { cols: 1, colsAt: 350 }), 1); assert.equal(c(1500, { cols: 2, colsAt: 350 }), 6, '手机上选的两列，到电脑上不会只剩两列');
+  assert.equal(c(1500, { cols: 7 }, 1500), 7, '以前选的，窗口最大化时不变'); assert.equal(c(750, { cols: 7 }, 1500), 4); assert.equal(c(350, { cols: 6 }, 350), 2);
+});

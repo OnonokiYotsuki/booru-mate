@@ -128,7 +128,7 @@ summary:hover{color:var(--fg)}
 .bar .stat .lost{color:color-mix(in srgb,#e0322d 72%,var(--fg))}
 .wall{display:flex;gap:var(--gap,8px);align-items:flex-start;min-height:60px}
 .col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:var(--gap,8px)}
-.card{position:relative;display:block;border-radius:5px;overflow:hidden;background:var(--ctl);content-visibility:auto;contain-intrinsic-size:auto 240px;outline-offset:-3px}
+.card{position:relative;display:block;border-radius:5px;overflow:hidden;background:var(--ctl);content-visibility:auto;contain-intrinsic-size:0 auto 240px;outline-offset:-3px}
 .card>a{display:block}
 .card img,.card video{display:block;width:100%;height:auto;object-fit:cover}
 .wall.sq .card,.wall.sq .card>a{aspect-ratio:1}.wall.sq .card img,.wall.sq .card video{height:100%}

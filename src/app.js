@@ -25,7 +25,7 @@
       BM.store.on('settings', (v) => { // 别的标签页改了设置
         const old = { ...BM.settings };
         Object.assign(BM.settings, v);
-        if (['blacklist', 'blackMode', 'layout', 'cols', 'seen', 'dedupe'].some((k) => old[k] !== BM.settings[k])) this.applyPref();
+        if (['blacklist', 'blackMode', 'layout', 'cols', 'colsAt', 'seen', 'dedupe'].some((k) => old[k] !== BM.settings[k])) this.applyPref();
         this.panel.sync();
       });
       BM.store.on('presets', () => this.panel.renderPresets());
@@ -81,9 +81,11 @@
     }
     applyPref() {
       const native = BM.settings.layout === 'native' && this.canNative;
-      if (native !== this.wasNative) { this.wasNative = native; this.onLayout?.(native); }
-      if (!native) { this.grid.cards.clear(); this.grid.render([], true); }
-      this.refilter();
+      const draw = () => { if (!native) { this.grid.cards.clear(); this.grid.render([], true); } this.refilter(); };
+      if (native === this.wasNative) return this.keepPlace(draw);
+      this.wasNative = native;
+      this.onLayout?.(native);
+      draw();
     }
 
     // ---------- 查询 ----------
@@ -469,7 +471,7 @@
 
     // 滚远了以后，把整个面板挪进左侧抽屉；关掉再放回原位。
     toggleDrawer(focus) {
-      if (this.drawer) { this.home.replaceWith(this.panel.host); BM.drop(this.drawer); BM.drop(this.scrim); this.drawer = null; this.trim(); return; }
+      if (this.drawer) { this.home.replaceWith(this.panel.host); BM.drop(this.drawer); BM.drop(this.scrim); this.drawer = null; this.trim(); setTimeout(() => this.markPanel?.(), 100); return; }
       this.home = h('div', { style: { height: this.panel.host.offsetHeight + 'px' } });
       if (this.panel.host.isConnected) this.panel.host.replaceWith(this.home);
       this.scrim = h('div', { class: 'scrim', onclick: () => this.toggleDrawer() });
@@ -484,7 +486,7 @@
     watchPanel() {
       const small = matchMedia('(max-width:820px)');
       let seen = false;
-      const mark = () => { if (!this.drawer) this.grid.fBtn.hidden = seen && !(this.brief && small.matches); };
+      const mark = this.markPanel = () => { if (!this.drawer) this.grid.fBtn.hidden = seen && !(this.brief && small.matches); };
       new IntersectionObserver(([e]) => { seen = e.isIntersecting; mark(); }).observe(this.panel.host);
       small.addEventListener('change', mark);
       this.trim();
@@ -494,7 +496,7 @@
         // 多试几个点：一个点可能正好落在图和图的缝隙里。
         const r = this.grid.host.getBoundingClientRect();
         let p;
-        for (const [fx, y] of [[0.5, 160], [0.45, 190], [0.3, 240], [0.7, 300]]) if ((p = this.grid.root.elementFromPoint(r.left + r.width * fx, Math.min(innerHeight - 5, y))?.closest?.('.card')?._post)) break;
+        for (const [fx, y] of [[0.5, 160], [0.45, 190], [0.3, 240], [0.7, 300]]) if ((p = this.grid.root.elementFromPoint(r.left + r.width * fx, Math.min(innerHeight - 5, y))?.closest?.('.card')?._post)) { this.grid.pin(p, Math.min(innerHeight - 5, y)); break; }
         if (p?._page && p._page !== this.viewPage) { this.viewPage = p._page; this.grid.status(); this.onUrl(this.state, this.plan, p._page, true); }
       }, 250), { passive: true });
     }

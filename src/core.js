@@ -92,6 +92,7 @@
   BM.DEFAULTS = {
     layout: 'masonry', // masonry | square | native
     cols: 0, // 0 = 按宽度自动
+    colsAt: 0, // 选定列数时图墙有多宽。换了宽度就按比例增减
     quality: 'auto', // auto | low | high
     infinite: true,
     limit: 40,
@@ -116,6 +117,13 @@
     disabled: {}, // host -> true
   };
   BM.settings = structuredClone(BM.DEFAULTS);
+  // 图墙这么宽时排几列。full 是窗口最大化时图墙的宽度，0.3.30 以前选的列数没记宽度，就当是在那时选的。
+  BM.colsFor = (w, { cols, colsAt } = {}, full = w) => {
+    const auto = (x) => Math.min(10, Math.max(2, x / 235));
+    if (!cols) return Math.round(auto(w));
+    const at = colsAt || (full < 700 ? 1400 : full); // 手机上没有宽度可参照，按电脑上选的算
+    return Math.min(Math.max(12, cols), Math.max(Math.min(2, cols), Math.round((cols * auto(w)) / auto(at))));
+  };
 
   // 油猴的存储所有站点共用，每次打开页面都会整份载入，所以别往里塞大块数据。
   BM.kv = {

@@ -39,13 +39,28 @@
       this.wall.addEventListener('mouseover', (e) => this.hover(e));
     }
 
+    get width() { return this.host.clientWidth || 900; }
     autoCols() {
-      const w = this.host.clientWidth || 900;
-      return BM.settings.cols || Math.min(10, Math.max(2, Math.round(w / 235)));
+      const w = this.width;
+      return BM.colsFor(w, BM.settings, w + Math.max(0, screen.availWidth - innerWidth));
     }
     fit() {
       if (!this.host.clientWidth || BM.settings.layout === 'native') return;
+      const { at, width } = this, moved = this.fitW !== width;
+      this.fitW = width;
       if (this.autoCols() !== this.cols || !this.colEls.length) this.render(this.list, true);
+      const r = moved && at && this.cards.get(at.p.key)?.getBoundingClientRect();
+      if (r?.height) { scrollBy(0, r.top + at.f * r.height - at.y); this.fitY = scrollY; }
+      if (BM.settings.cols) this.app.panel.sync(); // 面板上显示的是眼下的列数
+    }
+
+    // 记住这张图停在哪（屏幕上 y 处是它的几分之几），改了窗口宽度后还停在那里。宽度变了还没重排时不记，那时图已经挤歪了。
+    pin(p, y) {
+      if (this.width !== this.fitW) return;
+      if (this.wall.getBoundingClientRect().top >= 0) { this.at = null; return; } // 还没往下翻
+      if (this.at && Math.abs(scrollY - this.fitY) < 2) return; // 是重排时自己滚的，仍认原来那张，连着改几次也不会漂走
+      const r = this.cards.get(p.key).getBoundingClientRect();
+      this.at = { p, y, f: (y - r.top) / r.height };
     }
 
     // 前面没变的图原样留着，只重排从第一处不同开始的部分，滚动位置和已加载的图都不动。
@@ -54,7 +69,7 @@
       const square = BM.settings.layout === 'square';
       let k = 0;
       if (!force && cols === this.cols && square === this.square && this.colEls.length) while (k < old.length && k < list.length && old[k] === list[k]) k++;
-      this.px = ((this.host.clientWidth || 900) / cols) * (globalThis.devicePixelRatio || 1);
+      this.px = (this.width / cols) * (globalThis.devicePixelRatio || 1);
       this.list = list;
       if (!k) {
         this.cols = cols; this.square = square;
