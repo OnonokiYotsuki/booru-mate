@@ -175,7 +175,7 @@ summary:hover{color:var(--fg)}
 .vw .stage{position:relative;overflow:hidden;touch-action:none;user-select:none}
 .vw .pic{position:absolute;left:0;top:0;transform-origin:0 0;cursor:grab;max-width:none;display:block}
 .vw .pic.drag{cursor:grabbing}
-.vw .nav{position:absolute;top:0;bottom:0;width:13%;min-width:52px;background:none;border-radius:0;height:auto;color:#fff;opacity:0}
+.vw .nav{position:absolute;top:0;bottom:var(--ctl,0);width:13%;min-width:52px;background:none;border-radius:0;height:auto;color:#fff;opacity:0}
 .vw .nav:hover,.vw .nav:focus-visible{opacity:.85;background:linear-gradient(90deg,#0007,transparent)}.vw .nav.next{right:0}.vw .nav.next:hover{background:linear-gradient(-90deg,#0007,transparent)}.vw .nav.prev{left:0}
 .vw .hud{position:absolute;left:12px;top:10px;display:flex;gap:8px;align-items:center;font-size:12px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none}
 .vw .tools{position:absolute;right:10px;top:8px;display:flex;gap:3px;background:#0008;border-radius:7px;padding:3px}

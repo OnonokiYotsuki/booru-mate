@@ -179,7 +179,10 @@
     apply() {
       const m = this.media;
       if (!m) return;
-      const [w, ht] = this.base();
+      const [w, ht] = this.base(), W = this.stage.clientWidth, H = this.stage.clientHeight, nav = Math.max(52, W * 0.13);
+      // 视频的控制条最高 88 像素。它伸到左右翻页按钮底下时，按钮只占控制条以上的部分。
+      const under = m.tagName === 'VIDEO' && (this.x < nav || this.x + w * this.s > W - nav);
+      this.stage.style.setProperty('--ctl', (under ? Math.min(H, Math.max(0, H - this.y - ht * this.s + 96)) : 0) + 'px');
       if (m.tagName === 'VIDEO') { m.style.width = w * this.s + 'px'; m.style.height = ht * this.s + 'px'; m.style.transform = `translate(${this.x}px,${this.y}px)`; }
       else { m.style.width = w + 'px'; m.style.height = ht + 'px'; m.style.transform = `translate(${this.x}px,${this.y}px) scale(${this.s})`; }
       this.placeNotes();

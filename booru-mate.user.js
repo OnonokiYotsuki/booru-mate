@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.19
+// @version      0.3.20
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -1617,7 +1617,7 @@ summary:hover{color:var(--fg)}
 .vw .stage{position:relative;overflow:hidden;touch-action:none;user-select:none}
 .vw .pic{position:absolute;left:0;top:0;transform-origin:0 0;cursor:grab;max-width:none;display:block}
 .vw .pic.drag{cursor:grabbing}
-.vw .nav{position:absolute;top:0;bottom:0;width:13%;min-width:52px;background:none;border-radius:0;height:auto;color:#fff;opacity:0}
+.vw .nav{position:absolute;top:0;bottom:var(--ctl,0);width:13%;min-width:52px;background:none;border-radius:0;height:auto;color:#fff;opacity:0}
 .vw .nav:hover,.vw .nav:focus-visible{opacity:.85;background:linear-gradient(90deg,#0007,transparent)}.vw .nav.next{right:0}.vw .nav.next:hover{background:linear-gradient(-90deg,#0007,transparent)}.vw .nav.prev{left:0}
 .vw .hud{position:absolute;left:12px;top:10px;display:flex;gap:8px;align-items:center;font-size:12px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none}
 .vw .tools{position:absolute;right:10px;top:8px;display:flex;gap:3px;background:#0008;border-radius:7px;padding:3px}
@@ -3437,7 +3437,10 @@ summary:hover{color:var(--fg)}
     apply() {
       const m = this.media;
       if (!m) return;
-      const [w, ht] = this.base();
+      const [w, ht] = this.base(), W = this.stage.clientWidth, H = this.stage.clientHeight, nav = Math.max(52, W * 0.13);
+      // 视频的控制条最高 88 像素。它伸到左右翻页按钮底下时，按钮只占控制条以上的部分。
+      const under = m.tagName === 'VIDEO' && (this.x < nav || this.x + w * this.s > W - nav);
+      this.stage.style.setProperty('--ctl', (under ? Math.min(H, Math.max(0, H - this.y - ht * this.s + 96)) : 0) + 'px');
       if (m.tagName === 'VIDEO') { m.style.width = w * this.s + 'px'; m.style.height = ht * this.s + 'px'; m.style.transform = `translate(${this.x}px,${this.y}px)`; }
       else { m.style.width = w + 'px'; m.style.height = ht + 'px'; m.style.transform = `translate(${this.x}px,${this.y}px) scale(${this.s})`; }
       this.placeNotes();
