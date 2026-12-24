@@ -236,9 +236,9 @@
     app.markSeen(post);
     const { h, icon } = BM;
     const btn = (ic, title, fn) => h('button', { type: 'button', title, 'aria-label': title, onclick: fn, style: { width: '32px', height: '30px', padding: '0' } }, icon(ic, 17));
-    const star = btn('star', '本地收藏', async () => { await app.star([post]); paint(); });
-    const paint = () => star.setAttribute('aria-pressed', String(app.starred.has(post.key)));
-    paint();
+    const star = btn('star', '本地收藏', () => app.star([post]));
+    app.onStar = () => star.setAttribute('aria-pressed', String(app.starred.has(post.key))); // 撤销、在看图器里收藏，也走这里
+    app.onStar();
     app.overlay.append(h('div', { class: 'dock' },
       h('button', { type: 'button', title: '缩放、译注、查找同图', onclick: () => app.viewer.open(post, [post]) }, icon('grid', 15), '看图器'),
       btn('down', '下载原图', () => app.download([post])), star,
