@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.27
+// @version      0.3.28
 // @author       booru-mate
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMWYyMTMwIi8+PHJlY3QgeD0iMjIiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjM2I5Y2U4Ii8+PHJlY3QgeD0iMjIiIHk9IjgwIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjYzc5N2ZmIi8+PHJlY3QgeD0iNjgiIHk9IjIyIiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI3IiBmaWxsPSIjNGZkMjY4Ii8+PHJlY3QgeD0iNjgiIHk9IjU2IiB3aWR0aD0iMzgiIGhlaWdodD0iNTAiIHJ4PSI3IiBmaWxsPSIjZmY4YThiIi8+PC9zdmc+Cg==
@@ -85,6 +85,7 @@ const NS = {}; // 不往页面上挂任何全局变量
   };
 
   const ICONS = {
+    hide: 'M12 7a5 5 0 0 1 4.6 6.9l2.9 2.9A11.8 11.8 0 0 0 23 12c-1.7-4.4-6-7.5-11-7.5-1.4 0-2.7.3-4 .7l2.2 2.2A5 5 0 0 1 12 7ZM2 4.3l2.7 2.7A11.8 11.8 0 0 0 1 12c1.7 4.4 6 7.5 11 7.5 1.5 0 3-.3 4.4-.8l3.3 3.3 1.3-1.3L3.3 3 2 4.3ZM7.5 9.8l1.6 1.6a3 3 0 0 0 3.5 3.5l1.6 1.6A5 5 0 0 1 7.5 9.8Zm4.3-.8 3.2 3.1V12a3 3 0 0 0-3-3h-.2Z',
     swap: 'M7 11 3 15l4 4v-3h7v-2H7v-3Zm14-2-4-4v3h-7v2h7v3l4-4Z',
     reload: 'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z',
     search: 'M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4Zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z',
@@ -1568,7 +1569,7 @@ summary:hover{color:var(--fg)}
 .bar .stat{margin-right:auto;color:var(--dim);display:flex;gap:10px;flex-wrap:wrap;align-items:center}.bar .stat b{color:var(--fg);font-weight:600}
 .bar>button{background:none;color:var(--acc);padding:0 7px;border-radius:var(--r,5px)}.bar>button:hover{background:var(--ctl)}.bar>button[aria-pressed=true]{background:var(--acc);color:var(--on)}
 .bar>button[aria-busy=true]{opacity:1;color:var(--dim);background:none;cursor:default}.bar>button[aria-busy=true] svg{animation:sp 1s linear infinite}
-@media(max-width:480px){.bar{gap:4px}.bar>button{padding:0 4px}.bar .tx{display:none}.bar>button:has(.tx){padding:0 8px}} /* 手机上「刷新」只留图标，工具栏才放得进一行 */
+@media(max-width:480px){.bar{gap:4px}.bar>button{padding:0 3px}.bar .tx{display:none}.bar>button:has(.tx){padding:0 6px}} /* 手机上有些按钮只留图标，工具栏才放得进一行 */
 .bar .stat button{height:auto;padding:0;background:none;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
 .bar .stat .lost{color:color-mix(in srgb,#e0322d 72%,var(--fg))}
 .wall{display:flex;gap:var(--gap,8px);align-items:flex-start;min-height:60px}
@@ -3074,8 +3075,11 @@ summary:hover{color:var(--fg)}
       this.fBtn.hidden = true;
       this.pickBtn = b('check', '多选', () => app.setPicking(!app.picking), '批量下载或收藏。Shift 点击图片可直接选择');
       this.dupBtn = b('stack', '去重', () => app.toggleDedupe());
-      this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat, this.dupBtn,
-        b('play', '放映', () => app.slideshow(), '全屏自动播放'),
+      const s = (t) => h('span', { class: 'tx' }, t); // 手机上只留图标
+      this.seenBtn = b('hide', s('隐藏看过'), () => app.toggleSeen());
+      this.seenBtn.setAttribute('aria-label', '隐藏看过');
+      this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat, this.seenBtn, this.dupBtn,
+        b('play', s('放映'), () => app.slideshow(), '放映：全屏自动播放'),
         app.canFollow && b('follow', '关注', () => app.follow(), '关注当前搜索条件'),
         this.pickBtn);
       this.wall = h('div', { class: 'wall' });
@@ -3259,6 +3263,10 @@ summary:hover{color:var(--fg)}
       const { app } = this, s = app.stats, n = app.visible.length;
       const names = { black: '黑名单', cond: '不符合条件', seen: '看过' };
       const hid = Object.entries(s).filter(([k, v]) => v && names[k]), total = hid.reduce((a, [, v]) => a + v, 0);
+      const hide = BM.settings.seen === 'hide';
+      this.seenBtn.hidden = !!app.noSeen;
+      this.seenBtn.setAttribute('aria-pressed', String(hide));
+      this.seenBtn.title = hide ? `已隐藏看过的图片${s.seen ? `（${s.seen} 张）` : ''}，点击恢复显示` : '隐藏看过的图片';
       this.dupBtn.hidden = app.native || !!app.plain;
       this.dupBtn.setAttribute('aria-pressed', String(BM.settings.dedupe));
       this.dupBtn.title = BM.settings.dedupe ? `已合并重复或差异较小的图片${s.dup ? `（${s.dup} 张）` : ''}` : '合并重复或差异较小的图片';
@@ -3717,6 +3725,7 @@ summary:hover{color:var(--fg)}
     // ---------- 设置 ----------
     async savePref(p, quiet) {
       await BM.saveSettings(p);
+      if (p.seen === 'hide') { this.seenBefore = new Set(this.seen); this.reveal = false; } // 手动选了「隐藏」：已经变淡的也一起隐藏，之后新看的仍先变淡
       if (quiet) return;
       if ('limit' in p) { this.search(true); }
       else this.applyPref();
@@ -3859,6 +3868,25 @@ summary:hover{color:var(--fg)}
     }
     toggleReveal() { this.reveal = !this.reveal; this.refilter(); }
     expandStack(p) { if (!this.expanded.delete(p.key)) this.expanded.add(p.key); this.refilter(); }
+    // 工具栏上的「隐藏看过」：在隐藏和原来的样子（淡化或不标记）之间来回切。
+    async toggleSeen() {
+      const now = BM.settings.seen, on = now !== 'hide';
+      if (on) this.seenWas = now;
+      await this.savePref({ seen: on ? 'hide' : this.seenWas || 'dim' }, true);
+      this.keepPlace(() => this.refilter());
+      this.panel.sync();
+    }
+    // 图墙增减以后，屏幕上还在的第一张留在原来的高度；一张都不在了，就接到后面离得最近的那张。
+    keepPlace(run) {
+      const { grid } = this, old = this.visible, edge = grid.bar.offsetHeight + 6;
+      if (this.native || grid.wall.getBoundingClientRect().top >= 0) return run(); // 还没往下翻
+      const seen = old.map((p) => [p, grid.topOf(p)]).filter(([p, y]) => y < innerHeight && y + grid.cards.get(p.key).offsetHeight > edge);
+      run();
+      const now = new Set(this.visible), stay = seen.find(([p]) => now.has(p));
+      if (stay) return scrollBy(0, grid.topOf(stay[0]) - stay[1]);
+      const i = old.indexOf(seen[0]?.[0]), next = old.slice(Math.max(0, i)).find((p) => now.has(p)) || this.visible[this.visible.length - 1];
+      if (next) scrollBy(0, grid.topOf(next) - edge);
+    }
     async toggleDedupe() {
       const on = !BM.settings.dedupe;
       this.savePref({ dedupe: on }, true);
@@ -4741,7 +4769,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
       stars.attach(() => mode === 'stars');
       left.append(srcs, feed.side, stars.side, views.side, pbox);
       right.append(views.bar, app.grid.host);
-      app.grid.dupBtn.before(feed.btn);
+      app.grid.seenBtn.before(feed.btn);
       app.watchPanel();
     }
     srcs.hidden = m !== 'search';

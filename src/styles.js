@@ -123,7 +123,7 @@ summary:hover{color:var(--fg)}
 .bar .stat{margin-right:auto;color:var(--dim);display:flex;gap:10px;flex-wrap:wrap;align-items:center}.bar .stat b{color:var(--fg);font-weight:600}
 .bar>button{background:none;color:var(--acc);padding:0 7px;border-radius:var(--r,5px)}.bar>button:hover{background:var(--ctl)}.bar>button[aria-pressed=true]{background:var(--acc);color:var(--on)}
 .bar>button[aria-busy=true]{opacity:1;color:var(--dim);background:none;cursor:default}.bar>button[aria-busy=true] svg{animation:sp 1s linear infinite}
-@media(max-width:480px){.bar{gap:4px}.bar>button{padding:0 4px}.bar .tx{display:none}.bar>button:has(.tx){padding:0 8px}} /* 手机上「刷新」只留图标，工具栏才放得进一行 */
+@media(max-width:480px){.bar{gap:4px}.bar>button{padding:0 3px}.bar .tx{display:none}.bar>button:has(.tx){padding:0 6px}} /* 手机上有些按钮只留图标，工具栏才放得进一行 */
 .bar .stat button{height:auto;padding:0;background:none;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
 .bar .stat .lost{color:color-mix(in srgb,#e0322d 72%,var(--fg))}
 .wall{display:flex;gap:var(--gap,8px);align-items:flex-start;min-height:60px}

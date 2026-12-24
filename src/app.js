@@ -72,6 +72,7 @@
     // ---------- 设置 ----------
     async savePref(p, quiet) {
       await BM.saveSettings(p);
+      if (p.seen === 'hide') { this.seenBefore = new Set(this.seen); this.reveal = false; } // 手动选了「隐藏」：已经变淡的也一起隐藏，之后新看的仍先变淡
       if (quiet) return;
       if ('limit' in p) { this.search(true); }
       else this.applyPref();
@@ -214,6 +215,25 @@
     }
     toggleReveal() { this.reveal = !this.reveal; this.refilter(); }
     expandStack(p) { if (!this.expanded.delete(p.key)) this.expanded.add(p.key); this.refilter(); }
+    // 工具栏上的「隐藏看过」：在隐藏和原来的样子（淡化或不标记）之间来回切。
+    async toggleSeen() {
+      const now = BM.settings.seen, on = now !== 'hide';
+      if (on) this.seenWas = now;
+      await this.savePref({ seen: on ? 'hide' : this.seenWas || 'dim' }, true);
+      this.keepPlace(() => this.refilter());
+      this.panel.sync();
+    }
+    // 图墙增减以后，屏幕上还在的第一张留在原来的高度；一张都不在了，就接到后面离得最近的那张。
+    keepPlace(run) {
+      const { grid } = this, old = this.visible, edge = grid.bar.offsetHeight + 6;
+      if (this.native || grid.wall.getBoundingClientRect().top >= 0) return run(); // 还没往下翻
+      const seen = old.map((p) => [p, grid.topOf(p)]).filter(([p, y]) => y < innerHeight && y + grid.cards.get(p.key).offsetHeight > edge);
+      run();
+      const now = new Set(this.visible), stay = seen.find(([p]) => now.has(p));
+      if (stay) return scrollBy(0, grid.topOf(stay[0]) - stay[1]);
+      const i = old.indexOf(seen[0]?.[0]), next = old.slice(Math.max(0, i)).find((p) => now.has(p)) || this.visible[this.visible.length - 1];
+      if (next) scrollBy(0, grid.topOf(next) - edge);
+    }
     async toggleDedupe() {
       const on = !BM.settings.dedupe;
       this.savePref({ dedupe: on }, true);

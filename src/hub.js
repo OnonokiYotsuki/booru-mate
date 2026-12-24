@@ -74,7 +74,7 @@
       stars.attach(() => mode === 'stars');
       left.append(srcs, feed.side, stars.side, views.side, pbox);
       right.append(views.bar, app.grid.host);
-      app.grid.dupBtn.before(feed.btn);
+      app.grid.seenBtn.before(feed.btn);
       app.watchPanel();
     }
     srcs.hidden = m !== 'search';

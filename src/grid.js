@@ -22,8 +22,11 @@
       this.fBtn.hidden = true;
       this.pickBtn = b('check', '多选', () => app.setPicking(!app.picking), '批量下载或收藏。Shift 点击图片可直接选择');
       this.dupBtn = b('stack', '去重', () => app.toggleDedupe());
-      this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat, this.dupBtn,
-        b('play', '放映', () => app.slideshow(), '全屏自动播放'),
+      const s = (t) => h('span', { class: 'tx' }, t); // 手机上只留图标
+      this.seenBtn = b('hide', s('隐藏看过'), () => app.toggleSeen());
+      this.seenBtn.setAttribute('aria-label', '隐藏看过');
+      this.bar = h('div', { class: 'bar' }, this.fBtn, this.stat, this.seenBtn, this.dupBtn,
+        b('play', s('放映'), () => app.slideshow(), '放映：全屏自动播放'),
         app.canFollow && b('follow', '关注', () => app.follow(), '关注当前搜索条件'),
         this.pickBtn);
       this.wall = h('div', { class: 'wall' });
@@ -207,6 +210,10 @@
       const { app } = this, s = app.stats, n = app.visible.length;
       const names = { black: '黑名单', cond: '不符合条件', seen: '看过' };
       const hid = Object.entries(s).filter(([k, v]) => v && names[k]), total = hid.reduce((a, [, v]) => a + v, 0);
+      const hide = BM.settings.seen === 'hide';
+      this.seenBtn.hidden = !!app.noSeen;
+      this.seenBtn.setAttribute('aria-pressed', String(hide));
+      this.seenBtn.title = hide ? `已隐藏看过的图片${s.seen ? `（${s.seen} 张）` : ''}，点击恢复显示` : '隐藏看过的图片';
       this.dupBtn.hidden = app.native || !!app.plain;
       this.dupBtn.setAttribute('aria-pressed', String(BM.settings.dedupe));
       this.dupBtn.title = BM.settings.dedupe ? `已合并重复或差异较小的图片${s.dup ? `（${s.dup} 张）` : ''}` : '合并重复或差异较小的图片';
