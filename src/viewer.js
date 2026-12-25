@@ -6,7 +6,7 @@
     const u = p.thumbs[p.thumbs.length - 1]?.url || p.sample || p.file;
     return u ? REVERSE.map(([n, b]) => ({ label: n, href: b + encodeURIComponent(u) })) : [];
   };
-  const HELP = [['← →', '上一张 / 下一张'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['右键', '打开菜单，按住 Shift 为浏览器菜单'], ['Esc', '关闭']];
+  const HELP = [['← →', '上一张 / 下一张'], ['↑ ↓', '切换叠图'], ['滚轮', '缩放'], ['拖动', '移动'], ['双击', '适应窗口 / 原始大小'], ['W', '适应宽度'], ['D', '下载原图'], ['S', '收藏'], ['O', '打开原站页面'], ['空格', '自动放映'], ['I', '显示或隐藏信息栏'], ['N', '显示或隐藏译注'], ['右键', '打开菜单，按住 Shift 为浏览器菜单'], ['Esc', '关闭']];
 
   BM.Viewer = class {
     constructor(app) { this.app = app; this.volume = 0.5; }
@@ -21,6 +21,8 @@
     mount() {
       this.stage = h('div', { class: 'stage' });
       this.hud = h('div', { class: 'hud' });
+      this.strip = h('div', { class: 'pile', role: 'group', 'aria-label': '叠图', hidden: true });
+      this.piled = '';
       this.side = h('aside', { class: 'side', hidden: !BM.settings.infoPane || this.narrow });
       const tb = (ic, t, fn) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: fn }, icon(ic, 17));
       this.playBtn = tb('play', '自动放映（空格）', () => this.toggleSlide());
@@ -73,13 +75,18 @@
       BM.drop(this.el);
       this.el = null; this.media = null;
       this.lastFocus?.focus?.();
-      if (this.post) this.app.viewerClosed(this.post);
+      if (this.post) this.app.viewerClosed(this.list[this.index] || this.post);
       this.post = null;
     }
 
     get list() { return this.fixed || this.app.visible; }
+    // 和当前这张叠在一起的一组，没有叠就是空的。
+    get pile() { const p = this.post, top = this.list.find((x) => x.stack?.length && (x === p || x.stack.includes(p))); return top ? [top, ...top.stack] : []; }
+    // 当前这张在列表里的位置。叠在下面的不在列表里，算它上面那张的。
+    get index() { const i = this.list.indexOf(this.post); return i < 0 ? this.list.indexOf(this.pile[0]) : i; }
+    turn(d) { const l = this.pile, n = l.length; if (n) this.show(l[(l.indexOf(this.post) + d + n) % n]); }
     async go(d) {
-      const i = this.list.indexOf(this.post), to = i < 0 ? this.at + (d > 0 ? 0 : -1) : i + d, n = this.list[to]; // 刚取消收藏的图已经不在列表里，从它原来的位置接着翻
+      const i = this.index, to = i < 0 ? this.at + (d > 0 ? 0 : -1) : i + d, n = this.list[to]; // 刚取消收藏的图已经不在列表里，从它原来的位置接着翻
       if (n) return this.show(n);
       if (d > 0 && !this.fixed && this.app.more) {
         const before = this.list.length;
@@ -92,11 +99,12 @@
 
     async show(post) {
       this.post = post;
-      this.at = Math.max(0, this.list.indexOf(post));
+      this.at = Math.max(0, this.index);
       const { app } = this;
       app.closeMenu(); // 开着的菜单说的是上一张
       app.markSeen(post);
-      this.stage.replaceChildren(this.prev, this.next, this.hud, this.tools);
+      this.stage.replaceChildren(this.prev, this.next, this.hud, this.tools, this.strip);
+      this.renderPile();
       this.notesOn = false;
       this.mode = post.ratio && post.ratio < 0.42 ? 'width' : 'fit';
       this.setHud('');
@@ -114,8 +122,8 @@
       else if (post.ext === 'zip' && post.sample) this.setVideo(post.sample, true);
       else if (!post.file && !post.sample) this.setHud('原图不可用：需要登录或更高会员等级');
       else this.load(post);
-      const i = this.list.indexOf(post);
-      for (const p of this.list.slice(i + 1, i + 3)) if (p.kind === 'still' && (p.sample || p.file) && BM.canShow(p.sample || p.file)) new Image().src = p.sample || p.file;
+      const i = this.index, pile = this.pile;
+      for (const p of [...this.list.slice(i + 1, i + 3), ...pile.slice(pile.indexOf(post) + 1).slice(0, 1)]) if (p.kind === 'still' && (p.sample || p.file) && BM.canShow(p.sample || p.file)) new Image().src = p.sample || p.file;
       if (!this.fixed && i > this.list.length - 6) app.onTail();
     }
     load(post) {
@@ -132,8 +140,24 @@
       this.armSlide();
     }
     setHud(t) {
-      const i = this.list.indexOf(this.post);
+      const i = this.index;
       this.hud.replaceChildren(h('span', {}, i >= 0 && this.list.length > 1 ? `${i + 1} / ${this.list.length}${this.app.more && !this.fixed ? '+' : ''}` : ''), h('span', {}, t));
+    }
+    // 底下一排小图：叠在一起的各张，点哪张看哪张。
+    renderPile() {
+      const l = this.pile, keys = l.map((p) => p.key).join(), was = this.strip.hidden;
+      if (keys !== this.piled) {
+        this.piled = keys;
+        this.strip.hidden = !l.length;
+        this.strip.replaceChildren(...l.map((p) => {
+          const size = p.w ? `${p.w}×${p.h}` : '', src = BM.pickThumb(p, 64 * (globalThis.devicePixelRatio || 1)), im = src && h('img', { alt: '', draggable: 'false', class: p.blur ? 'blur' : null });
+          if (im) BM.setImg(im, src);
+          return h('button', { type: 'button', title: [`${BM.siteOf(p.site)?.short || p.site} #${p.id}`, size, p.ext?.toUpperCase()].filter(Boolean).join('，'), onclick: () => this.post !== p && this.show(p) }, im, size && h('span', {}, size));
+        }));
+      }
+      l.forEach((p, i) => this.strip.children[i].setAttribute('aria-pressed', String(p === this.post)));
+      this.strip.children[l.indexOf(this.post)]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (was !== this.strip.hidden && !this.touched) this.fit(); // 腾出或收回底下的位置
     }
     // 尺寸以原图为准，这样换图时画面不跳。
     base() { const p = this.post, m = this.media; return p.w ? [p.w, p.h] : [m?.naturalWidth || m?.videoWidth || 1, m?.naturalHeight || m?.videoHeight || 1]; }
@@ -173,7 +197,7 @@
     // ---------- 缩放和拖动 ----------
     fit() {
       if (!this.media) return;
-      const [w, ht] = this.base(), W = this.stage.clientWidth, H = this.stage.clientHeight;
+      const [w, ht] = this.base(), W = this.stage.clientWidth, H = this.stage.clientHeight - (this.strip.hidden ? 0 : 88); // 底下留给叠图
       if (this.mode === 'width') { this.s = Math.min(1.5, Math.min(W, 1100) / w); this.x = (W - w * this.s) / 2; this.y = Math.max(0, (H - ht * this.s) / 2); }
       else { this.s = Math.min(W / w, H / ht, this.post.kind === 'still' ? 1.6 : 3); this.x = (W - w * this.s) / 2; this.y = (H - ht * this.s) / 2; }
       this.touched = false;
@@ -264,6 +288,7 @@
         ArrowLeft: () => this.go(-1), ArrowRight: () => this.go(1), Escape: () => (app.closeMenu() ? 0 : this.close()), ' ': () => this.toggleSlide(),
         d: () => app.download([p]), s: () => app.star([p]).then(() => this.el && this.renderSide()), o: () => open(p.url, '_blank', 'noopener'), i: () => this.toggleSide(), n: () => this.toggleNotes(),
         w: () => { this.mode = this.mode === 'width' ? 'fit' : 'width'; this.fit(); }, Home: () => this.list[0] && this.show(this.list[0]),
+        ...(this.pile.length && { ArrowUp: () => this.turn(-1), ArrowDown: () => this.turn(1) }),
         '+': () => this.zoom(1.25, this.stage.clientWidth / 2, this.stage.clientHeight / 2), '=': () => this.zoom(1.25, this.stage.clientWidth / 2, this.stage.clientHeight / 2), '-': () => this.zoom(0.8, this.stage.clientWidth / 2, this.stage.clientHeight / 2),
       }[k];
       e.stopImmediatePropagation();

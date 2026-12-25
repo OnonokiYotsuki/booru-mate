@@ -193,6 +193,9 @@ summary:hover{color:var(--fg)}
 .vw .hud{position:absolute;left:12px;top:10px;display:flex;gap:8px;align-items:center;font-size:12px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none}
 .vw .tools{position:absolute;right:10px;top:8px;display:flex;gap:3px;background:#0008;border-radius:7px;padding:3px}
 .vw .tools button{width:30px;height:28px;padding:0;background:none}.vw .tools button:hover{background:#fff3}
+.vw .pile{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);display:flex;gap:6px;max-width:calc(100% - 16px);overflow:auto hidden;padding:4px;border-radius:9px;background:#0009;touch-action:pan-x}
+.vw .pile button{position:relative;flex:none;width:64px;height:64px;padding:0;border:2px solid transparent;overflow:hidden;background:#fff2;opacity:.65}.vw .pile button:hover{opacity:1}.vw .pile button[aria-pressed=true]{border-color:var(--acc);opacity:1}
+.vw .pile img{width:100%;height:100%;object-fit:cover}.vw .pile .blur{filter:blur(8px)}.vw .pile span{position:absolute;left:0;right:0;bottom:0;background:#000a;color:#fff;font-size:10px;line-height:14px}
 .vw .side{width:300px;background:var(--bg);overflow:auto;padding:12px 12px 30px;border-left:1px solid var(--line)}
 @media(min-width:761px){.vw.flip{grid-template-columns:auto minmax(0,1fr)}.vw.flip>*{grid-row:1}.vw.flip .stage{grid-column:2}.vw.flip .side{grid-column:1;border-left:0;border-right:1px solid var(--line)}}
 .vw .side h3{margin:0 0 8px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}.vw .side h3 button{flex:none;width:30px;height:26px;margin:-3px 0 -3px auto;padding:0;background:none;color:var(--dim)}.vw .side h3 button:hover{background:var(--ctl2);color:var(--fg)}

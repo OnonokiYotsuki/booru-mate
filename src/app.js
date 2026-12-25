@@ -220,6 +220,7 @@
       if (native) this.onNative?.(this.posts, new Set(out.map((p) => p.id)), this);
       else this.grid.render(out);
       this.grid.status();
+      if (this.viewer.isOpen) this.viewer.renderPile();
       if (!this.loading) { this.renderTail(); this.panel.renderTags(out); }
     }
     toggleReveal() { this.reveal = !this.reveal; this.refilter(); }
