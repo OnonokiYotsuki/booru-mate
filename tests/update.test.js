@@ -37,9 +37,21 @@ test('有新版本：一天只查一次，一个版本只提醒一次', async ()
 });
 test('已是最新，或装的比线上还新：不提醒', async () => {
   for (const v of ['0.3.9', '0.3.8']) { mem = {}; reply = meta(v); assert.deepEqual([await visit(), BM.newVersion()], [[], '']); }
-  mem = { update: { at: Date.now(), ver: '0.3.10', told: '' } }; GM_info.script.version = '0.3.10'; // 查到以后已经更新了
+  mem = { update: { at: Date.now(), ver: '0.3.10', told: '', ran: '0.3.10' } }; GM_info.script.version = '0.3.10'; // 查到以后已经更新了
   assert.deepEqual([await visit(), BM.newVersion()], [[], '']);
   GM_info.script.version = '0.3.9';
+});
+test('更新以后提示一次，第一次安装和换回旧版不提示', async () => {
+  const run = async (v) => { GM_info.script.version = v; return (await visit()).map((x) => x[0]); };
+  mem = {}; reply = meta('0.3.9');
+  assert.deepEqual([await run('0.3.9'), mem.update.ran], [[], '0.3.9'], '第一次安装');
+  assert.deepEqual([await run('0.3.10'), await run('0.3.10')], [['Booru Mate 已更新到 0.3.10'], []]);
+  assert.deepEqual([await run('0.3.9'), mem.update.ran], [[], '0.3.9'], '换回旧版');
+  mem = { update: { at: Date.now(), ver: '0.3.10', told: '0.3.10' } }; // 从没记过 ran 的旧版本更新上来
+  assert.deepEqual(await run('0.3.10'), ['Booru Mate 已更新到 0.3.10']);
+  BM.settings.checkUpdate = false; asked = []; // 关了自动检查，也不联网
+  assert.deepEqual([await run('0.3.11'), await run('0.3.11'), asked.length], [['Booru Mate 已更新到 0.3.11'], [], 0]);
+  BM.settings.checkUpdate = true; GM_info.script.version = '0.3.9';
 });
 test('没查成：不打扰，一小时后再试；手动检查会说明原因', async () => {
   mem = {}; asked = []; reply = { status: 503 };

@@ -9,7 +9,7 @@
 
 <a href="https://github.com/OnonokiYotsuki/booru-mate/raw/main/booru-mate.user.js"><img src="assets/install.svg" height="44" alt="安装脚本"></a>
 
-[安装](#安装) · [支持的站点](#支持的站点) · [功能](#功能) · [快捷键](#快捷键) · [自动同步](#自动同步) · [注意事项](#注意事项)
+[安装](#安装) · [支持的站点](#支持的站点) · [功能](#功能) · [快捷键](#快捷键) · [自动同步](#自动同步) · [注意事项](#注意事项) · [更新日志](CHANGELOG.md)
 
 <br>
 
@@ -39,7 +39,7 @@
 3. 打开[安装链接](https://github.com/OnonokiYotsuki/booru-mate/raw/main/booru-mate.user.js)，点击"安装"。
 4. 刷新图站页面，左侧栏出现筛选面板即安装成功。
 
-篡改猴询问是否允许访问某个网址时，请选择"总是允许"。发现新版本时，页面将提示更新，也可在"设置 → 版本"中手动检查。
+篡改猴询问是否允许访问某个网址时，请选择"总是允许"。发现新版本时，页面将提示更新，也可在"设置 → 版本"中手动检查。各版本的改动见[更新日志](CHANGELOG.md)。
 
 ## 支持的站点
 
@@ -225,7 +225,7 @@ node build.js   # 由 src/ 生成 booru-mate.user.js
 node --test     # 运行测试
 ```
 
-版本号位于 `build.js` 开头。
+发布新版本时，在 [`CHANGELOG.md`](CHANGELOG.md) 最上面添加一条，版本号以此为准。更新日志随脚本一同构建，显示在"设置 → 版本 → 更新日志"中。
 
 ## 许可证
 

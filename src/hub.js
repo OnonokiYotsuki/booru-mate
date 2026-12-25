@@ -1,4 +1,4 @@
-// 聚合页：多站一起搜、收藏、关注、观看历史、收藏统计、设置。
+// 聚合页：多站一起搜、收藏、关注、观看历史、收藏统计、设置、更新日志。
 // 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
 (() => {
   const BM = globalThis.BM, { h } = BM;
@@ -34,9 +34,9 @@
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
 
-  const VIEWS = { search: '多站搜索', subs: '关注', stars: '收藏', views: '观看历史', taste: '收藏统计', settings: '设置' };
+  const VIEWS = { search: '多站搜索', subs: '关注', stars: '收藏', views: '观看历史', taste: '收藏统计', settings: '设置', log: '更新日志' };
   const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
-  nav.append(...Object.values(tabs));
+  nav.append(...Object.values(tabs).filter((b) => b !== tabs.log)); // 更新日志从设置页进，不占页签
 
   // ---------- 图墙：搜索和收藏共用一个 App ----------
   let app, mode;
@@ -196,7 +196,7 @@
     const [v, q] = location.hash.slice(HASH.length).split(/=(.*)/s), view = VIEWS[v] ? v : 'search';
     const to = BM.hubUrl(view, null);
     if (danOf(view).length && new URL(to).origin !== location.origin) return location.replace(to); // 直接打开了旧网址，换到能看图的那一页
-    for (const k in tabs) tabs[k].setAttribute('aria-selected', String(k === view));
+    for (const k in tabs) tabs[k].setAttribute('aria-selected', String(k === (view === 'log' ? 'settings' : view)));
     document.title = `${VIEWS[view]} - Booru Mate`;
     let st = null;
     if (q) try { st = BM.expand(JSON.parse(decodeURIComponent(q))); } catch {}
@@ -205,6 +205,7 @@
     const box = h('div', { class: 'pagebody' });
     main.replaceChildren(box);
     if (view === 'taste') await taste(box);
+    else if (view === 'log') box.append(...BM.logBox());
     else await settings(box);
   }
   BM.onSubs(() => mode === 'subs' && feed.draw());

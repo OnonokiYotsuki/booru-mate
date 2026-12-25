@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.42
+// @version      0.3.43
 // @author       booru-mate
 // @license      GPL-3.0-only
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
@@ -2645,11 +2645,63 @@ summary:hover{color:var(--fg)}
   };
 })();
 
+// ===== CHANGELOG.md =====
+NS.BM.changes = [
+  {"ver":"0.3.43","date":"2026-12-25","items":["新增：更新日志。脚本更新后提示一次，也可在\"设置 → 版本\"中查看。"]},
+  {"ver":"0.3.42","date":"2026-12-25","items":["新增：看图器可切换叠在一起的图片。底部显示各张的缩略图和尺寸，点击或按 ↑ ↓ 切换。"]},
+  {"ver":"0.3.41","date":"2026-12-25","items":["调整：向下滚动时，筛选面板固定在页面左侧，原站布局除外。"]},
+  {"ver":"0.3.40","date":"2026-12-25","items":["调整：本地收藏和站内收藏合并为一个\"收藏\"。收藏时同时加入图片所在站点的收藏，取消时一并移除；站内收藏需登录，且仅在该站点的页面中生效。","新增：\"站内收藏\"开关，位于\"设置 → 看图\"。关闭后仅收藏到本地。","移除：单独的站内收藏按钮和快捷键 F。"]},
+  {"ver":"0.3.39","date":"2026-12-25","items":["调整：图片未标明画师时，右键菜单恢复\"仅搜索该画师\"和\"关注该画师\"，点击后联网获取。"]},
+  {"ver":"0.3.38","date":"2026-12-25","items":["调整：图片未标明画师时，右键菜单不显示\"仅搜索该画师\"和\"关注该画师\"。"]},
+  {"ver":"0.3.37","date":"2026-12-25","items":["新增：右键菜单，用于图片、选中的多张图片、看图器和标签。按住 Shift 点击右键可打开浏览器菜单，可在设置中关闭。","调整：弹出菜单可按 Esc 关闭。","修复：弹出菜单被滚动条遮住。"]},
+  {"ver":"0.3.36","date":"2026-12-24","items":["调整：脚本在各语言下的名称和描述恢复为 0.3.34 的内容。功能无变化，数据保留。"]},
+  {"ver":"0.3.35","date":"2026-12-24","items":["调整：脚本名称在简体中文下显示为\"Booru 伴侣\"，在英语、俄语和繁体中文下显示为\"Booru Mate\"。功能无变化，数据保留。","新增：脚本的俄语描述。"]},
+  {"ver":"0.3.34","date":"2026-12-24","items":["新增：更新提示中可打开更新内容。","调整：带按钮的提示在切换到其他标签页期间保留，返回后重新计时。","修复：窄屏上提示文字过早换行。"]},
+  {"ver":"0.3.33","date":"2026-12-24","items":["新增：检查更新。每天检查一次，有新版本时提示，可直接更新。","新增：设置页的\"版本\"一栏，可手动检查更新、查看更新内容、关闭自动检查。"]},
+  {"ver":"0.3.32","date":"2026-12-24","items":["修复：列数随自动同步影响其他设备。列数改为各设备分别设置，不再同步。如手机上的列数已被改变，请在\"筛选 → 显示\"中重新调整一次。"]},
+  {"ver":"0.3.31","date":"2026-12-24","items":["新增：观看历史页的\"记录观看历史\"开关。","修复：\"看过\"设为\"不标记\"时不记录观看历史。更新前已选\"不标记\"的，请在观看历史页勾选\"记录观看历史\"。"]},
+  {"ver":"0.3.30","date":"2026-12-24","items":["调整：窗口缩窄后，左侧面板收入\"筛选\"按钮，拉宽后恢复。","修复：固定列数不随窗口宽度变化。","修复：改变窗口宽度后浏览位置偏移，窄窗口下图墙超出页面。"]},
+  {"ver":"0.3.29","date":"2026-12-24","items":["首次在 Greasy Fork 发布，采用 GPL-3.0 许可证。","新增：脚本的英文和繁体中文描述。"]},
+  {"ver":"0.3.28","date":"2026-12-24","items":["新增：图墙工具栏的\"隐藏看过\"开关，可在隐藏与淡化之间切换。"]},
+  {"ver":"0.3.27","date":"2026-12-24","items":["修复：多站搜索、关注、收藏、设置等页面的浏览器标签页未显示 Booru Mate 图标。"]},
+  {"ver":"0.3.26","date":"2026-12-24","items":["调整：看图器的左右互换按钮移入信息栏标题右端。"]},
+  {"ver":"0.3.25","date":"2026-12-24","items":["新增：看图器信息栏可移到左侧或右侧，位置自动记住。"]},
+  {"ver":"0.3.24","date":"2026-12-24","items":["调整：关注页的\"刷新\"移入图墙工具栏，更新时显示进度；不再显示更新时间。"]},
+  {"ver":"0.3.23","date":"2026-12-24","items":["新增：\"图中标签\"的各个分类可分别收起，收起状态自动记住。"]},
+  {"ver":"0.3.22","date":"2026-12-24","items":["调整：滚动条改为细样式，颜色跟随界面深浅。"]},
+  {"ver":"0.3.21","date":"2026-12-24","items":["修复：滚动时图墙工具栏两侧露出图片。"]},
+  {"ver":"0.3.20","date":"2026-12-24","items":["修复：看图器的翻页按钮遮挡视频播放器的控制条。"]},
+  {"ver":"0.3.19","date":"2026-12-24","items":["新增：取消关注后可撤销，分组和排序不变。","调整：刷新或切换页面后，关注页保持正在查看的分组或关注。"]},
+  {"ver":"0.3.18","date":"2026-12-24","items":["修复：在单图页撤销取消收藏后，星形按钮未更新。"]},
+  {"ver":"0.3.17","date":"2026-12-24","items":["调整：刷新或切换页面后，收藏页保持正在查看的分组。","调整：收藏页不再显示\"已收藏\"角标；没有收藏时说明收藏方法。"]},
+  {"ver":"0.3.16","date":"2026-12-24","items":["修复：在手机上按返回键会离开网页。现在返回键关闭看图器，图墙和滚动位置不变。"]},
+  {"ver":"0.3.15","date":"2026-12-24","items":["新增：多站搜索的标签记入搜索历史，与各站点共用。","新增：图墙上方显示未返回结果的站点，点击可查看原因、打开该站验证或重新搜索。","修复：所选站点全部失败时，误显示\"没有符合条件的图片\"。"]},
+  {"ver":"0.3.14","date":"2026-12-24","items":["新增：收藏页可按\"最近收藏\"或\"最早收藏\"排序，\"时间\"改为按收藏时间筛选。","新增：收藏页的搜索框提示收藏中已有的标签，支持中文。","调整：取消收藏后仅移除该图片，不再重新加载并跳回顶部。","调整：在手机上，多站搜索、收藏等页面的筛选条件收入\"筛选\"按钮。"]},
+  {"ver":"0.3.13","date":"2026-12-24","items":["修复：手机上看图器的信息栏无法收起。","修复：触屏点击空白处关闭看图器后，立即打开另一张图片。"]},
+  {"ver":"0.3.12","date":"2026-12-24","items":["新增：取消收藏和删除预设后可撤销。","调整：导入备份改为与现有数据合并，不再替换关注、预设和分组。","调整：清除看过记录、观看历史和搜索历史前需再次确认。","修复：多选中同时有已收藏和未收藏的图片时，误将已收藏的取消。"]},
+  {"ver":"0.3.11","date":"2026-12-24","items":["调整：隐藏 Danbooru 图墙上方对图墙无效的\"图片、尺寸\"一行，保留画师资料和百科入口。"]},
+  {"ver":"0.3.10","date":"2026-12-24","items":["调整：名称由\"Booru 伴侣\"改为\"Booru Mate\"，数据保留。"]},
+  {"ver":"0.3.9","date":"2026-12-24","items":["修复：收藏移动分组后可能不同步，或被旧的位置覆盖。"]},
+  {"ver":"0.3.8","date":"2026-12-24","items":["调整：精简并规范界面文字，报错统一说明原因和处理方法。","调整：\"我的口味\"改名为\"收藏统计\"。"]},
+  {"ver":"0.3.7","date":"2026-12-24","items":["新增：观看历史页的筛选面板，可按分级、类型、画幅和尺寸筛选，并可删除筛选结果。","修复：黑名单中的\"-标签\"误屏蔽观看历史中的图片。"]},
+  {"ver":"0.3.6","date":"2026-12-24","items":["调整：收藏页和观看历史页不再淡化或隐藏看过的图片。"]},
+  {"ver":"0.3.5","date":"2026-12-24","items":["新增：关注和收藏可建立分组，支持多级嵌套和拖动排序。"]},
+  {"ver":"0.3.4","date":"2026-12-24","items":["新增：观看历史。按日期浏览，可搜索画师、角色和作品，可删除单张、某一天或全部记录，最多保留 5000 张。"]},
+  {"ver":"0.3.3","date":"2026-12-24","items":["调整：\"看过\"设为\"隐藏\"时，新看的图片先淡化，刷新后隐藏。"]},
+  {"ver":"0.3.2","date":"2026-12-24","items":["新增：自动同步。通过 GitHub 私有仓库在多台设备间同步关注、收藏、预设、设置、看过记录和搜索历史。","调整：看过记录不再限制数量。","调整：看过记录和搜索历史可分别清除。"]},
+  {"ver":"0.3.1","date":"2026-12-24","items":["新增：去重可识别重传、尺寸不同和差异较小的图片，默认开启，开关移到图墙右上角。","调整：打开列表页时直接显示图墙，不再闪现原站布局。","修复：手机上关注页超出屏幕宽度。"]},
+  {"ver":"0.3.0","date":"2026-12-24","items":["调整：\"追更\"改为\"关注\"。点击标签旁的人像图标即可关注画师、作品或角色，原有名单保留。","新增：关注页按时间顺序显示全部关注的作品，点击左侧名称可单独查看。","移除：新图提醒和定时检查。","修复：Gelbooru 的图片在多站搜索等页面中无法显示，下载的文件损坏。"]},
+  {"ver":"0.2.1","date":"2026-12-24","items":["新增：鼠标移到图片上时，可打开图片来源。","修复：pixiv 来源链接无法打开，改为指向作品页。"]},
+  {"ver":"0.2.0","date":"2026-12-24","items":["调整：筛选面板改为站点侧栏样式，字体和颜色跟随当前站点。","调整：站点不支持的条件不再显示。","调整：预设并入\"常用\"，布局等选项收入\"显示\"，黑名单收入\"屏蔽\"。"]},
+  {"ver":"0.1.0","date":"2026-12-24","items":["首个版本。包含筛选面板、图墙、看图器、中文标签、多站搜索、追更、本地收藏和批量下载。"]},
+];
+
 // ===== update.js =====
-// 版本检查：每天看一次 Greasy Fork 上的版本号，有新版就提醒一次。安装由油猴完成。
+// 版本：每天看一次 Greasy Fork 上的版本号，有新版就提醒一次，安装由油猴完成；更新以后再提示一次，可以看更新日志。
+// 日志写在 CHANGELOG.md，由 build.js 放进 BM.changes：[{ver, date, items}]，新的在前。
 (() => {
   const BM = NS.BM, { h } = BM;
-  const AT = 'https://update.greasyfork.org/scripts/612712/script', LOG = 'https://sleazyfork.org/zh-CN/scripts/612712/versions', HOUR = 36e5;
+  const AT = 'https://update.greasyfork.org/scripts/612712/script', LOG = 'https://github.com/OnonokiYotsuki/booru-mate/blob/main/CHANGELOG.md', HOUR = 36e5;
   BM.version = () => (typeof GM_info === 'object' && GM_info.script?.version) || '';
   // a 是不是比 b 新：按点分开，一段一段比数字。
   BM.newer = (a, b) => {
@@ -2657,7 +2709,7 @@ summary:hover{color:var(--fg)}
     for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
     return false;
   };
-  const got = () => ({ at: 0, ver: '', told: '', ...BM.kv.get('update').update }), put = (o) => BM.kv.set({ update: { ...got(), ...o } });
+  const got = () => ({ at: 0, ver: '', told: '', ran: '', ...BM.kv.get('update').update }), put = (o) => BM.kv.set({ update: { ...got(), ...o } });
   // 已知的新版本号；没有就是空的。
   BM.newVersion = () => { const { ver } = got(), mine = BM.version(); return ver && mine && BM.newer(ver, mine) ? ver : ''; };
   BM.checkUpdate = async () => {
@@ -2670,7 +2722,14 @@ summary:hover{color:var(--fg)}
   BM.getUpdate = () => BM.openTab(`${AT}.user.js`);
 
   BM.startUpdate = () => setTimeout(async () => {
-    if (document.hidden || !BM.settings.checkUpdate) return;
+    if (document.hidden) return;
+    const mine = BM.version(), { ran, at } = got();
+    if (mine && ran !== mine && BM.say) {
+      put({ ran: mine });
+      // 第一次安装不提示。0.3.42 及以前没记 ran，查过更新的就是老用户
+      if (ran ? BM.newer(mine, ran) : at) return BM.say(`Booru Mate 已更新到 ${mine}`, false, 'update', { label: '更新内容', run: () => BM.openTab(BM.hubUrl('log')) });
+    }
+    if (!BM.settings.checkUpdate) return;
     if (Math.abs(Date.now() - got().at) > 24 * HOUR) await BM.checkUpdate().catch(() => {});
     const ver = BM.newVersion();
     if (!ver || got().told === ver || !BM.say) return;
@@ -2680,12 +2739,13 @@ summary:hover{color:var(--fg)}
 
   // ---------- 设置页里的一栏 ----------
   BM.updateBox = () => {
-    const go = h('button', { type: 'button' }), msg = h('span', { role: 'status' }), log = h('a', { href: LOG, target: '_blank', rel: 'noopener' }, '更新内容');
+    const go = h('button', { type: 'button' }), msg = h('span', { role: 'status' }), log = h('span', {});
     const say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'bad' : 'dim'; };
     const draw = (done) => {
       const ver = BM.newVersion();
       go.textContent = ver ? `更新到 ${ver}` : '检查更新';
       go.className = ver ? 'main' : '';
+      log.replaceChildren(ver ? h('a', { href: LOG, target: '_blank', rel: 'noopener' }, '更新内容') : h('a', { href: BM.hubUrl('log') }, '更新日志')); // 新版本的内容还不在这个脚本里，要到网上看
       say(`当前版本 ${BM.version()}${done && !ver ? '，已是最新版本' : ''}`);
     };
     go.onclick = async () => {
@@ -2696,9 +2756,14 @@ summary:hover{color:var(--fg)}
       go.disabled = false;
     };
     draw();
-    return [h('h2', {}, '版本'), h('div', { class: 'acts' }, go, msg, h('span', {}, log)),
+    return [h('h2', {}, '版本'), h('div', { class: 'acts' }, go, msg, log),
       h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: BM.settings.checkUpdate, onchange: (e) => BM.saveSettings({ checkUpdate: e.target.checked }) }), '每天自动检查更新')];
   };
+
+  // ---------- 更新日志页 ----------
+  BM.logBox = () => [h('h2', {}, '更新日志'),
+    ...BM.changes.map(({ ver, date, items }) => h('section', { class: 'ver' }, h('h3', {}, ver, h('span', { class: 'dim small' }, date + (ver === BM.version() ? '，当前版本' : ''))), h('ul', {}, items.map((t) => h('li', {}, t))))),
+    h('p', { class: 'small' }, h('a', { href: LOG, target: '_blank', rel: 'noopener' }, '在 GitHub 上查看全部'))];
 })();
 
 // ===== download.js =====
@@ -4637,6 +4702,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 .pagebody{max-width:820px;margin:0 auto;padding:22px 20px 80px}
 .pagebody h2{font-size:17px;margin:30px 0 8px;font-weight:600}.pagebody h2:first-child{margin-top:0}
 .pagebody p{margin:4px 0 10px;max-width:68ch}
+.ver h3{font-size:15px;margin:22px 0 4px;font-weight:600}.ver h3 span{margin-left:10px;font-weight:400}.ver ul{margin:0;padding-left:20px;max-width:68ch}.ver li{margin:3px 0}
 .f{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 16px;align-items:center;margin:9px 0}
 .f .h{grid-column:2;font-size:12.5px;color:var(--dim)}
 .f code,.pagebody code{background:var(--ctl);border-radius:4px;padding:1px 5px;font:12.5px Consolas,monospace;overflow-wrap:anywhere}
@@ -5136,7 +5202,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 })();
 
 // ===== hub.js =====
-// 聚合页：多站一起搜、收藏、关注、观看历史、收藏统计、设置。
+// 聚合页：多站一起搜、收藏、关注、观看历史、收藏统计、设置、更新日志。
 // 油猴没有自己的页面，所以借一个图站的帮助页，把原内容藏起来，自己铺满。
 (() => {
   const BM = NS.BM, { h } = BM;
@@ -5172,9 +5238,9 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
   host.style.setProperty('padding', '0', 'important');
   document.documentElement.append(host);
 
-  const VIEWS = { search: '多站搜索', subs: '关注', stars: '收藏', views: '观看历史', taste: '收藏统计', settings: '设置' };
+  const VIEWS = { search: '多站搜索', subs: '关注', stars: '收藏', views: '观看历史', taste: '收藏统计', settings: '设置', log: '更新日志' };
   const tabs = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => { const to = new URL(BM.hubUrl(k)); if (to.origin === location.origin) location.hash = to.hash; else location.href = to.href; } }, v)]));
-  nav.append(...Object.values(tabs));
+  nav.append(...Object.values(tabs).filter((b) => b !== tabs.log)); // 更新日志从设置页进，不占页签
 
   // ---------- 图墙：搜索和收藏共用一个 App ----------
   let app, mode;
@@ -5334,7 +5400,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const [v, q] = location.hash.slice(HASH.length).split(/=(.*)/s), view = VIEWS[v] ? v : 'search';
     const to = BM.hubUrl(view, null);
     if (danOf(view).length && new URL(to).origin !== location.origin) return location.replace(to); // 直接打开了旧网址，换到能看图的那一页
-    for (const k in tabs) tabs[k].setAttribute('aria-selected', String(k === view));
+    for (const k in tabs) tabs[k].setAttribute('aria-selected', String(k === (view === 'log' ? 'settings' : view)));
     document.title = `${VIEWS[view]} - Booru Mate`;
     let st = null;
     if (q) try { st = BM.expand(JSON.parse(decodeURIComponent(q))); } catch {}
@@ -5343,6 +5409,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const box = h('div', { class: 'pagebody' });
     main.replaceChildren(box);
     if (view === 'taste') await taste(box);
+    else if (view === 'log') box.append(...BM.logBox());
     else await settings(box);
   }
   BM.onSubs(() => mode === 'subs' && feed.draw());

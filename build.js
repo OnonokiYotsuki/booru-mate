@@ -1,6 +1,19 @@
 // 把 src/ 合成一个可直接装进油猴的脚本：node build.js
 const fs = require('fs'), path = require('path'), at = (...p) => path.join(__dirname, ...p);
-const VERSION = '0.3.42';
+// 更新日志：版本号就是最上面一条，所以不写日志就出不了新版本。写错格式、中间漏了版本，都停在这里。
+const LOG = [], follows = (a, b) => { const [x, y, z] = a.split('.').map(Number), [p, q, r] = b.split('.').map(Number); return z ? x === p && y === q && z === r + 1 : y ? x === p && y === q + 1 : x === p + 1; }; // a 是不是紧接着 b 的版本
+const bad = (n, why) => { throw new Error(`CHANGELOG.md 第 ${n + 1} 行：${why}`); };
+fs.readFileSync(at('CHANGELOG.md'), 'utf8').split(/\r?\n/).forEach((line, n) => {
+  const [, ver, date] = line.match(/^## (\d+\.\d+\.\d+) \((\d{4}-\d\d-\d\d)\)$/) || [], last = LOG.at(-1);
+  if (ver) {
+    if (last && !last.items.length) bad(n, `${last.ver} 没有内容`);
+    if (last && !follows(last.ver, ver)) bad(n, `${last.ver} 和 ${ver} 不连续`);
+    LOG.push({ ver, date, items: [] });
+  } else if (last && /^- \S/.test(line)) last.items.push(line.slice(2));
+  else if (line && line !== '# 更新日志') bad(n, '应为“## 版本号 (年-月-日)”或“- 内容”');
+});
+if (!LOG.at(-1)?.items.length) throw new Error('CHANGELOG.md 最后一条没有内容');
+const VERSION = LOG[0].ver;
 const FILES = ['core', 'query', 'engines', 'dict', 'source', 'same', 'styles', 'local', 'fav', 'subs', 'groups', 'sync', 'update', 'download', 'context', 'panel', 'grid', 'viewer', 'app', 'hub-css', 'tree', 'feed', 'stars', 'views', 'hub', 'main'];
 globalThis.document = undefined;
 for (const f of ['core', 'query', 'engines']) require(at('src', f + '.js'));
@@ -19,8 +32,10 @@ const head = [
   ...['GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_listValues', 'GM_addValueChangeListener', 'GM_xmlhttpRequest', 'GM_download', 'GM_registerMenuCommand', 'GM_openInTab', 'GM_setClipboard', 'GM_info'].map((g) => ['grant', g]),
   ...connect.map((c) => ['connect', c]),
 ].map(([k, v]) => `// @${k.padEnd(12)} ${v}`.trimEnd());
-const body = FILES.map((f) => `// ===== ${f}.js =====\n${fs.readFileSync(at('src', f + '.js'), 'utf8').trim()}`).join('\n\n').replace(/globalThis\.BM\b/g, 'NS.BM');
+// 脚本里带最近 100 个版本的日志，放在 update.js 前面
+const changes = `// ===== CHANGELOG.md =====\nNS.BM.changes = [\n${LOG.slice(0, 100).map((x) => `  ${JSON.stringify(x)},\n`).join('')}];\n\n`;
+const body = FILES.map((f) => `${f === 'update' ? changes : ''}// ===== ${f}.js =====\n${fs.readFileSync(at('src', f + '.js'), 'utf8').trim()}`).join('\n\n').replace(/globalThis\.BM\b/g, 'NS.BM');
 const out = `// ==UserScript==\n${head.join('\n')}\n// ==/UserScript==\n\n(() => {\n'use strict';\nconst NS = {}; // 不往页面上挂任何全局变量\n\n${body}\n})();\n`;
 new Function(out); // 语法不对就在这里报错
 fs.writeFileSync(at('booru-mate.user.js'), out);
-console.log(`booru-mate.user.js  ${(out.length / 1024).toFixed(0)} KB`);
+console.log(`booru-mate.user.js ${VERSION}  ${(out.length / 1024).toFixed(0)} KB`);

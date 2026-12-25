@@ -41,6 +41,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 .pagebody{max-width:820px;margin:0 auto;padding:22px 20px 80px}
 .pagebody h2{font-size:17px;margin:30px 0 8px;font-weight:600}.pagebody h2:first-child{margin-top:0}
 .pagebody p{margin:4px 0 10px;max-width:68ch}
+.ver h3{font-size:15px;margin:22px 0 4px;font-weight:600}.ver h3 span{margin-left:10px;font-weight:400}.ver ul{margin:0;padding-left:20px;max-width:68ch}.ver li{margin:3px 0}
 .f{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 16px;align-items:center;margin:9px 0}
 .f .h{grid-column:2;font-size:12.5px;color:var(--dim)}
 .f code,.pagebody code{background:var(--ctl);border-radius:4px;padding:1px 5px;font:12.5px Consolas,monospace;overflow-wrap:anywhere}
