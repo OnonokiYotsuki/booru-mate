@@ -114,6 +114,9 @@ summary:hover{color:var(--fg)}
 .tg .fol{opacity:.45}.tg:hover .fol,.tg .fol:focus-visible,.tg .fol[aria-pressed=true]{opacity:1}.tg .fol[aria-pressed=true]{background:none;color:var(--acc)}
 .tg .pin{opacity:0}.tg:hover .pin,.tg .pin:focus-visible{opacity:1}
 .panel .tg{line-height:20px}.panel .tg button{width:15px;height:20px;padding:0;color:var(--acc)}.panel .tg :is(.pin,.fol){width:20px;color:var(--dim)}.panel .tg .fol[aria-pressed=true]{background:none;color:var(--acc)}.panel .tg .c{min-width:26px;text-align:right}
+/* 往下翻时面板留在屏幕左侧，和抽屉里一样自己滚动。四周往外多占一点，按钮边缘才不会被裁掉，也给滚动条留出位置 */
+@media(min-width:821px){:host([data-stick]){position:sticky!important;top:0!important;z-index:3!important;margin:-8px -12px 8px -7px!important}
+:host([data-stick]) .panel{max-height:100vh;overflow:hidden auto;scrollbar-gutter:stable;margin:0;padding:8px 5px 8px 7px;background:var(--bg)}:host([data-stick]) .drop{min-width:0}}
 @media(max-width:820px){:host([data-brief]) .panel{margin-bottom:0}:host([data-brief]) .panel>:not(.search){display:none!important}}
 @container (max-width:215px){.row{grid-template-columns:1fr}.hubs{grid-template-columns:repeat(2,auto)}}
 

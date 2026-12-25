@@ -90,6 +90,7 @@
       const draw = () => { if (!native) { this.grid.cards.clear(); this.grid.render([], true); } this.refilter(); };
       if (native === this.wasNative) return this.keepPlace(draw);
       this.wasNative = native;
+      this.trim();
       this.onLayout?.(native);
       draw();
     }
@@ -540,7 +541,7 @@
     }
     closeMenu() { if (!this._menu) return false; BM.drop(this._menu); this._menu = null; this._off(); return true; }
 
-    // 滚远了以后，把整个面板挪进左侧抽屉；关掉再放回原位。
+    // 侧栏放不下面板时，把整个面板挪进左侧抽屉；关掉再放回原位。
     toggleDrawer(focus) {
       if (this.drawer) { this.home.replaceWith(this.panel.host); BM.drop(this.drawer); BM.drop(this.scrim); this.drawer = null; this.trim(); setTimeout(() => this.markPanel?.(), 100); return; }
       this.home = h('div', { style: { height: this.panel.host.offsetHeight + 'px' } });
@@ -553,7 +554,12 @@
       if (focus) this.panel.search.input.focus();
     }
     // brief（聚合页）：窄屏上面板只留搜索框，其余的点「筛选」在抽屉里看，免得把图挤到好几屏以下。
-    trim() { this.panel.host.toggleAttribute('data-brief', !!this.brief && !this.drawer); }
+    // stick（图站页面）：面板跟着屏幕走。原站布局下面还有站点自己的标签栏，跟着走会盖住它。
+    trim() {
+      const { host } = this.panel;
+      host.toggleAttribute('data-brief', !!this.brief && !this.drawer);
+      host.toggleAttribute('data-stick', !this.brief && !this.native && !this.drawer);
+    }
     watchPanel() {
       const small = matchMedia('(max-width:820px)');
       let seen = false;

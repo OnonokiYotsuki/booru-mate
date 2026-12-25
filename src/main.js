@@ -187,6 +187,7 @@
     const slot = !narrow && $(e.dom.panelBefore);
     if (slot && slot.offsetParent !== null) {
       slot.before(app.panel.host);
+      app.trim();
       off(e.dom.hide.map($).filter(Boolean), true);
     } else app.grid.fBtn.hidden = false;
     slim();

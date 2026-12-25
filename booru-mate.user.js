@@ -5,7 +5,7 @@
 // @name:zh-CN   Booru Mate
 // @name:zh-TW   Booru Mate
 // @namespace    booru-mate
-// @version      0.3.40
+// @version      0.3.41
 // @author       booru-mate
 // @license      GPL-3.0-only
 // @description  为 Danbooru、Gelbooru、yande.re、Konachan、Safebooru、e621 等图站提供筛选面板、瀑布流、看图器、中文标签、多站搜索、关注、批量下载和自动同步
@@ -838,7 +838,9 @@ const NS = {}; // 不往页面上挂任何全局变量
     },
     dom: {
       detect: (doc) => /e621|e926/i.test(doc.querySelector('meta[property="og:site_name"]')?.content || doc.title) && !!doc.querySelector('#posts, .posts-container, .post-index'),
-      native: ['#posts', '.posts-container', 'nav.pagination'], gridBefore: '#posts, .posts-container', panelBefore: '#search-box, .search-controls, #sidebar > *, aside.sidebar > *', hide: ['#search-box'], tagList: ['#tag-list', '#tag-box', '.tag-list'], css: '',
+      native: ['#posts', '.posts-container', 'nav.pagination'], gridBefore: '#posts, .posts-container', panelBefore: '#search-box, .search-controls, #sidebar > *, aside.sidebar > *', hide: ['#search-box'], tagList: ['#tag-list', '#tag-box', '.tag-list'],
+      // 搜索区只有自己那么高，面板在里面没处可跟：让它占满左栏。下面那格是对原站列表用的，图墙用不上，收起来。单栏的全屏模式不动。
+      css: '@media(min-width:821px){body:not([data-st-fullscreen=true]) .post-index:has(>.search>[data-stick]){&>.search{grid-area:1/1/-1/2!important;position:relative!important;top:0!important}&>.sidebar,.search-controls{display:none!important}}}',
     },
   };
 
@@ -924,7 +926,7 @@ const NS = {}; // 不往页面上挂任何全局变量
     dom: {
       detect: (doc) => !!doc.querySelector('#post-list-posts, #post-list #tag-sidebar') && [...doc.scripts].some((s) => /Post\.register/.test(s.textContent)),
       native: ['#post-list-posts', '#paginator'], gridBefore: '#post-list-posts, #post-list .content > p:last-of-type', emptyBefore: '#post-list .content > *', side: '#post-list .sidebar', panelBefore: '#post-list .sidebar > *', hide: ['#post-list .sidebar > div:has(form #tags)'], tagList: ['#tag-sidebar'],
-      css: '@media(min-width:760px){#post-list .sidebar{width:270px!important;float:left!important;margin-right:16px!important}#post-list .content{float:none!important;width:auto!important;margin-left:290px!important}}',
+      css: '@media(min-width:760px){#post-list{display:flex!important;flex-wrap:wrap!important}#post-list>*{flex:0 0 100%}#post-list>.sidebar{flex:0 0 270px!important;width:270px!important;float:none!important;margin-right:20px!important}#post-list>.content{flex:1 1 0!important;min-width:0!important;width:auto!important;float:none!important;margin-left:0!important}}', // 侧栏和图墙一样高，面板才能一直跟着
     },
   };
 
@@ -1599,6 +1601,9 @@ summary:hover{color:var(--fg)}
 .tg .fol{opacity:.45}.tg:hover .fol,.tg .fol:focus-visible,.tg .fol[aria-pressed=true]{opacity:1}.tg .fol[aria-pressed=true]{background:none;color:var(--acc)}
 .tg .pin{opacity:0}.tg:hover .pin,.tg .pin:focus-visible{opacity:1}
 .panel .tg{line-height:20px}.panel .tg button{width:15px;height:20px;padding:0;color:var(--acc)}.panel .tg :is(.pin,.fol){width:20px;color:var(--dim)}.panel .tg .fol[aria-pressed=true]{background:none;color:var(--acc)}.panel .tg .c{min-width:26px;text-align:right}
+/* 往下翻时面板留在屏幕左侧，和抽屉里一样自己滚动。四周往外多占一点，按钮边缘才不会被裁掉，也给滚动条留出位置 */
+@media(min-width:821px){:host([data-stick]){position:sticky!important;top:0!important;z-index:3!important;margin:-8px -12px 8px -7px!important}
+:host([data-stick]) .panel{max-height:100vh;overflow:hidden auto;scrollbar-gutter:stable;margin:0;padding:8px 5px 8px 7px;background:var(--bg)}:host([data-stick]) .drop{min-width:0}}
 @media(max-width:820px){:host([data-brief]) .panel{margin-bottom:0}:host([data-brief]) .panel>:not(.search){display:none!important}}
 @container (max-width:215px){.row{grid-template-columns:1fr}.hubs{grid-template-columns:repeat(2,auto)}}
 
@@ -4069,6 +4074,7 @@ summary:hover{color:var(--fg)}
       const draw = () => { if (!native) { this.grid.cards.clear(); this.grid.render([], true); } this.refilter(); };
       if (native === this.wasNative) return this.keepPlace(draw);
       this.wasNative = native;
+      this.trim();
       this.onLayout?.(native);
       draw();
     }
@@ -4519,7 +4525,7 @@ summary:hover{color:var(--fg)}
     }
     closeMenu() { if (!this._menu) return false; BM.drop(this._menu); this._menu = null; this._off(); return true; }
 
-    // 滚远了以后，把整个面板挪进左侧抽屉；关掉再放回原位。
+    // 侧栏放不下面板时，把整个面板挪进左侧抽屉；关掉再放回原位。
     toggleDrawer(focus) {
       if (this.drawer) { this.home.replaceWith(this.panel.host); BM.drop(this.drawer); BM.drop(this.scrim); this.drawer = null; this.trim(); setTimeout(() => this.markPanel?.(), 100); return; }
       this.home = h('div', { style: { height: this.panel.host.offsetHeight + 'px' } });
@@ -4532,7 +4538,12 @@ summary:hover{color:var(--fg)}
       if (focus) this.panel.search.input.focus();
     }
     // brief（聚合页）：窄屏上面板只留搜索框，其余的点「筛选」在抽屉里看，免得把图挤到好几屏以下。
-    trim() { this.panel.host.toggleAttribute('data-brief', !!this.brief && !this.drawer); }
+    // stick（图站页面）：面板跟着屏幕走。原站布局下面还有站点自己的标签栏，跟着走会盖住它。
+    trim() {
+      const { host } = this.panel;
+      host.toggleAttribute('data-brief', !!this.brief && !this.drawer);
+      host.toggleAttribute('data-stick', !this.brief && !this.native && !this.drawer);
+    }
     watchPanel() {
       const small = matchMedia('(max-width:820px)');
       let seen = false;
@@ -4570,7 +4581,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);margin:0;fle
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 a{color:var(--acc)}
 .dim{color:var(--dim)}.bad{color:#d9443f}.acts span{align-self:center}.small{font-size:12px}
-.subs{position:sticky;top:0;z-index:2;max-height:100vh;overflow:auto;margin:0 -7px;padding:0 7px 8px;background:var(--bg)}.subs:is(.stars,.days){max-height:55vh;margin-bottom:10px;border-bottom:1px solid var(--line)}.subs.days{max-height:40vh}
+.subs{max-height:calc(100vh - 8px);overflow:auto;margin:0 -7px;padding:0 7px 8px}.subs:is(.stars,.days){max-height:55vh;margin-bottom:10px;border-bottom:1px solid var(--line)}.subs.days{max-height:40vh}
 .subs h3{font-size:14px;margin:14px 0 3px}.subs h3:first-child{margin-top:0}
 .sub{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;margin:0 -7px;padding-left:calc(var(--d,0)*20px);user-select:none}
 .tw{flex:none;width:18px;height:28px;padding:0;background:none;color:var(--dim)}.tw:hover{background:none;color:var(--fg)}.tw svg{transition:transform .12s}.tw[aria-expanded=true] svg{transform:rotate(90deg)}.tw:disabled{visibility:hidden}
@@ -4590,6 +4601,9 @@ header{display:flex;gap:18px;align-items:center;padding:10px 20px;border-bottom:
 header h1{font-size:16px;margin:0;font-weight:600}
 nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:hover{background:var(--ctl)}nav button[aria-selected=true]{background:var(--acc)}
 .cols{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;padding:14px 20px}
+/* 左栏整个留在屏幕上：站点按钮和名单在上面，筛选面板占剩下的高度，自己滚动 */
+@media(min-width:821px){.left{position:sticky;top:0;align-self:start;display:flex;flex-direction:column;max-height:100vh;margin-top:-8px;padding-top:8px}.left>*{flex:none}
+.left>.pbox{flex:0 1 auto;min-height:0;overflow:hidden auto;scrollbar-gutter:stable;margin:0 -12px 0 -7px;padding:0 5px 0 7px}}
 .srcs{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}.srcs button{height:28px;padding:0 10px}
 .pagebody{max-width:820px;margin:0 auto;padding:22px 20px 80px}
 .pagebody h2{font-size:17px;margin:30px 0 8px;font-weight:600}.pagebody h2:first-child{margin-top:0}
@@ -4603,7 +4617,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 .bars i{display:block;height:10px;border-radius:0 3px 3px 0;background:var(--acc)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 @media(hover:none){.sub .ic{opacity:1;width:34px}}
-@media(max-width:820px){.subs,.subs:is(.stars,.days){position:static;max-height:240px}.cols{grid-template-columns:minmax(0,1fr)}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
+@media(max-width:820px){.subs,.subs:is(.stars,.days){max-height:240px}.cols{grid-template-columns:minmax(0,1fr)}.f{grid-template-columns:1fr}.f .h{grid-column:1}}
 `;
 })();
 
@@ -5135,7 +5149,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
 
   // ---------- 图墙：搜索和收藏共用一个 App ----------
   let app, mode;
-  const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' }), pbox = h('div', {});
+  const wrap = h('div', { class: 'cols' }), left = h('div', { class: 'left' }), right = h('div', {}), srcs = h('div', { class: 'srcs' }), pbox = h('div', { class: 'pbox' });
   const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), app: () => app });
   const stars = BM.makeStars({ reload: () => mode === 'stars' && app.search(true), app: () => app });
   const views = BM.makeViews({ reload: () => mode === 'views' && app.search(true), app: () => app });
@@ -5500,6 +5514,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none}nav button:ho
     const slot = !narrow && $(e.dom.panelBefore);
     if (slot && slot.offsetParent !== null) {
       slot.before(app.panel.host);
+      app.trim();
       off(e.dom.hide.map($).filter(Boolean), true);
     } else app.grid.fBtn.hidden = false;
     slim();

@@ -326,7 +326,9 @@
     },
     dom: {
       detect: (doc) => /e621|e926/i.test(doc.querySelector('meta[property="og:site_name"]')?.content || doc.title) && !!doc.querySelector('#posts, .posts-container, .post-index'),
-      native: ['#posts', '.posts-container', 'nav.pagination'], gridBefore: '#posts, .posts-container', panelBefore: '#search-box, .search-controls, #sidebar > *, aside.sidebar > *', hide: ['#search-box'], tagList: ['#tag-list', '#tag-box', '.tag-list'], css: '',
+      native: ['#posts', '.posts-container', 'nav.pagination'], gridBefore: '#posts, .posts-container', panelBefore: '#search-box, .search-controls, #sidebar > *, aside.sidebar > *', hide: ['#search-box'], tagList: ['#tag-list', '#tag-box', '.tag-list'],
+      // 搜索区只有自己那么高，面板在里面没处可跟：让它占满左栏。下面那格是对原站列表用的，图墙用不上，收起来。单栏的全屏模式不动。
+      css: '@media(min-width:821px){body:not([data-st-fullscreen=true]) .post-index:has(>.search>[data-stick]){&>.search{grid-area:1/1/-1/2!important;position:relative!important;top:0!important}&>.sidebar,.search-controls{display:none!important}}}',
     },
   };
 
@@ -412,7 +414,7 @@
     dom: {
       detect: (doc) => !!doc.querySelector('#post-list-posts, #post-list #tag-sidebar') && [...doc.scripts].some((s) => /Post\.register/.test(s.textContent)),
       native: ['#post-list-posts', '#paginator'], gridBefore: '#post-list-posts, #post-list .content > p:last-of-type', emptyBefore: '#post-list .content > *', side: '#post-list .sidebar', panelBefore: '#post-list .sidebar > *', hide: ['#post-list .sidebar > div:has(form #tags)'], tagList: ['#tag-sidebar'],
-      css: '@media(min-width:760px){#post-list .sidebar{width:270px!important;float:left!important;margin-right:16px!important}#post-list .content{float:none!important;width:auto!important;margin-left:290px!important}}',
+      css: '@media(min-width:760px){#post-list{display:flex!important;flex-wrap:wrap!important}#post-list>*{flex:0 0 100%}#post-list>.sidebar{flex:0 0 270px!important;width:270px!important;float:none!important;margin-right:20px!important}#post-list>.content{flex:1 1 0!important;min-width:0!important;width:auto!important;float:none!important;margin-left:0!important}}', // 侧栏和图墙一样高，面板才能一直跟着
     },
   };
 

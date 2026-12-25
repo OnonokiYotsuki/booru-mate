@@ -40,7 +40,7 @@
 
   // ---------- 图墙：搜索和收藏共用一个 App ----------
   let app, mode;
-  const wrap = h('div', { class: 'cols' }), left = h('div', {}), right = h('div', {}), srcs = h('div', { class: 'srcs' }), pbox = h('div', {});
+  const wrap = h('div', { class: 'cols' }), left = h('div', { class: 'left' }), right = h('div', {}), srcs = h('div', { class: 'srcs' }), pbox = h('div', { class: 'pbox' });
   const feed = BM.makeFeed({ reload: () => mode === 'subs' && app.search(true), app: () => app });
   const stars = BM.makeStars({ reload: () => mode === 'stars' && app.search(true), app: () => app });
   const views = BM.makeViews({ reload: () => mode === 'views' && app.search(true), app: () => app });
